@@ -3,7 +3,7 @@
 Goal: make true "Designed a Streamlit dashboard projecting NFL awards and future
 player performance with regression models."
 
-Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
+Branch: `feature/projections` (from `main` at `93b3c9a`). **Merged into main on 2026-12-23** as `786833d` (merge commit, approved).
 
 ## Status
 
@@ -279,13 +279,36 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 
 Nothing blocked.
 
+## Merge and first production run (2026-12-23)
+
+1. Dashboard: the Player Projections caption now says totals assume the player misses
+   no games and that the 80% ranges held the actual season total only 65%-88% of the
+   time (read from PROJECTION_BACKTEST_TOTALS, so it updates on retrain). New AppTest
+   asserts both; 30 pytest pass. Commit 051c313.
+2. Pre-merge: CI success on 051c313; no weekly-pipeline run queued or in progress;
+   origin/main had no commits missing from the branch (branch added 14). Merged with
+   `--no-ff` as 786833d (parents 93b3c9a, 051c313), no co-author trailer, normal push.
+3. Triggered weekly-pipeline on main: run 51290335583, sha 786833d, success,
+   08:47:44 -> 08:56:12 UTC (8m28s).
+4. On that run: ingest published all four RAW tables, dbt_build PASS=39,
+   project wrote all six PREDICTIONS tables; all three tasks success.
+   19/19 RAW, ANALYTICS and PREDICTIONS objects last_altered inside the run window;
+   no __LOADING tables; each PREDICTIONS table holds exactly 1 snapshot and 1 run_ts
+   (08:55:44). 749-line log: account, user and a private-key line each appear 0 times.
+5. Weekly pipeline and CI both `active`. Next scheduled run: Tuesday 2026-12-29
+   13:00 UTC (from the cron; GitHub has started runs 4.6-22.4 h late). The 60-day
+   inactivity clock restarts with today's push and runs out around 2027-02-21 if
+   nothing is pushed — likely in the offseason.
+
 ## Commits (feature/projections, oldest first)
 
 fe918e6 projections + backtest · cbc9453 award seed · 67c018a award models ·
 235d17d progress correction · 75f9204 publish + DAG project task · 254de32 dashboard
 tabs · c9b3a12 row-order fix · 053c80f docs · a001fda review fixes · d1b4072 atomic
-ingest · 766b81a CI · fb3c2d7 CI tag pin (plus this progress update)
+ingest · 766b81a CI · fb3c2d7 CI tag pin · e0a46f7 progress · 051c313 coverage caption ·
+786833d merge into main (plus this progress update)
 
 ## Next step
 
-Done. Review the decisions above, then merge when satisfied (not merged by me).
+Done and merged. Watch the 2026-12-29 scheduled run; push something before ~2027-02-21
+or re-enable the workflow next season.
