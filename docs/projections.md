@@ -1,0 +1,228 @@
+# Projection and award models
+
+Two models sit on top of the warehouse: one projects each skill player's rest of
+season, the other estimates who wins the AP awards. Both read the `ANALYTICS` marts,
+are retrained on every weekly run, and publish to `NFL_ANALYTICS.PREDICTIONS`. All
+numbers below are measured held-out results from the run on December 23, 2026.
+
+## 1. Rest-of-season player projections
+
+**What it predicts.** For a quarterback, running back, wide receiver or tight end,
+standing after week *k* of a season: how much EPA, how many yards and how many
+touchdowns per game he'll produce for the rest of the regular season. Yards, TDs and
+EPA add up passing, rushing and receiving, so one definition works for every position.
+
+**Inputs.** Only things known after week *k*:
+- per-game EPA, yards and TDs so far, and EPA per play
+- volume so far: dropbacks, carries and targets per game
+- games played so far, the week number, and how many games the team has left
+- the player's full previous season (per-game EPA, yards, TDs, games played), or a
+  "no history" flag for rookies and anyone new to the data
+
+A snapshot is only made for a player with a real role: at least 2 games, plus 15
+dropbacks a game for a QB, 6 touches for an RB, or 3 targets for a WR/TE.
+
+**Why ridge regression.** The targets are noisy averages and the features overlap
+heavily — per-game yards and per-game EPA move together, and so does this season with
+last season. Ordinary least squares would split credit between correlated features
+erratically; ridge's penalty shrinks the coefficients and keeps them stable. It's also
+fast, linear and easy to inspect, which matters with a weekly retrain. One model per
+position group and target lets a running back's yards and a quarterback's yards behave
+differently without needing interaction terms.
+
+**From per-game to season totals.** Projected total = stats to date + projected
+per-game rate × the team's remaining regular-season games. That assumes the player
+plays every remaining game; there's no injury model.
+
+**How leakage is prevented.**
+- Features for week *k* are built from games in weeks ≤ *k* and from the previous
+  season only. A test deletes every game after week *k*, rebuilds the snapshot and
+  checks the features don't change. Injecting a one-week leak makes that test fail.
+- Targets come only from weeks > *k*.
+- The backtest predicts each season with a model trained only on earlier seasons. The
+  ridge penalty, the baseline's shrink strength, the position means the baseline uses,
+  and the residuals behind the intervals all come from those earlier seasons, via
+  cross-validation that splits by season.
+- The season in progress is never training data, because its rest-of-season isn't
+  known yet.
+
+**Results** (test seasons 2016–2025; lower MAE is better):
+
+| Group | Target | Ridge MAE | Pace | Shrunk pace | Ridge R² | 80% interval coverage |
+|---|---|---|---|---|---|---|
+| QB | EPA/game | 3.628 | 4.223 | **3.624** | 0.189 | 0.821 |
+| QB | TDs/game | **0.561** | 0.633 | 0.572 | 0.194 | 0.787 |
+| QB | yards/game | **48.0** | 54.4 | 49.2 | 0.207 | 0.798 |
+| RB | EPA/game | 1.280 | 1.554 | **1.274** | 0.024 | 0.789 |
+| RB | TDs/game | **0.287** | 0.328 | 0.298 | 0.154 | 0.758 |
+| RB | yards/game | **20.5** | 21.3 | 20.8 | 0.391 | 0.794 |
+| WR/TE | EPA/game | **1.343** | 1.672 | 1.381 | 0.102 | 0.806 |
+| WR/TE | TDs/game | **0.213** | 0.255 | 0.224 | 0.108 | 0.795 |
+| WR/TE | yards/game | **15.1** | 16.6 | 15.9 | 0.388 | 0.804 |
+
+*Pace* is the player's per-game rate so far. *Shrunk pace* pulls that rate toward the
+position average, more strongly the fewer games he has played — a hard baseline,
+because it's what a careful analyst would do by hand.
+
+Ridge beats pace on all nine and shrunk pace on seven. On QB and RB EPA it loses to
+shrunk pace by 0.004 and 0.006 — a tie in practice, but a loss as measured. Across
+individual seasons it beats pace 89 times out of 90 and shrunk pace 68 times out of 90.
+
+The 80% intervals are built from the model's own out-of-sample misses in training
+seasons, separately for players with 1–3, 4–7 and 8+ team games left. They contain
+76–82% of held-out outcomes, close to the 80% they promise.
+
+**Weaknesses.**
+- **EPA per game is mostly unpredictable.** R² is 0.02 for RBs and 0.19 at best. A
+  lot of EPA is down-and-distance luck the features can't see.
+- **The every-game assumption fails half the time.** In about half of all past
+  snapshots the player missed at least one remaining team game. Season totals
+  therefore run high, and their 80% intervals cover only 65–88%.
+- **Survivorship.** A snapshot whose player never played again has no target, so it's
+  left out. The per-game numbers describe players who kept playing.
+- **"Games played" means games with a touch.** A receiver who played but drew no
+  target isn't counted as having played that game.
+- **No context features:** no opponent strength, no depth chart, no injury reports.
+
+## 2. Award races
+
+**What it predicts.** The probability each candidate wins AP Most Valuable Player,
+Offensive Player of the Year or Offensive Rookie of the Year. Each race's
+probabilities sum to 100%.
+
+**Labels.** The 36 winners from 2014–2025, stored as a dbt seed with a source URL per
+row and a second URL that confirms it. Each winner's `player_id` comes from that
+season's roster; two names were shared with a defensive back in the same season and
+were resolved by position and team. Only the winner is known — no reachable source had
+full voting results for all three awards — so the model can't tell a landslide from a
+near miss.
+
+**Candidates.** One row per player, season and award, for players with a real season:
+200 dropbacks for a QB, 150 touches for an RB, 70 targets for a WR/TE (rookies: 150,
+100, 50). The rookie award only considers players whose roster `rookie_year` equals the
+season. Every past winner clears these bars.
+
+**Inputs.** Kept to seven, because there are only 12 winners per award:
+- EPA, yards and TDs, each standardized within its season and position group
+- team win percentage from the schedule
+- whether he's a QB or an RB (WR/TE is the baseline), and, for MVP and OPOY, whether
+  he's a rookie
+
+Standardizing within season and position group matters for two reasons: a QB's 4,500
+yards and an RB's 2,000 aren't comparable raw numbers, and the season grew from 16 to
+17 games in 2021, which inflates every raw total after that.
+
+**Why logistic regression, then normalized.** Logistic regression gives each candidate
+a probability from a few interpretable weights, and its penalty is the main defense
+against overfitting 12 data points. It treats candidates independently, though, so
+the raw probabilities in a season don't sum to 1; dividing by their sum turns each race
+into a proper distribution over its field.
+
+**How leakage is prevented.** Each season is scored by a model fitted on the other 11,
+and the penalty strength is picked by the same leave-one-season-out procedure inside
+those 11. For races in progress, the projected totals come from projection models
+trained only on earlier seasons, and the award model is the one that never saw that
+season's winner.
+
+**Results.**
+
+Final-season stats, leave one season out (12 races per award). The baseline ranks
+candidates by total EPA.
+
+| Award | Winner ranked 1st | EPA ranking | Winner in top 3 | EPA ranking | Log loss | EPA baseline |
+|---|---|---|---|---|---|---|
+| MVP | 6 / 12 | 6 / 12 | 11 / 12 | 9 / 12 | 1.405 | 1.510 |
+| OPOY | 7 / 12 | 2 / 12 | 12 / 12 | 2 / 12 | 1.497 | 4.108 |
+| OROY | 2 / 12 | 6 / 12 | 11 / 12 | 8 / 12 | 1.488 | 2.243 |
+
+Log loss is the average of −log(probability given to the actual winner); guessing
+uniformly across the field would score 5.04 for MVP and OPOY and 3.23 for the rookie
+award.
+
+From week-*k* snapshots (2016–2025, 10 races per award), winner ranked 1st / in the
+top 3:
+
+| Award | Week 6 | Week 9 | Week 12 | Week 15 |
+|---|---|---|---|---|
+| MVP | 2 / 5 | 3 / 7 | 4 / 9 | 7 / 9 |
+| OPOY | 1 / 6 | 3 / 9 | 3 / 8 | 6 / 9 |
+| OROY | 1 / 6 | 2 / 7 | 3 / 9 | 4 / 10 |
+
+**Weaknesses.**
+- **Tiny sample.** 12 winners per award; one race changes every percentage.
+- **It loses the rookie race's top spot to a plain EPA ranking** — 2 of 12 against 6
+  of 12 — though it puts the winner in its top 3 more often (11 against 8).
+- **Voters weigh things it can't see**: narrative, team storylines, and the
+  convention that MVP goes to a quarterback. Its position flag captures only the last.
+- **Winners only, no vote shares**, as above.
+- **The penalty choice hit the top of its search grid in 3 of 36 folds**, so a
+  slightly weaker penalty might fit better. The grid wasn't widened after seeing
+  held-out results, to avoid tuning to them.
+
+## 3. Interview questions
+
+**1. How do you know there's no leakage?**
+Three layers. Features for week *k* only read weeks ≤ *k*, and a test proves it by
+deleting every later game and checking the features don't move — I confirmed that test
+fails when I inject a one-week leak. Every tuning choice (ridge penalty, baseline
+shrinkage, interval width) is made by season-split cross-validation inside the training
+seasons. And the backtest is strictly forward: season *S* is predicted by a model that
+only saw seasons before *S*.
+
+**2. Your model loses to a baseline on two targets. Why ship it?**
+Because it wins on seven of nine and ties on the other two — the QB and RB EPA gaps are
+0.004 and 0.006 MAE. Shrunk pace is a strong baseline, and EPA per game is mostly noise
+that no feature set here explains (R² ≤ 0.19). I report the loss rather than tune it
+away.
+
+**3. Why ridge and not gradient boosting?**
+The features are few and highly correlated, the target is noisy, and the model retrains
+weekly. Ridge handles collinearity, is stable season to season, and its coefficients
+are readable. A boosted model would be the next experiment, judged against the same
+forward backtest and the same baselines.
+
+**4. What does an 80% interval mean here, and is it honest?**
+It's built from the model's out-of-sample errors on training seasons, separately by how
+many games are left. On held-out seasons the per-game intervals contain 76–82% of
+outcomes. The season-total intervals don't hold up (65–88%), because they inherit the
+assumption that the player plays every remaining game.
+
+**5. Why leave-one-season-out for awards but forward-only for projections?**
+Projections have tens of thousands of snapshots, so a strict forward split still leaves
+plenty of training data and mirrors how the model is used. Awards have 12 winners per
+award; forward-only would leave the early seasons almost nothing to learn from. The
+cost is real: scoring 2016 with a model that saw 2017–2025 assumes voters' preferences
+don't drift, and later winners do inform earlier races. The in-progress backtest is
+the stricter check, since its projections only ever saw earlier seasons.
+
+**6. Why normalize the probabilities?**
+Logistic regression scores each candidate independently, so a season's raw
+probabilities can sum to anything. Exactly one player wins each award, so dividing by
+the sum makes each race a proper distribution. Log loss is then measured on the
+probability given to the actual winner.
+
+**7. How did you get the labels, and how do you know they're right?**
+Each winner came from Wikipedia's per-award list and was checked against that season's
+Wikipedia article; all 36 agreed, and MVP matched a third list. Pro-Football-Reference
+and FootballDB blocked automated access, so the second source isn't a different
+publisher — that's a stated limitation. Each `player_id` came from the season's roster,
+and two shared names were resolved by position and team.
+
+**8. What was the hardest bug?**
+The award results changed between two runs on identical data. A traded player with
+equal games for two teams was assigned whichever team came first in Snowflake's
+result, and Snowflake doesn't guarantee row order — 22 of 26 such players flipped,
+which moved OPOY log loss from 1.498 to 1.468. Ties now go to the team the player
+finished with, and a test shuffles the input to prove the result doesn't change.
+
+**9. How does a rerun avoid duplicating predictions?**
+Each write is a snapshot keyed by season, as-of week and model version. Rows go to a
+temporary table first — `write_pandas` issues DDL, and DDL in Snowflake commits any
+open transaction — then one transaction deletes that snapshot's old rows and inserts
+the new ones. I verified it by writing the same snapshot twice and finding one copy.
+
+**10. What would you improve first?**
+An availability model, since the every-game assumption is the biggest source of error
+in season totals. Then vote shares for the award labels if a licensed source were
+available, because winners-only labels throw away most of the information in a race.
+After that, write-audit-publish for the dbt layer and an atomic ingest.

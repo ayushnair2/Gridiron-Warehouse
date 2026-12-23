@@ -15,7 +15,7 @@ Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
 | 3 Award model | done |
 | 4 Pipeline | done |
 | 5 Dashboard | done |
-| 6 Documentation | not started |
+| 6 Documentation | done |
 
 ## Phase 0 findings (after refresh)
 
@@ -210,10 +210,27 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 - Real dashboard against Snowflake via AppTest: 5 tabs, 5 tables, no exceptions.
 - Test suite: 18 pass — projections 9, awards 5, writer 1, dashboard 3.
 
+## Phase 6 results
+
+- README.md rewritten for the new architecture (ingest >> dbt_build >> project ->
+  PREDICTIONS -> dashboard), with projection and award methods, backtest tables,
+  2026 races, testing (30 dbt + 19 pytest), and limitations. Numbers taken from the
+  published PREDICTIONS tables and live queries on 2026-12-23.
+- docs/projections.md: each model in plain English (inputs, target, why, leakage,
+  results, weaknesses) and 10 interview questions with answers.
+- Found while documenting: the README's dbt test table had omitted the 2 `unique`
+  tests since it was first written (rows summed to 19 while the text said 21). Fixed.
+- Found while documenting: the early/late regression moved from slope 0.548 to 0.556
+  on complete seasons 2014-2025 with identical row counts — most likely nflverse
+  revised historical play values. Not provable: the ingest overwrites, so September's
+  values weren't kept. Documented as such.
+- Run delays: scheduled runs started 4.6-22.4 h after the cron time (the Dec 2 run
+  fired on a Wednesday).
+
 ## Blocked
 
 (none yet)
 
 ## Next step
 
-Phase 6: README + docs/projections.md.
+Optional: review branch diff; atomic ingest; secretless CI (pytest + dbt parse).
