@@ -11,7 +11,7 @@ Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
 |---|---|
 | 0 Health | done |
 | 1 Player projections | done |
-| 2 Award data | sources gathered, seed not built |
+| 2 Award data | done |
 | 3 Award model | not started |
 | 4 Pipeline | not started |
 | 5 Dashboard | not started |
@@ -89,10 +89,23 @@ Rest-of-season per-game prediction, ridge vs two baselines (lower MAE is better)
 8. A "game played" is a game the player appears in the fact table (had at least one
    pass, rush or target), so games with zero touches aren't counted.
 
+## Phase 2 results
+
+- Seed `dbt/gridiron/seeds/award_winners.csv`: 36 rows (3 awards x 2014-2025),
+  loaded to ANALYTICS.AWARD_WINNERS. Winners only (decision 1).
+- player_id matched by normalized name within the season's roster: 34 unique,
+  2 resolved explicitly (both names belonged to a DB that same season):
+  2023 Lamar Jackson -> QB BAL 00-0034796; 2019 Michael Thomas -> WR NO 00-0032765.
+- All 12 OROY winners have roster rookie_year == season.
+- dbt tests on the seed: 9 pass (season+award unique, not_null, accepted award
+  names, season 2014-2025, player relationship to dim_player). Full build:
+  8 models, 30 tests, 1 seed, PASS=39.
+- No vote-share range test: there is no vote-share column to test (decision 1).
+
 ## Blocked
 
 (none yet)
 
 ## Next step
 
-Phase 2: build the award seed (winners only) with player_id matched via rosters.
+Phase 3: award candidate table + per-award logistic regression, leave-one-season-out.
