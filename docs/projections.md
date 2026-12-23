@@ -225,4 +225,5 @@ the new ones. I verified it by writing the same snapshot twice and finding one c
 An availability model, since the every-game assumption is the biggest source of error
 in season totals. Then vote shares for the award labels if a licensed source were
 available, because winners-only labels throw away most of the information in a race.
-After that, write-audit-publish for the dbt layer and an atomic ingest.
+After that, write-audit-publish for the dbt layer. The ingest is already staged and
+swapped per table; the remaining gap is that the four swaps aren't one transaction.

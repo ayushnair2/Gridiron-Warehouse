@@ -161,13 +161,17 @@ This was checked with a deliberately failing test attached to `stg_pbp`.
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
-20 pytest tests cover the modeling code and the dashboard, with no Snowflake needed:
+29 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
+with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
   season; award validation holds the scored season out.
 - **Keys and edge cases:** unique player/season/week keys, players with no prior
   season, partly played weeks, relocated team codes.
 - **Awards:** probabilities sum to 1 per race; the rookie field is rookies only.
+- **Ingest publish:** a row-count mismatch, an empty table, a dropped column or a
+  retyped column all stop the run before any swap; existing tables are swapped and the
+  old copy dropped, and a first-ever load renames instead.
 - **Dashboard:** Streamlit's AppTest renders all five tabs against a fake database,
   including the case where no predictions exist yet, and checks that any other database
   error still surfaces instead of reading as "no data".
@@ -261,13 +265,18 @@ counts for those teams came out as zero.
 
 ## Known limitations
 
-**The ingest is idempotent but not atomic.** A rerun always produces the same
-result, but a load that dies partway leaves `RAW.PBP` holding only the seasons
-written so far — the first season's `overwrite=True` has already replaced the table.
-This has happened: a scheduled run died mid-load and left six of nine seasons. The
-DAG contained it, since the dbt task never started and the marts kept their last
-good state, but the raw layer was inconsistent until reloaded. Staging to a
-temporary table and swapping it in at the end would make the load atomic.
+**The four RAW tables are each replaced atomically, but not together.** Every source
+loads into a `__LOADING` table first; only after all four have loaded, their row counts
+match what was written, and no column the live table has was dropped or retyped, does
+each one swap into place with `ALTER TABLE … SWAP WITH`. A run that fails or is killed
+before that point leaves `RAW` exactly as it was — tested by killing a load with SIGKILL
+partway through: `RAW.PBP` kept its row count and `last_altered`, and the next run
+overwrote the leftover partial table and published normally. The four swaps run back to
+back (about one second apart when measured), but they are four separate statements, and
+Snowflake commits each DDL statement on its own, so they are not one transaction. A
+failure between swaps would leave some tables on this week's data and some on last
+week's until the next run. Before this change, a run that died mid-load once left
+`RAW.PBP` holding six of nine seasons.
 
 **`dbt build` protects only what is downstream of a failed test.** The model whose
 test fails has already been rebuilt by the time its test runs, so it holds the bad

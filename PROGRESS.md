@@ -238,10 +238,37 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 - Reviewed leakage paths again (snapshot features, targets, tuning, intervals, award
   LOSO, in-progress projections); no new issues beyond the documented LOSO caveat.
 
+## Optional 2: atomic ingest
+
+- Each source loads into RAW.<table>__LOADING. After all four load: row counts must
+  equal what was written (and be > 0), and no column the live table has may be
+  dropped or retyped (new columns allowed). Only then does each table swap in with
+  `ALTER TABLE ... SWAP WITH`; the old copy (now under the staging name) is dropped.
+  First-ever load renames instead. Any failed check raises -> exit 1, nothing swapped.
+- **The four swaps are not one transaction** (each DDL commits on its own). They run
+  back to back after every check passes; measured ~1 s apart. A failure between
+  swaps would leave a mix of this week's and last week's tables until the next run.
+- Live verification on 2026-12-23:
+  - Normal run: published 619,001 / 232,737 / 38,456 / 3,567; no __LOADING left;
+    MAX(game_date) 2026-12-21; 13 seasons.
+  - Mid-run: RAW.PBP stayed at 619,001 rows / last_altered 00:07:52 while
+    PBP__LOADING held 285,016.
+  - Kill test (SIGKILL ~75 s in): RAW.PBP 619,001 rows, last_altered 00:26:01
+    unchanged; leftover PBP__LOADING 190,647 rows. Running the publish sequence
+    against that leftover raised "PBP__LOADING has 190647 rows, expected 619001",
+    exit code 1, zero tables published.
+  - Rerun: exit 0 in 4m46s, overwrote the leftover, column check passed, all four
+    published within 1 s, no __LOADING left.
+  - After the swap: NFL_ENGINEER owns all four RAW tables; read, insert and delete
+    succeed (zero-row, rolled back). dbt build PASS=39.
+- 9 new unit tests (fake cursor): count mismatch, empty table, dropped column,
+  retyped column, new column allowed, first load, swap-then-drop, rename on first
+  load. Suite: 29 pass.
+
 ## Blocked
 
 (none yet)
 
 ## Next step
 
-Optional 2: atomic ingest (staging table, verify counts, swap). Then optional 3: secretless CI.
+Optional 3: secretless CI (pytest + dbt parse).
