@@ -1,4 +1,4 @@
-"""Entry point: backtest the projections and project the season in progress.
+"""Entry point: backtest the projections and award models, then score the live season.
 
     uv run python -m projections.run --out data/projections/out
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from projections import features, load, train
+from projections import awards, features, load, train
 
 
 def season_state(schedules: pd.DataFrame) -> tuple[list[int], int | None, int | None]:
@@ -49,6 +49,29 @@ def backtest(snaps: pd.DataFrame, completed: list[int]) -> dict[str, pd.DataFram
     }
 
 
+def award_races(data: dict, result: dict, backtest_preds: pd.DataFrame | None) -> dict[str, pd.DataFrame]:
+    winners = data["award_winners"]
+    labeled = sorted(set(winners["season"]) & set(result["completed"]))
+    records = awards.team_records(data["schedules"])
+    players = awards.attach_context(awards.season_stats(data["player_games"]), data["rosters"], records)
+    players = players[players["season"].isin(labeled)]
+
+    validation, loso = awards.validate(players, winners)
+    out = {"award_validation": validation, "award_summary": awards.summarize(validation)}
+    if backtest_preds is not None:
+        ip = awards.in_progress_backtest(result["snapshots"], backtest_preds, data, winners, loso)
+        out["award_in_progress"] = ip
+        out["award_in_progress_summary"] = awards.summarize_in_progress(ip)
+
+    if "current" in result:
+        cur = result["current"]
+        recs_now = awards.team_records(data["schedules"], through_week={result["season"]: result["week"]})
+        proj = awards.projected_players(result["snapshots"], cur[[f"proj_{t}_pg" for t in ["epa", "yards", "tds"]]],
+                                        data["rosters"], recs_now)
+        out["award_current"] = awards.score(awards.fit_full(players, winners), proj)
+    return out
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", default="data/projections/out")
@@ -64,10 +87,18 @@ def main() -> None:
     if "current" in result:
         result["current"].to_parquet(out / "current.parquet")
         print(f"projected {len(result['current'])} players")
+
+    preds = None
     if not args.skip_backtest:
-        for name, df in backtest(result["snapshots"], result["completed"]).items():
+        bt = backtest(result["snapshots"], result["completed"])
+        for name, df in bt.items():
             df.to_parquet(out / f"{name}.parquet")
-        print(pd.read_parquet(out / "backtest_summary.parquet").round(3).to_string(index=False))
+        preds = bt["backtest_preds"]
+        print(bt["backtest_summary"].round(3).to_string(index=False))
+
+    for name, df in award_races(data, result, preds).items():
+        df.to_parquet(out / f"{name}.parquet")
+    print(pd.read_parquet(out / "award_summary.parquet").round(3).to_string(index=False))
 
 
 if __name__ == "__main__":

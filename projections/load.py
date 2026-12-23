@@ -64,10 +64,17 @@ SCHEDULES_SQL = """
 # current code. Without this, remaining-games counts for those teams would be zero.
 TEAM_CODE_MAP = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
 
+# the dbt seed of AP award winners (dbt/gridiron/seeds/award_winners.csv)
+AWARD_WINNERS_SQL = """
+    select season, award, player_id, player_name, position, team
+    from NFL_ANALYTICS.ANALYTICS.AWARD_WINNERS
+"""
+
 TABLES = {
     "player_games": PLAYER_GAMES_SQL,
     "rosters": ROSTERS_SQL,
     "schedules": SCHEDULES_SQL,
+    "award_winners": AWARD_WINNERS_SQL,
 }
 
 

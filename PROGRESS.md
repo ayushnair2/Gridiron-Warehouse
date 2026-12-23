@@ -12,7 +12,7 @@ Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
 | 0 Health | done |
 | 1 Player projections | done |
 | 2 Award data | done |
-| 3 Award model | not started |
+| 3 Award model | done |
 | 4 Pipeline | not started |
 | 5 Dashboard | not started |
 | 6 Documentation | not started |
@@ -102,10 +102,68 @@ Rest-of-season per-game prediction, ridge vs two baselines (lower MAE is better)
   8 models, 30 tests, 1 seed, PASS=39.
 - No vote-share range test: there is no vote-share column to test (decision 1).
 
+## Phase 3 results
+
+Leave-one-season-out, 2014-2025 (12 races per award). C chosen by LOSO inside the
+remaining 11 seasons each time. Baseline = rank by total EPA (log loss from a
+softmax over EPA z-scores, temperature fit on the training seasons).
+
+| Award | Top-1 model | Top-1 EPA | Top-3 model | Top-3 EPA | Log loss model | Log loss EPA | Log loss uniform |
+|---|---|---|---|---|---|---|---|
+| MVP | 6/12 | 6/12 | **11/12** | 9/12 | **1.406** | 1.510 | 5.038 |
+| OPOY | **7/12** | 2/12 | **12/12** | 2/12 | **1.498** | 4.108 | 5.038 |
+| OROY | 2/12 | **6/12** | **11/12** | 8/12 | **1.488** | 2.243 | 3.225 |
+
+- **OROY top-1 loses to the EPA baseline (2 vs 6).** MVP top-1 ties (6 vs 6).
+- Winner was in the candidate field in 36 of 36 races.
+- The chosen C hit the top of the grid (10.0) in 5 of 36 outer folds; I did not widen
+  the grid after seeing held-out results.
+
+In-progress backtest, 2016-2025 (10 races per award), Phase 1 projections trained
+only on earlier seasons, award model = the LOSO model that never saw that season:
+
+| Award | Week | Top-1 model / EPA | Top-3 model / EPA |
+|---|---|---|---|
+| MVP | 6 | 2 / 3 | 5 / 5 |
+| MVP | 9 | 3 / 4 | 7 / 7 |
+| MVP | 12 | 4 / 4 | 9 / 8 |
+| MVP | 15 | 7 / 7 | 9 / 8 |
+| OPOY | 6 | 1 / 1 | 6 / 2 |
+| OPOY | 9 | 3 / 2 | 9 / 2 |
+| OPOY | 12 | 3 / 1 | 8 / 2 |
+| OPOY | 15 | 6 / 2 | 9 / 2 |
+| OROY | 6 | 1 / 3 | 6 / 6 |
+| OROY | 9 | 2 / 6 | 7 / 7 |
+| OROY | 12 | 3 / 7 | 9 / 7 |
+| OROY | 15 | 4 / 6 | 10 / 8 |
+
+Winner in the field at every checkpoint (120 of 120).
+
+2026 races, as of week 15 (model trained on all 2014-2025 seasons):
+- MVP: Brock Purdy 0.513, Josh Allen 0.254, Jaxon Smith-Njigba 0.088
+- OPOY: Jahmyr Gibbs 0.370, Jaxon Smith-Njigba 0.356, Brock Purdy 0.088
+- OROY: Carnell Tate 0.683, Fernando Mendoza 0.121, KC Concepcion 0.066
+
+Tests: 14 pass (5 new: probabilities sum to 1 per race, OROY field is rookies only,
+LOSO holds the scored season out, deterministic candidate order, ties count half).
+
+## Decisions (Phase 3)
+
+9. Candidate fields need season volume: QB >= 200 dropbacks, RB >= 150 touches,
+   WR/TE >= 70 targets (rookies: 150 / 100 / 50). OROY field = roster
+   rookie_year == season. Every 2014-2025 winner clears these.
+10. Production features are z-scored within season and position group, because raw
+    yards aren't comparable QB vs RB and season length changed (16 -> 17 games).
+11. Logistic regression probabilities are divided by their sum within each race.
+12. Candidate rows are sorted before fitting: the solver's result changed in the
+    third decimal with input row order.
+13. In-progress races use projected totals (assume every remaining game played) and
+    team win percentage to date.
+
 ## Blocked
 
 (none yet)
 
 ## Next step
 
-Phase 3: award candidate table + per-award logistic regression, leave-one-season-out.
+Phase 4: write predictions to NFL_ANALYTICS.PREDICTIONS (idempotent snapshots), extend DAG with `project`.
