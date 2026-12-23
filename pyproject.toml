@@ -12,6 +12,7 @@ dependencies = [
     "nflreadpy>=0.1.5",
     "polars>=1.44.2",
     "python-dotenv>=1.2.3",
+    "scikit-learn>=1.10.0",
     "snowflake-connector-python[pandas]>=4.7.3",
     "statsmodels>=0.15.0",
     "streamlit>=1.64.0",
@@ -23,3 +24,12 @@ gridiron-warehouse = "gridiron_warehouse:main"
 [build-system]
 requires = ["uv_build>=0.12.15,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests/projections"]

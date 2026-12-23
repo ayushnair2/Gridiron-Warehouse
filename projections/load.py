@@ -1,0 +1,112 @@
+"""Read the inputs the models need. Nothing here transforms data beyond a SELECT.
+
+Two sources share one interface so the model code never knows which it got:
+Snowflake (the default) or a directory of parquet files written by `cache()`.
+Set PROJECTIONS_DATA_DIR to read from parquet instead of Snowflake.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+PLAYER_GAMES_SQL = """
+    select
+        player_id, player_name, season, week, season_type, team, game_id,
+        coalesce(pass_attempts, 0) as dropbacks,
+        coalesce(sacks, 0) as sacks,
+        coalesce(passing_yards, 0) as passing_yards,
+        coalesce(passing_tds, 0) as passing_tds,
+        coalesce(passing_epa, 0) as passing_epa,
+        coalesce(carries, 0) as carries,
+        coalesce(rushing_yards, 0) as rushing_yards,
+        coalesce(rushing_tds, 0) as rushing_tds,
+        coalesce(rushing_epa, 0) as rushing_epa,
+        coalesce(targets, 0) as targets,
+        coalesce(receptions, 0) as receptions,
+        coalesce(receiving_yards, 0) as receiving_yards,
+        coalesce(receiving_tds, 0) as receiving_tds,
+        coalesce(receiving_epa, 0) as receiving_epa
+    from NFL_ANALYTICS.ANALYTICS.FCT_PLAYER_GAME
+    where season_type = 'REG'
+"""
+
+# rosters carry several rows per player-season (by week); keep the most common
+# position, breaking ties toward the later row
+ROSTERS_SQL = """
+    select
+        gsis_id as player_id,
+        season,
+        position,
+        max(full_name) as full_name,
+        max(rookie_year) as rookie_year,
+        max(entry_year) as entry_year,
+        max(years_exp) as years_exp
+    from NFL_ANALYTICS.ANALYTICS.STG_ROSTERS
+    where gsis_id is not null
+    group by gsis_id, season, position
+    qualify row_number() over (
+        partition by gsis_id, season
+        order by count(*) desc, max(week) desc nulls last, position
+    ) = 1
+"""
+
+SCHEDULES_SQL = """
+    select game_id, season, week, game_type, home_team, away_team,
+           home_score, away_score
+    from NFL_ANALYTICS.ANALYTICS.STG_SCHEDULES
+"""
+
+# schedules keep a relocated team's code from that season; the facts back-apply the
+# current code. Without this, remaining-games counts for those teams would be zero.
+TEAM_CODE_MAP = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
+
+TABLES = {
+    "player_games": PLAYER_GAMES_SQL,
+    "rosters": ROSTERS_SQL,
+    "schedules": SCHEDULES_SQL,
+}
+
+
+def _connect():
+    sys.path.append(str(REPO_ROOT / "ingest"))
+    from db import connect  # noqa: E402  (ingest/ is a script dir, not a package)
+
+    return connect()
+
+
+def _read_snowflake(name: str) -> pd.DataFrame:
+    conn = _connect()
+    try:
+        df = conn.cursor().execute(TABLES[name]).fetch_pandas_all()
+    finally:
+        conn.close()
+    df.columns = [c.lower() for c in df.columns]
+    return df
+
+
+def load(name: str) -> pd.DataFrame:
+    data_dir = os.environ.get("PROJECTIONS_DATA_DIR")
+    if data_dir:
+        df = pd.read_parquet(Path(data_dir) / f"{name}.parquet")
+    else:
+        df = _read_snowflake(name)
+    if name == "schedules":
+        df["home_team"] = df["home_team"].replace(TEAM_CODE_MAP)
+        df["away_team"] = df["away_team"].replace(TEAM_CODE_MAP)
+    return df
+
+
+def load_all() -> dict[str, pd.DataFrame]:
+    return {name: load(name) for name in TABLES}
+
+
+def cache(data_dir: str) -> None:
+    """Snapshot the Snowflake inputs to parquet for fast local iteration."""
+    out = Path(data_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for name in TABLES:
+        _read_snowflake(name).to_parquet(out / f"{name}.parquet", index=False)
