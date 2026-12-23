@@ -4,3 +4,4 @@ snowflake-connector-python[pandas]
 polars
 python-dotenv
 dbt-snowflake==1.12.1
+scikit-learn==1.10.0

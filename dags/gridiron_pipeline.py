@@ -13,7 +13,7 @@ default_args = {
 
 with DAG(
     dag_id="gridiron_pipeline",
-    description="Weekly nflverse ELT: load raw, then build and test dbt models",
+    description="Weekly nflverse ELT: load raw, build and test dbt models, then project players and award races",
     # Tuesday 09:00 — after Monday night games have settled into the nflverse feed
     schedule="0 9 * * 2",
     start_date=datetime(2024, 1, 1),
@@ -37,4 +37,11 @@ with DAG(
         bash_command=f"cd {DBT_PROJECT_DIR} && dbt deps && dbt build",
     )
 
-    ingest >> dbt_build
+    # runs only if every dbt test passed, so models never train on marts that failed;
+    # writes one replaceable snapshot per (season, week, model version)
+    project = BashOperator(
+        task_id="project",
+        bash_command="cd /usr/local/airflow && python -m projections.run --write --out /tmp/projections_out",
+    )
+
+    ingest >> dbt_build >> project

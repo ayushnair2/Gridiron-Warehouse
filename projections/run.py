@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from projections import awards, features, load, train
+from projections import awards, config, features, load, train, write
 
 
 def season_state(schedules: pd.DataFrame) -> tuple[list[int], int | None, int | None]:
@@ -72,10 +72,43 @@ def award_races(data: dict, result: dict, backtest_preds: pd.DataFrame | None) -
     return out
 
 
+PROJECTION_COLS = [
+    "player_id", "player_name", "group", "position", "team", "games_to_date",
+    "total_epa", "total_yards", "total_tds", "epa_pg", "yards_pg", "tds_pg",
+    "team_games_remaining",
+] + [f"proj_{t}_{kind}{sfx}" for t in config.TARGETS for kind in ["pg", "total"] for sfx in ["", "_lo", "_hi"]]
+
+AWARD_COLS = ["award", "player_id", "player_name", "position", "group", "team", "games",
+              "epa", "yards", "tds", "win_pct", "is_rookie", "prob", "rank"]
+
+
+def publishable(result: dict, evaluation: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """The tables the dashboard reads, trimmed to stable columns."""
+    tables = {}
+    if "current" in result:
+        tables["PLAYER_PROJECTIONS"] = result["current"][PROJECTION_COLS]
+    award = evaluation.get("award_current")
+    if award is not None and not award.empty:
+        award = award.copy()
+        award["rank"] = award.groupby("award")["prob"].rank(ascending=False, method="first").astype(int)
+        contrib = [c for c in award.columns if c.startswith("contrib_")]
+        tables["AWARD_PROBABILITIES"] = award[AWARD_COLS + contrib]
+    if "backtest_summary" in evaluation:
+        tables["PROJECTION_BACKTEST"] = evaluation["backtest_summary"].merge(
+            evaluation["backtest_by_season"], on=["group", "target"], suffixes=("", "_by_season"))
+        tables["PROJECTION_BACKTEST_TOTALS"] = evaluation["backtest_totals"]
+    if "award_summary" in evaluation:
+        tables["AWARD_BACKTEST"] = evaluation["award_summary"]
+    if "award_in_progress_summary" in evaluation:
+        tables["AWARD_IN_PROGRESS_BACKTEST"] = evaluation["award_in_progress_summary"]
+    return tables
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", default="data/projections/out")
     p.add_argument("--skip-backtest", action="store_true")
+    p.add_argument("--write", action="store_true", help="publish to NFL_ANALYTICS.PREDICTIONS")
     args = p.parse_args()
 
     data = load.load_all()
@@ -88,17 +121,30 @@ def main() -> None:
         result["current"].to_parquet(out / "current.parquet")
         print(f"projected {len(result['current'])} players")
 
-    preds = None
+    evaluation, preds = {}, None
     if not args.skip_backtest:
-        bt = backtest(result["snapshots"], result["completed"])
-        for name, df in bt.items():
-            df.to_parquet(out / f"{name}.parquet")
-        preds = bt["backtest_preds"]
-        print(bt["backtest_summary"].round(3).to_string(index=False))
+        evaluation = backtest(result["snapshots"], result["completed"])
+        preds = evaluation["backtest_preds"]
+        print(evaluation["backtest_summary"].round(3).to_string(index=False))
 
-    for name, df in award_races(data, result, preds).items():
+    evaluation.update(award_races(data, result, preds))
+    for name, df in evaluation.items():
         df.to_parquet(out / f"{name}.parquet")
-    print(pd.read_parquet(out / "award_summary.parquet").round(3).to_string(index=False))
+    print(evaluation["award_summary"].round(3).to_string(index=False))
+
+    if args.write:
+        # offseason: no race in progress, so key evaluation to the last finished season
+        season = result["season"] or result["completed"][-1]
+        week = result["week"] or 0
+        conn = load._connect()
+        try:
+            counts = write.write_all(conn, publishable(result, evaluation), season, week,
+                                     config.SNAPSHOT_VERSION)
+        finally:
+            conn.close()
+        for table, n in counts.items():
+            print(f"wrote {n} rows to {write.DATABASE}.{write.SCHEMA}.{table} "
+                  f"(season {season}, week {week}, {config.SNAPSHOT_VERSION})")
 
 
 if __name__ == "__main__":

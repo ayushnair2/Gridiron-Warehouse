@@ -13,7 +13,7 @@ Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
 | 1 Player projections | done |
 | 2 Award data | done |
 | 3 Award model | done |
-| 4 Pipeline | not started |
+| 4 Pipeline | done |
 | 5 Dashboard | not started |
 | 6 Documentation | not started |
 
@@ -161,10 +161,30 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 13. In-progress races use projected totals (assume every remaining game played) and
     team win percentage to date.
 
+## Phase 4 results
+
+- `projections/write.py` publishes to NFL_ANALYTICS.PREDICTIONS (schema created;
+  role has CREATE SCHEMA). Six tables: PLAYER_PROJECTIONS, AWARD_PROBABILITIES,
+  PROJECTION_BACKTEST, PROJECTION_BACKTEST_TOTALS, AWARD_BACKTEST,
+  AWARD_IN_PROGRESS_BACKTEST. Every row carries season, as_of_week, model_version
+  (`proj-ridge-v1+award-logit-v1`) and run_ts.
+- Idempotency verified live: two identical writes -> still 1 snapshot and 1 run_ts
+  per table (298 / 347 / 9 / 9 / 3 / 12 rows). Rows stage in a session temp table,
+  then one transaction deletes the snapshot and inserts.
+- DAG is now `ingest >> dbt_build >> project`, retries=0 on all three. project only
+  runs if every dbt test passed.
+- requirements.txt: scikit-learn==1.10.0 (installs on the image's Python 3.14).
+  projections/ is bind-mounted (override + workflow) and dockerignored, same pattern
+  as ingest/ and dbt/.
+- DAG tests in the image: 3 pass. Full DAG in the container: exit 0 in 6m27s,
+  dbt_build PASS=39, project wrote all six tables.
+- Workflow change is on this branch only; scheduled runs use main's workflow, so the
+  `project` task won't run on schedule until the branch is merged.
+
 ## Blocked
 
 (none yet)
 
 ## Next step
 
-Phase 4: write predictions to NFL_ANALYTICS.PREDICTIONS (idempotent snapshots), extend DAG with `project`.
+Phase 5: dashboard tabs (Player Projections, Award Races) + AppTest.

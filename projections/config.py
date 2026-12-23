@@ -50,3 +50,6 @@ INTERVAL_LEVEL = 0.80
 REMAINING_BUCKETS = [(1, 3), (4, 7), (8, 99)]
 
 MODEL_VERSION = "proj-ridge-v1"
+AWARD_MODEL_VERSION = "award-logit-v1"
+# one snapshot key covers both models, since award races consume the projections
+SNAPSHOT_VERSION = f"{MODEL_VERSION}+{AWARD_MODEL_VERSION}"
