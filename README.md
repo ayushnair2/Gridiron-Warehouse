@@ -161,7 +161,7 @@ This was checked with a deliberately failing test attached to `stg_pbp`.
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
-29 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
+30 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
 with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test

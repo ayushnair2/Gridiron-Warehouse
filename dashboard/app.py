@@ -265,10 +265,18 @@ with proj_tab:
             "Proj. EPA (80%)": [interval(*v, digits=1) for v in g[["PROJ_EPA_TOTAL", "PROJ_EPA_TOTAL_LO", "PROJ_EPA_TOTAL_HI"]].to_numpy()],
         })
         st.dataframe(table, hide_index=True)
+        # the season-total ranges under-cover because players miss games; say so next to
+        # the numbers, using the latest backtest so the figure stays true after retraining
+        totals_bt = latest_snapshot("PROJECTION_BACKTEST_TOTALS")
+        coverage = ""
+        if not totals_bt.empty:
+            lo_cov, hi_cov = totals_bt["COVERAGE_80"].min(), totals_bt["COVERAGE_80"].max()
+            coverage = (f" Because players do miss games, these 80% ranges contained the actual "
+                        f"season total only {lo_cov:.0%}–{hi_cov:.0%} of the time in past seasons.")
         st.caption(
             "Season totals = stats to date + projected per-game rate × the team's remaining "
-            "regular-season games, so they assume the player plays every remaining game. "
-            "Yards, TDs and EPA combine passing, rushing and receiving."
+            "regular-season games, so **they assume the player misses no games**." + coverage +
+            " Yards, TDs and EPA combine passing, rushing and receiving."
         )
 
         bt = latest_snapshot("PROJECTION_BACKTEST")

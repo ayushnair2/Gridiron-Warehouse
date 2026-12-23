@@ -49,6 +49,8 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     bt = pd.DataFrame([{**SNAP, "POSITION_GROUP": g, "TARGET": t, "N": 100, "SEASONS": "2016-2025",
                         "MAE_PRED": 1.0, "MAE_PACE": 1.2, "MAE_SHRUNK": 1.05, "R2_PRED": 0.2,
                         "COVERAGE_80": 0.8} for g in ["QB", "RB", "WRTE"] for t in ["epa", "yards", "tds"]])
+    totals_bt = pd.DataFrame([{**SNAP, "POSITION_GROUP": g, "TARGET": t, "COVERAGE_80": c}
+                              for g, t, c in [("QB", "yards", 0.647), ("QB", "epa", 0.884), ("RB", "tds", 0.774)]])
     award_bt = pd.DataFrame([{**SNAP, "AWARD": aw, "SEASONS": 12, "TOP1_MODEL": 6, "TOP3_MODEL": 11,
                               "TOP1_EPA": 6, "TOP3_EPA": 9, "LOGLOSS_MODEL": 1.4,
                               "LOGLOSS_EPA": 1.5} for aw in ["MVP", "OPOY", "OROY"]])
@@ -57,7 +59,8 @@ def _warehouse() -> dict[str, pd.DataFrame]:
                              for aw in ["MVP", "OPOY", "OROY"] for w in [6, 9, 12, 15]])
     return {"seasons": seasons, "teams": teams, "qbs": qbs, "splits": splits,
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
-            "PROJECTION_BACKTEST": bt, "AWARD_BACKTEST": award_bt,
+            "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
+            "AWARD_BACKTEST": award_bt,
             "AWARD_IN_PROGRESS_BACKTEST": award_ip}
 
 
@@ -67,7 +70,7 @@ def _route(sql: str, data: dict, predictions_exist: bool, predictions_error: str
     if "PREDICTIONS." in sql:
         # check the longer names first: PROJECTION_BACKTEST is a prefix of _TOTALS
         for table in ["AWARD_IN_PROGRESS_BACKTEST", "AWARD_BACKTEST", "AWARD_PROBABILITIES",
-                      "PROJECTION_BACKTEST", "PLAYER_PROJECTIONS"]:
+                      "PROJECTION_BACKTEST_TOTALS", "PROJECTION_BACKTEST", "PLAYER_PROJECTIONS"]:
             if f"PREDICTIONS.{table}" in sql:
                 if not predictions_exist:
                     raise RuntimeError(f"Object 'NFL_ANALYTICS.PREDICTIONS.{table}' does not exist")
@@ -146,3 +149,10 @@ def test_other_prediction_errors_are_not_disguised_as_missing_data(run_app):
     at = run_app(predictions_error="Insufficient privileges to operate on schema 'PREDICTIONS'")
     assert at.exception, "a permissions error must surface, not read as 'no projections yet'"
     assert not any("No projections published yet" in i.value for i in at.info)
+
+
+def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_app):
+    at = run_app()
+    captions = " ".join(c.value for c in at.caption)
+    assert "misses no games" in captions
+    assert "only 65%–88% of the time" in captions
