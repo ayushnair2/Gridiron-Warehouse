@@ -1,11 +1,12 @@
 # Gridiron-Warehouse
 
-An ELT pipeline over nflverse play-by-play data, from the 2014 NFL season through
-the current one, refreshed weekly. Python pulls four nflverse datasets into
-Snowflake, dbt builds staging views and analytics marts on top of them, an Airflow
-DAG runs the chain on a weekly GitHub Actions schedule, and a Streamlit dashboard
-reads the marts. As of September 30, 2026 the warehouse holds about 851K rows;
-play-by-play alone is 588K. Counts grow each week as the current season is played.
+An ELT pipeline and modeling layer over nflverse play-by-play data, from the 2014 NFL
+season through the current one, refreshed weekly. Python pulls four nflverse datasets
+into Snowflake, dbt builds staging views and analytics marts on top of them, regression
+models project each player's rest of season and score the AP award races, an Airflow
+DAG runs the chain on a weekly GitHub Actions schedule, and a Streamlit dashboard reads
+the results. As of December 23, 2026 the warehouse holds about 894K raw rows;
+play-by-play alone is 619K. Counts grow each week as the current season is played.
 
 ## Architecture
 
@@ -14,21 +15,26 @@ flowchart LR
     GHA[GitHub Actions<br/>weekly cron] -->|airflow dags test| AF
     subgraph AF [Airflow DAG: gridiron_pipeline]
         direction LR
-        T1[ingest] --> T2[dbt_build]
+        T1[ingest] --> T2[dbt_build] --> T3[project]
     end
     NV[nflverse<br/>via nflreadpy] --> T1
     T1 --> RAW[(Snowflake RAW<br/>4 source tables)]
     RAW --> T2
-    T2 --> MARTS[(Snowflake ANALYTICS<br/>4 staging views,<br/>2 facts, 2 dims)]
+    T2 --> MARTS[(Snowflake ANALYTICS<br/>staging views, facts,<br/>dims, award seed)]
+    MARTS --> T3
+    T3 --> PRED[(Snowflake PREDICTIONS<br/>projections, award odds,<br/>backtest results)]
     MARTS --> APP[Streamlit dashboard]
+    PRED --> APP
 ```
 
-Raw data lands in the `RAW` schema; dbt builds into `ANALYTICS`. The two are kept
-separate so the ingest layer and the modelling layer never write to the same place.
+Raw data lands in `RAW`, dbt builds into `ANALYTICS`, and the models write to
+`PREDICTIONS`. Each layer has its own schema, so no step writes where another reads
+from mid-run.
 
-The weekly run happens on GitHub Actions: the workflow builds the Astro Runtime
-image and executes the DAG in it with `airflow dags test`. Astro (`astro dev`) is
-the local development environment for the same image and DAG.
+The weekly run happens on GitHub Actions: the workflow builds the Astro Runtime image
+and executes the DAG in it with `airflow dags test`. Astro (`astro dev`) is the local
+development environment for the same image and DAG. `project` only runs if every dbt
+test passed, so the models never train on marts that failed a test.
 
 ## Data model
 
@@ -36,63 +42,170 @@ Staging is a thin pass over each source: light casting only, no business logic.
 `stg_pbp` prunes play-by-play from 372 columns to the 51 used downstream; the other
 three staging models pass their source through whole.
 
-Row counts as of September 30, 2026:
+Row counts as of December 23, 2026:
 
 | Model | Grain | Scope |
 |---|---|---|
-| `fct_player_game` | one row per player per game (66,255) | offensive skill positions only — the grain comes from the passer/rusher/receiver ids on each play, so linemen and defenders have no row |
-| `fct_team_game` | one row per team per game (6,686) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
-| `dim_player` | one row per player (10,593) | descriptive attributes from the player's most recent roster season; team excluded because it changes per season |
+| `fct_player_game` | one row per player per game (69,695) | offensive skill positions only — the grain comes from the passer/rusher/receiver ids on each play, so linemen and defenders have no row |
+| `fct_team_game` | one row per team per game (7,038) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
+| `dim_player` | one row per player (10,598) | descriptive attributes from the player's most recent roster season; team excluded because it changes per season |
 | `dim_team` | one row per team code (32) | codes as they appear in the facts; nflverse back-applies current codes to relocated franchises |
+| `award_winners` (seed) | one row per award per season (36) | AP MVP, Offensive Player and Offensive Rookie of the Year, 2014–2025 |
 
 Two-point conversions are excluded from both facts, which is what makes counting
 stats match official NFL totals.
 
+## Player projections
+
+For each skill player, the model predicts **rest-of-season per-game EPA, yards and
+touchdowns** from a snapshot taken after week *k* of the season. Yards, TDs and EPA
+combine passing, rushing and receiving. There is one ridge regression per position
+group (QB, RB, WR/TE) and target.
+
+Features use only what was known after week *k*: per-game production, EPA and volume
+to date, games played, EPA per play, the team's remaining games, and the player's full
+previous season (zero-filled with a flag when there isn't one). Projected season totals
+are stats to date plus the projected per-game rate times the team's remaining
+regular-season games, **which assumes the player plays every remaining game**.
+
+**Backtest.** Each season from 2016 to 2025 was predicted by a model trained only on
+earlier seasons; the ridge penalty and the baseline's shrink strength were chosen by
+cross-validation inside those earlier seasons. Two baselines: *pace* (the per-game rate
+so far) and *shrunk pace* (pace pulled toward the position average).
+
+| Group | Target | Snapshots | Ridge MAE | Pace MAE | Shrunk-pace MAE | Ridge R² | 80% interval coverage |
+|---|---|---|---|---|---|---|---|
+| QB | EPA / game | 5,151 | 3.628 | 4.223 | **3.624** | 0.189 | 0.821 |
+| QB | TDs / game | 5,151 | **0.561** | 0.633 | 0.572 | 0.194 | 0.787 |
+| QB | yards / game | 5,151 | **48.0** | 54.4 | 49.2 | 0.207 | 0.798 |
+| RB | EPA / game | 9,153 | 1.280 | 1.554 | **1.274** | 0.024 | 0.789 |
+| RB | TDs / game | 9,153 | **0.287** | 0.328 | 0.298 | 0.154 | 0.758 |
+| RB | yards / game | 9,153 | **20.5** | 21.3 | 20.8 | 0.391 | 0.794 |
+| WR/TE | EPA / game | 19,538 | **1.343** | 1.672 | 1.381 | 0.102 | 0.806 |
+| WR/TE | TDs / game | 19,538 | **0.213** | 0.255 | 0.224 | 0.108 | 0.795 |
+| WR/TE | yards / game | 19,538 | **15.1** | 16.6 | 15.9 | 0.388 | 0.804 |
+
+Ridge beats pace on all 9 and shrunk pace on 7 of 9. **It loses to shrunk pace on QB
+and RB EPA**, by 0.004 and 0.006 — effectively a tie. Season by season it beats pace in
+89 of 90 comparisons and shrunk pace in 68 of 90. Per-game EPA is hard to predict for
+everyone (R² 0.02–0.19); yards are easier (up to 0.39).
+
+The 80% intervals cover 76–82% of held-out per-game outcomes. Converted to season
+totals they cover only 65–88%, because in about half of all snapshots the player missed
+at least one remaining team game — the every-game assumption, not the per-game model,
+is what fails there.
+
+## Award races
+
+One logistic regression per award (MVP, OPOY, OROY) scores every candidate, and the
+scores are normalized to sum to 1 within each race. With only 12 winners per award the
+features are kept few: EPA, yards and TDs standardized within season and position group,
+team win percentage, position, and rookie status. Candidates need a real season's
+volume, and the rookie award's field is limited to verified rookies (roster
+`rookie_year` equals the season). Labels are **winners only**: no reachable source had
+complete voting results for all three awards, so the model doesn't know how close a
+race was.
+
+**Leave one season out**, 2014–2025 (12 races per award). The baseline ranks
+candidates by total EPA.
+
+| Award | Winner ranked 1st | EPA baseline | Winner in top 3 | EPA baseline | Log loss | EPA baseline | Uniform |
+|---|---|---|---|---|---|---|---|
+| MVP | 6 / 12 | 6 / 12 | **11 / 12** | 9 / 12 | **1.405** | 1.510 | 5.038 |
+| OPOY | **7 / 12** | 2 / 12 | **12 / 12** | 2 / 12 | **1.497** | 4.108 | 5.038 |
+| OROY | 2 / 12 | **6 / 12** | **11 / 12** | 8 / 12 | **1.488** | 2.243 | 3.225 |
+
+The model ties the EPA ranking for MVP top-1, **loses to it for Offensive Rookie top-1**,
+and wins on top-3 and log loss for all three. OPOY is where it helps most: EPA alone
+undervalues running backs, who won 5 of the 12 races.
+
+**From week-*k* snapshots**, which is the accuracy that applies to a race in progress:
+each 2016–2025 race scored from projected totals that never saw that season, using the
+award model that never saw its winner (10 races per award).
+
+| Award | Week 6 top-1 / top-3 | Week 9 | Week 12 | Week 15 | EPA ranking, week 15 |
+|---|---|---|---|---|---|
+| MVP | 2 / 5 | 3 / 7 | 4 / 9 | 7 / 9 | 7 / 8 |
+| OPOY | 1 / 6 | 3 / 9 | 3 / 8 | 6 / 9 | 2 / 2 |
+| OROY | 1 / 6 | 2 / 7 | 3 / 9 | 4 / 10 | 6 / 8 |
+
+The 2026 races as of week 15:
+
+| Award | 1st | 2nd | 3rd |
+|---|---|---|---|
+| MVP | Brock Purdy 51.2% | Josh Allen 25.4% | Jaxon Smith-Njigba 8.9% |
+| OPOY | Jahmyr Gibbs 37.2% | Jaxon Smith-Njigba 35.4% | Brock Purdy 8.8% |
+| OROY | Carnell Tate 68.3% | Fernando Mendoza 12.1% | KC Concepcion 6.6% |
+
 ## Testing
 
-21 dbt tests run on every pipeline run:
+30 dbt tests run on every pipeline run:
 
 | Category | Count | What it covers |
 |---|---|---|
-| Grain uniqueness | 2 | `dbt_utils.unique_combination_of_columns` on `(player_id, game_id)` and `(team, game_id)` |
-| `not_null` | 6 | both facts' keys, both dims' primary keys |
-| `relationships` | 3 | facts' `player_id` and `team` resolve to their dims |
-| `accepted_values` | 2 | `stg_pbp.season_type`, `stg_schedules.game_type` |
-| Value ranges | 4 | `dbt_utils.accepted_range` 0–1 on the four success-rate columns |
+| Grain uniqueness | 3 | `(player_id, game_id)`, `(team, game_id)`, and `(season, award)` in the award seed |
+| `unique` | 2 | `dim_player.player_id`, `dim_team.team` |
+| `not_null` | 11 | fact and dim keys; the seed's season, award, player and source URLs |
+| `relationships` | 4 | facts' `player_id` and `team`, and the seed's `player_id`, resolve to their dims |
+| `accepted_values` | 3 | `stg_pbp.season_type`, `stg_schedules.game_type`, the seed's award names |
+| Value ranges | 5 | success rates in 0–1; seed seasons in 2014–2025 |
 | Singular | 2 | `completions <= pass_attempts`, `receptions <= targets` |
 
-The DAG runs `dbt build`, which tests each model before building its dependents.
-A failed test skips everything downstream of it, so those marts keep their last good
-version instead of being rebuilt on bad data. The task then exits non-zero, which
-fails the DAG run and the workflow.
+The DAG runs `dbt build`, which tests each model before building its dependents. A
+failed test skips everything downstream of it, so those marts keep their last good
+version instead of being rebuilt on bad data. The task then exits non-zero, which fails
+the DAG run and the workflow, and `project` never starts.
 
 This was checked with a deliberately failing test attached to `stg_pbp`.
 `fct_player_game`, `fct_team_game` and `dim_team` — everything downstream of
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
+30 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
+with no Snowflake needed:
+- **Leakage:** features unchanged after deleting every game past the snapshot week;
+  checked to fail when a one-week leak is injected. Backtests never train on the test
+  season; award validation holds the scored season out.
+- **Keys and edge cases:** unique player/season/week keys, players with no prior
+  season, partly played weeks, relocated team codes.
+- **Awards:** probabilities sum to 1 per race; the rookie field is rookies only.
+- **Ingest publish:** a row-count mismatch, an empty table, a dropped column or a
+  retyped column all stop the run before any swap; existing tables are swapped and the
+  old copy dropped, and a first-ever load renames instead.
+- **Dashboard:** Streamlit's AppTest renders all five tabs against a fake database,
+  including the case where no predictions exist yet, and checks that any other database
+  error still surfaces instead of reading as "no data".
+
+`.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
+and no Snowflake connection.
+
 ## Findings
 
 **Early-season team EPA predicts late-season EPA, but weakly, and with strong
 regression to the mean.** Regressing each team-season's weeks 10+ EPA per play on
-its weeks 1–9 EPA per play (OLS, regular season). The current season is excluded
-until it has at least 3 games in the late window.
+its weeks 1–9 EPA per play (OLS, regular season, complete seasons 2014–2025):
 
 | | |
 |---|---|
-| n | 384 team-seasons (2014–2025) |
-| Slope | 0.548 (95% CI 0.458–0.638) |
-| R² | 0.273 |
-| p-value | 3.0e-28 |
+| n | 384 team-seasons |
+| Slope | 0.556 (95% CI 0.465–0.646) |
+| R² | 0.277 |
+| p-value | 9.1e-29 |
 
-The relationship is real — highly significant, and residual diagnostics are clean.
-But R² = 0.273 means early-season EPA explains only about 27% of the variation in
-late-season EPA; the other 73% is injuries, schedule and noise.
+The relationship is real — highly significant, with clean residual diagnostics. But
+R² = 0.277 means early-season EPA explains only about 28% of the variation in
+late-season EPA; the rest is injuries, schedule and noise.
 
 The slope matters more than the significance. If early performance carried forward
-one-for-one the slope would be 1.0. At 0.548, a team 0.10 EPA/play above average
-through week 9 projects only 0.055 above average afterwards — about half of a hot
-start is signal, half is noise. The confidence interval excludes 1.0.
+one-for-one the slope would be 1.0. At 0.556, a team 0.10 EPA/play above average
+through week 9 projects only 0.056 above average afterwards — about half of a hot start
+is signal, half is noise. The confidence interval excludes 1.0.
+
+The dashboard also includes a current-season team once it has 3 games past week 9; as
+of week 15 that gives n = 416 and slope 0.555. These figures moved slightly from
+September (slope 0.548) with the same row counts for 2014–2025, which points to nflverse
+revising historical play values; the ingest overwrites, so the old values weren't kept
+to confirm it.
 
 ## Engineering notes
 
@@ -134,37 +247,65 @@ now divided by `pass_attempts - sacks`.
 **Abbreviated player names collide.** nflverse's play-by-play gives passers
 abbreviated names like `J.Daniels`, and in 2026 two different players share that
 one, so grouping by name merged another player's 3 attempts into Jayden Daniels'
-line. Six season-name pairs collide across the data. The QB view now groups passers by
-`player_id` and only displays the name.
+line. Six season-name pairs collide across the data. Everything keys on `player_id`
+and only displays the name.
 
 **`dbt run` then `dbt test` became `dbt build`.** With separate steps, every model
 was rebuilt before any test ran, so a failing test reported bad data that the marts
 already contained. `dbt build` tests each model before its dependents, so a failure
 stops the bad data before it reaches the marts.
 
+**Model results depended on row order.** A player's team for the award model was the
+most common team in his games. For a traded player with equal games for two teams
+that's a tie, broken by whatever order Snowflake returned rows in — and Snowflake
+doesn't guarantee one. 22 of the 26 tied player-seasons got a different team between
+two loads of identical data, which moved OPOY log loss from 1.498 to 1.468. Ties now
+go to the team the player finished with, and a test shuffles the input to check it.
+
+**Schedules use a relocated team's code from that season** (`OAK`, `SD`, `STL`),
+while the facts back-apply the current code. Without mapping them, remaining-games
+counts for those teams came out as zero.
+
 ## Known limitations
 
-**The ingest is idempotent but not atomic.** A rerun always produces the same
-result, but a load that dies partway leaves `RAW.PBP` holding only the seasons
-written so far — the first season's `overwrite=True` has already replaced the table.
-This has happened: a scheduled run died mid-load and left six of nine seasons. The
-DAG contained it, since the dbt task never started and the marts kept their last
-good state, but the raw layer was inconsistent until reloaded. Staging to a
-temporary table and swapping it in at the end would make the load atomic.
+**The four RAW tables are each replaced atomically, but not together.** Every source
+loads into a `__LOADING` table first; only after all four have loaded, their row counts
+match what was written, and no column the live table has was dropped or retyped, does
+each one swap into place with `ALTER TABLE … SWAP WITH`. A run that fails or is killed
+before that point leaves `RAW` exactly as it was — tested by killing a load with SIGKILL
+partway through: `RAW.PBP` kept its row count and `last_altered`, and the next run
+overwrote the leftover partial table and published normally. The four swaps run back to
+back (about one second apart when measured), but they are four separate statements, and
+Snowflake commits each DDL statement on its own, so they are not one transaction. A
+failure between swaps would leave some tables on this week's data and some on last
+week's until the next run. Before this change, a run that died mid-load once left
+`RAW.PBP` holding six of nine seasons.
 
 **`dbt build` protects only what is downstream of a failed test.** The model whose
 test fails has already been rebuilt by the time its test runs, so it holds the bad
 data; only its dependents are spared. A write-audit-publish pattern — build into a
 staging schema, test there, then swap — would protect the failing model too.
 
+**Projections assume every remaining game is played.** In about half of past
+snapshots the player missed at least one, so season totals run high and their
+intervals under-cover. Snapshots where a player never played again are left out of
+training and evaluation entirely, so the per-game numbers describe players who kept
+playing.
+
+**Award models rest on 12 winners each, and on winners only.** One race moves the
+accuracy figures a lot, and without vote shares the model can't tell a landslide from
+a near miss. The second source for each winner is a different Wikipedia article;
+Pro-Football-Reference and FootballDB refused automated access.
+
 **The trigger is GitHub's cron, not a running Airflow scheduler.** GitHub Actions
 starts the workflow, which executes the DAG once with `airflow dags test`. There is
 no long-lived scheduler, so Airflow features that depend on one, such as the DAG's
 own `schedule`, sensors or a persistent run history, do not apply to the weekly run.
+Scheduled runs have started between 4.6 and 22.4 hours after the cron time; one fired on a Wednesday.
 
 **GitHub disables scheduled workflows after 60 days without repository activity.**
-If the repo goes quiet for two months, the weekly run stops until the workflow is
-re-enabled or a commit is pushed.
+This happened: the weekly run stopped after December 2, 2026 and missed three weeks
+until it was re-enabled.
 
 ## Running locally
 
@@ -179,8 +320,8 @@ uv sync
 
 Credentials come from two files at the repo root, neither committed:
 
-- **`.env`** — used by the ingest script, local dbt runs and the dashboard.
-  `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PRIVATE_KEY_PATH`,
+- **`.env`** — used by the ingest script, local dbt runs, the models and the
+  dashboard. `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PRIVATE_KEY_PATH`,
   `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, `SNOWFLAKE_SCHEMA`.
 - **`.env.airflow`** — the same seven variables for the containers, with
   `SNOWFLAKE_PRIVATE_KEY_PATH` pointing at the in-container mount
@@ -195,7 +336,13 @@ because dbt's target schema must not follow the ingest layer's.
 uv run python ingest/load_raw.py
 
 # build and test the models (needs the .env vars exported)
-cd dbt/gridiron && uv run dbt deps && uv run dbt build
+cd dbt/gridiron && uv run dbt deps && uv run dbt build && cd ../..
+
+# backtest, project the current season, and publish to PREDICTIONS
+uv run python -m projections.run --write
+
+# tests (no Snowflake needed)
+uv run pytest
 
 # Airflow, from the repo root — the --env flag is required
 astro dev start --env .env.airflow
@@ -203,6 +350,10 @@ astro dev start --env .env.airflow
 # dashboard
 uv run streamlit run dashboard/app.py
 ```
+
+To iterate on the models without hitting Snowflake, cache the inputs once with
+`uv run python -c "from projections import load; load.cache('data/projections')"` and
+set `PROJECTIONS_DATA_DIR=data/projections`.
 
 The Airflow UI is at `http://localhost:8080`; the DAG is `gridiron_pipeline`. Keep
 it paused in the local stack — the weekly run comes from GitHub Actions, and an
@@ -225,10 +376,13 @@ To run it on demand:
 gh workflow run weekly-pipeline.yml
 ```
 
+See [docs/projections.md](docs/projections.md) for how each model works and why.
+
 ## Attribution
 
 Code in this repository is MIT licensed — see [LICENSE](LICENSE).
 
 Data from [nflverse](https://github.com/nflverse), used under CC-BY 4.0. No
 nflverse data is stored in this repository; `ingest/load_raw.py` downloads it at
-runtime.
+runtime. Award winners are from Wikipedia's AP award and season articles, recorded
+per row in the seed.

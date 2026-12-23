@@ -1,0 +1,47 @@
+version: 2
+
+seeds:
+  - name: award_winners
+    description: >
+      AP MVP, Offensive Player of the Year and Offensive Rookie of the Year winners,
+      2014-2025. Winners only: no reachable source had complete voting results for
+      all three awards, so vote share is not recorded. Each winner was read from the
+      per-award Wikipedia list (source_url) and checked against that season's
+      Wikipedia article (verify_url). player_id comes from the season's roster.
+    config:
+      column_types:
+        season: integer
+        player_id: varchar
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - season
+              - award
+    columns:
+      - name: season
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 2014
+                max_value: 2025
+      - name: award
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['MVP', 'OPOY', 'OROY']
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+      - name: source_url
+        tests:
+          - not_null
+      - name: verify_url
+        tests:
+          - not_null

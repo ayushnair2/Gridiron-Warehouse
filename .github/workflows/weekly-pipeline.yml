@@ -51,6 +51,7 @@ jobs:
           docker run --rm --user "$(id -u):0" -e HOME=/tmp -e USER=astro \
             -v "$GITHUB_WORKSPACE/ingest:/usr/local/airflow/ingest" \
             -v "$GITHUB_WORKSPACE/dbt/gridiron:/usr/local/airflow/dbt_project" \
+            -v "$GITHUB_WORKSPACE/projections:/usr/local/airflow/projections" \
             -v "$RUNNER_TEMP/keys:/usr/local/airflow/keys:ro" \
             -e SNOWFLAKE_ACCOUNT -e SNOWFLAKE_USER -e SNOWFLAKE_ROLE -e SNOWFLAKE_WAREHOUSE \
             -e SNOWFLAKE_DATABASE -e SNOWFLAKE_SCHEMA -e DBT_SCHEMA \

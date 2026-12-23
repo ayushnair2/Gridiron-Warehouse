@@ -1,0 +1,37 @@
+season,award,player_id,player_name,position,team,source_url,verify_url,match_note
+2014,MVP,00-0023459,Aaron Rodgers,QB,GB,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2014_NFL_season,unique name match in season roster
+2015,MVP,00-0027939,Cam Newton,QB,CAR,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2015_NFL_season,unique name match in season roster
+2016,MVP,00-0026143,Matt Ryan,QB,ATL,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2016_NFL_season,unique name match in season roster
+2017,MVP,00-0019596,Tom Brady,QB,NE,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2017_NFL_season,unique name match in season roster
+2018,MVP,00-0033873,Patrick Mahomes,QB,KC,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2018_NFL_season,unique name match in season roster
+2019,MVP,00-0034796,Lamar Jackson,QB,BAL,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2019_NFL_season,unique name match in season roster
+2020,MVP,00-0023459,Aaron Rodgers,QB,GB,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2020_NFL_season,unique name match in season roster
+2021,MVP,00-0023459,Aaron Rodgers,QB,GB,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2021_NFL_season,unique name match in season roster
+2022,MVP,00-0033873,Patrick Mahomes,QB,KC,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2022_NFL_season,unique name match in season roster
+2023,MVP,00-0034796,Lamar Jackson,QB,BAL,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2023_NFL_season,name shared with another player that season; resolved by position QB and team BAL
+2024,MVP,00-0034857,Josh Allen,QB,BUF,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2024_NFL_season,unique name match in season roster
+2025,MVP,00-0026498,Matthew Stafford,QB,LA,https://en.wikipedia.org/wiki/AP_NFL_Most_Valuable_Player,https://en.wikipedia.org/wiki/2025_NFL_season,unique name match in season roster
+2014,OPOY,00-0028009,DeMarco Murray,RB,DAL,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2014_NFL_season,unique name match in season roster
+2015,OPOY,00-0027939,Cam Newton,QB,CAR,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2015_NFL_season,unique name match in season roster
+2016,OPOY,00-0026143,Matt Ryan,QB,ATL,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2016_NFL_season,unique name match in season roster
+2017,OPOY,00-0032241,Todd Gurley,RB,LA,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2017_NFL_season,unique name match in season roster
+2018,OPOY,00-0033873,Patrick Mahomes,QB,KC,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2018_NFL_season,unique name match in season roster
+2019,OPOY,00-0032765,Michael Thomas,WR,NO,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2019_NFL_season,name shared with another player that season; resolved by position WR and team NO
+2020,OPOY,00-0032764,Derrick Henry,RB,TEN,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2020_NFL_season,unique name match in season roster
+2021,OPOY,00-0033908,Cooper Kupp,WR,LA,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2021_NFL_season,unique name match in season roster
+2022,OPOY,00-0036322,Justin Jefferson,WR,MIN,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2022_NFL_season,unique name match in season roster
+2023,OPOY,00-0033280,Christian McCaffrey,RB,SF,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2023_NFL_season,unique name match in season roster
+2024,OPOY,00-0034844,Saquon Barkley,RB,PHI,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2024_NFL_season,unique name match in season roster
+2025,OPOY,00-0038543,Jaxon Smith-Njigba,WR,SEA,https://en.wikipedia.org/wiki/AP_NFL_Offensive_Player_of_the_Year,https://en.wikipedia.org/wiki/2025_NFL_season,unique name match in season roster
+2014,OROY,00-0031235,Odell Beckham Jr.,WR,NYG,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2014_NFL_season,unique name match in season roster
+2015,OROY,00-0032241,Todd Gurley,RB,SL,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2015_NFL_season,unique name match in season roster
+2016,OROY,00-0033077,Dak Prescott,QB,DAL,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2016_NFL_season,unique name match in season roster
+2017,OROY,00-0033906,Alvin Kamara,RB,NO,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2017_NFL_season,unique name match in season roster
+2018,OROY,00-0034844,Saquon Barkley,RB,NYG,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2018_NFL_season,unique name match in season roster
+2019,OROY,00-0035228,Kyler Murray,QB,ARI,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2019_NFL_season,unique name match in season roster
+2020,OROY,00-0036355,Justin Herbert,QB,LAC,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2020_NFL_season,unique name match in season roster
+2021,OROY,00-0036900,Ja'Marr Chase,WR,CIN,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2021_NFL_season,unique name match in season roster
+2022,OROY,00-0037740,Garrett Wilson,WR,NYJ,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2022_NFL_season,unique name match in season roster
+2023,OROY,00-0039163,C. J. Stroud,QB,HOU,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2023_NFL_season,unique name match in season roster
+2024,OROY,00-0039910,Jayden Daniels,QB,WAS,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2024_NFL_season,unique name match in season roster
+2025,OROY,00-0040124,Tetairoa McMillan,WR,CAR,https://en.wikipedia.org/wiki/AP_NFL_Rookie_of_the_Year,https://en.wikipedia.org/wiki/2025_NFL_season,unique name match in season roster

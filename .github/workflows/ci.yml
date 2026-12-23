@@ -1,0 +1,37 @@
+name: CI
+
+# runs the unit tests and checks the dbt project compiles; needs no secrets and
+# never connects to Snowflake
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Unit tests
+        run: uv run pytest
+
+      # profiles.yml reads these three with no default; dbt parse never connects,
+      # so placeholders are enough to compile the project
+      - name: dbt parse
+        working-directory: dbt/gridiron
+        env:
+          SNOWFLAKE_ACCOUNT: ci-placeholder
+          SNOWFLAKE_USER: ci-placeholder
+          SNOWFLAKE_PRIVATE_KEY_PATH: /dev/null
+        run: |
+          uv run dbt deps
+          uv run dbt parse --no-partial-parse

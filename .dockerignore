@@ -16,6 +16,7 @@ airflow.cfg
 # live code; baking a second copy only creates a stale shadow of the same files
 dbt/
 ingest/
+projections/
 
 # not used by any Airflow container
 dashboard/

@@ -1,0 +1,291 @@
+# Progress — feature/projections
+
+Goal: make true "Designed a Streamlit dashboard projecting NFL awards and future
+player performance with regression models."
+
+Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
+
+## Status
+
+| Phase | State |
+|---|---|
+| 0 Health | done |
+| 1 Player projections | done |
+| 2 Award data | done |
+| 3 Award model | done |
+| 4 Pipeline | done |
+| 5 Dashboard | done |
+| 6 Documentation | done |
+| Optional 1 Branch review | done |
+| Optional 2 Atomic ingest | done (per table; four swaps not one transaction) |
+| Optional 3 Secretless CI | done |
+
+## Phase 0 findings (after refresh)
+
+- Run 51276290716 (manual, 2026-12-23) succeeded in 6m34s: ingest + dbt_build
+  PASS=29. RAW.PBP now 619,001 rows; MAX(game_date) 2026-12-21; 2026 regular
+  season complete through week 15 (224 of 272 games), 3 weeks left.
+
+## Phase 0 findings (before refresh)
+
+- Snowflake connection works (role NFL_ENGINEER, warehouse NFL_WH, X-Small).
+- Weekly workflow was **`disabled_inactivity`** — GitHub's 60-day rule, exactly the
+  limitation in the README. Re-enabled with `gh workflow enable`.
+- Last 15 runs: 9 consecutive successful scheduled runs, 2026-10-06 through
+  2026-12-02, plus two manual runs on 2026-10-01. No failures.
+- Missed weeks: none Oct 6 – Dec 2. After Dec 2 the workflow was disabled, so the
+  Dec 8, 15 and 22 runs never happened.
+- Scheduled runs fire hours late: cron is Tue 13:00 UTC but runs started between
+  17:35 and 22:48 UTC, and the Dec 2 run fired on a Wednesday. GitHub queue delay.
+- Before refresh: `MAX(game_date)` in RAW.PBP = 2026-11-30 (2026 week 12), 23 days
+  old, so one run was triggered (run 51276290716).
+
+## Decisions (review these)
+
+1. **Award labels are winners only, no vote share.** Pro-Football-Reference and
+   FootballDB return HTTP 403 to automated fetches; ESPN's award history URL is 404.
+   No reachable source has complete voting results for all three awards. The spec
+   allows winners-only when complete voting data isn't available.
+2. **Second source for award winners is a different Wikipedia article.** Primary:
+   the per-award Wikipedia lists. Second: each season's Wikipedia article, Awards
+   table, read verbatim. All 36 winners agree. MVP also matches the NFL Honors
+   ceremony list. These are not fully independent publishers; the independent
+   sports-reference sites refused access.
+
+## Phase 1 results (held-out, test seasons 2016-2025, pooled)
+
+Rest-of-season per-game prediction, ridge vs two baselines (lower MAE is better):
+
+| Group | Target | n | Ridge MAE | Pace MAE | Shrunk MAE | Ridge R² | 80% PI coverage |
+|---|---|---|---|---|---|---|---|
+| QB | EPA | 5151 | 3.628 | 4.223 | **3.624** | 0.189 | 0.821 |
+| QB | TDs | 5151 | **0.561** | 0.633 | 0.572 | 0.194 | 0.787 |
+| QB | yards | 5151 | **48.011** | 54.395 | 49.196 | 0.207 | 0.798 |
+| RB | EPA | 9153 | 1.280 | 1.554 | **1.274** | 0.024 | 0.789 |
+| RB | TDs | 9153 | **0.287** | 0.328 | 0.298 | 0.154 | 0.758 |
+| RB | yards | 9153 | **20.454** | 21.263 | 20.838 | 0.391 | 0.794 |
+| WR/TE | EPA | 19538 | **1.343** | 1.672 | 1.381 | 0.102 | 0.806 |
+| WR/TE | TDs | 19538 | **0.213** | 0.255 | 0.224 | 0.108 | 0.795 |
+| WR/TE | yards | 19538 | **15.120** | 16.551 | 15.897 | 0.388 | 0.804 |
+
+- Ridge beats pace on all 9; beats shrunk pace on 7 of 9. **Loses to shrunk pace on
+  QB EPA and RB EPA** (by 0.004 and 0.006 MAE — effectively a tie, reported as a loss).
+- Per-season: beats pace in 89 of 90 season comparisons, shrunk in 68 of 90.
+- Season totals (assume every remaining team game is played): ridge beats pace on all
+  9, shrunk on 7 of 9 (same two exceptions). Total-interval coverage is only 65-88%
+  because the player missed at least one remaining team game in ~50% of snapshots —
+  the availability assumption, not the per-game model, is what fails there.
+- 2026 projected through week 15: 298 players.
+- Tests: 9 pass. Leakage test verified to fail when a one-week leak is injected.
+
+## Decisions (Phase 1)
+
+3. One definition of EPA/yards/TDs for every position: passing + rushing + receiving.
+4. Eligibility per snapshot: >= 2 games to date and a real role (QB >= 15 dropbacks/g,
+   RB >= 6 touches/g, WR/TE >= 3 targets/g). Snapshots after weeks 3..(final-1).
+5. Rows with no rest-of-season games (injured/benched) have no target, so they are
+   excluded from training and evaluation. This flatters every method equally but
+   means the per-game numbers describe players who keep playing.
+6. Missing prior season = zero-filled features plus a `has_prior` flag.
+7. 80% intervals = split-conformal from out-of-fold training residuals, bucketed by
+   team games remaining (1-3, 4-7, 8+).
+8. A "game played" is a game the player appears in the fact table (had at least one
+   pass, rush or target), so games with zero touches aren't counted.
+
+## Phase 2 results
+
+- Seed `dbt/gridiron/seeds/award_winners.csv`: 36 rows (3 awards x 2014-2025),
+  loaded to ANALYTICS.AWARD_WINNERS. Winners only (decision 1).
+- player_id matched by normalized name within the season's roster: 34 unique,
+  2 resolved explicitly (both names belonged to a DB that same season):
+  2023 Lamar Jackson -> QB BAL 00-0034796; 2019 Michael Thomas -> WR NO 00-0032765.
+- All 12 OROY winners have roster rookie_year == season.
+- dbt tests on the seed: 9 pass (season+award unique, not_null, accepted award
+  names, season 2014-2025, player relationship to dim_player). Full build:
+  8 models, 30 tests, 1 seed, PASS=39.
+- No vote-share range test: there is no vote-share column to test (decision 1).
+
+## Phase 3 results
+
+Leave-one-season-out, 2014-2025 (12 races per award). C chosen by LOSO inside the
+remaining 11 seasons each time. Baseline = rank by total EPA (log loss from a
+softmax over EPA z-scores, temperature fit on the training seasons).
+
+| Award | Top-1 model | Top-1 EPA | Top-3 model | Top-3 EPA | Log loss model | Log loss EPA | Log loss uniform |
+|---|---|---|---|---|---|---|---|
+| MVP | 6/12 | 6/12 | **11/12** | 9/12 | **1.405** | 1.510 | 5.038 |
+| OPOY | **7/12** | 2/12 | **12/12** | 2/12 | **1.497** | 4.108 | 5.038 |
+| OROY | 2/12 | **6/12** | **11/12** | 8/12 | **1.488** | 2.243 | 3.225 |
+
+- **OROY top-1 loses to the EPA baseline (2 vs 6).** MVP top-1 ties (6 vs 6).
+- Winner was in the candidate field in 36 of 36 races.
+- The chosen C hit the top of the grid (10.0) in 3 of 36 outer folds (MVP 2023,
+  OPOY 2016, OPOY 2022); C=3.0 in 27, C=1.0 in 6. I did not widen the grid after
+  seeing held-out results.
+
+In-progress backtest, 2016-2025 (10 races per award), Phase 1 projections trained
+only on earlier seasons, award model = the LOSO model that never saw that season:
+
+| Award | Week | Top-1 model / EPA | Top-3 model / EPA |
+|---|---|---|---|
+| MVP | 6 | 2 / 3 | 5 / 5 |
+| MVP | 9 | 3 / 4 | 7 / 7 |
+| MVP | 12 | 4 / 4 | 9 / 8 |
+| MVP | 15 | 7 / 7 | 9 / 8 |
+| OPOY | 6 | 1 / 1 | 6 / 2 |
+| OPOY | 9 | 3 / 2 | 9 / 2 |
+| OPOY | 12 | 3 / 1 | 8 / 2 |
+| OPOY | 15 | 6 / 2 | 9 / 2 |
+| OROY | 6 | 1 / 3 | 6 / 6 |
+| OROY | 9 | 2 / 6 | 7 / 7 |
+| OROY | 12 | 3 / 7 | 9 / 7 |
+| OROY | 15 | 4 / 6 | 10 / 8 |
+
+Winner in the field at every checkpoint (120 of 120).
+
+2026 races, as of week 15 (model trained on all 2014-2025 seasons):
+- MVP: Brock Purdy 0.512, Josh Allen 0.254, Jaxon Smith-Njigba 0.089
+- OPOY: Jahmyr Gibbs 0.372, Jaxon Smith-Njigba 0.354, Brock Purdy 0.088
+- OROY: Carnell Tate 0.683, Fernando Mendoza 0.121, KC Concepcion 0.066
+
+Tests: 14 pass (5 new: probabilities sum to 1 per race, OROY field is rookies only,
+LOSO holds the scored season out, deterministic candidate order, ties count half).
+
+## Decisions (Phase 3)
+
+9. Candidate fields need season volume: QB >= 200 dropbacks, RB >= 150 touches,
+   WR/TE >= 70 targets (rookies: 150 / 100 / 50). OROY field = roster
+   rookie_year == season. Every 2014-2025 winner clears these.
+10. Production features are z-scored within season and position group, because raw
+    yards aren't comparable QB vs RB and season length changed (16 -> 17 games).
+11. Logistic regression probabilities are divided by their sum within each race.
+12. Candidate rows are sorted before fitting: the solver's result changed in the
+    third decimal with input row order.
+13. In-progress races use projected totals (assume every remaining game played) and
+    team win percentage to date.
+14. **Bug found and fixed (after Phase 4):** a player's main team was a plain mode,
+    so a traded player with equal games for two teams got whichever team came first
+    in Snowflake's (unordered) result. 26 player-seasons tie; 22 flipped between two
+    loads of identical data, moving OPOY log loss 1.498 -> 1.468. Ties now go to the
+    team the player finished with. Both loads now give MVP 1.405, OPOY 1.497,
+    OROY 1.488; top-1/top-3 counts never changed. Regression test added and checked
+    to fail against the old logic. Player names in snapshots are also now picked
+    from the latest game rather than an arbitrary row.
+
+## Phase 4 results
+
+- `projections/write.py` publishes to NFL_ANALYTICS.PREDICTIONS (schema created;
+  role has CREATE SCHEMA). Six tables: PLAYER_PROJECTIONS, AWARD_PROBABILITIES,
+  PROJECTION_BACKTEST, PROJECTION_BACKTEST_TOTALS, AWARD_BACKTEST,
+  AWARD_IN_PROGRESS_BACKTEST. Every row carries season, as_of_week, model_version
+  (`proj-ridge-v1+award-logit-v1`) and run_ts.
+- Idempotency verified live: two identical writes -> still 1 snapshot and 1 run_ts
+  per table (298 / 347 / 9 / 9 / 3 / 12 rows). Rows stage in a session temp table,
+  then one transaction deletes the snapshot and inserts.
+- DAG is now `ingest >> dbt_build >> project`, retries=0 on all three. project only
+  runs if every dbt test passed.
+- requirements.txt: scikit-learn==1.10.0 (installs on the image's Python 3.14).
+  projections/ is bind-mounted (override + workflow) and dockerignored, same pattern
+  as ingest/ and dbt/.
+- DAG tests in the image: 3 pass. Full DAG in the container: exit 0 in 6m27s,
+  dbt_build PASS=39, project wrote all six tables.
+- Workflow change is on this branch only; scheduled runs use main's workflow, so the
+  `project` task won't run on schedule until the branch is merged.
+
+## Phase 5 results
+
+- New tabs: **Player Projections** (position + player filters; games, yards, TDs,
+  EPA to date; projected season totals with 80% intervals; held-out per-game MAE
+  vs pace and shrunk pace, with a note naming any target where ridge doesn't win)
+  and **Award Races** (award selector; top 10 with probabilities and the two
+  largest factor contributions; held-out top-1/top-3/log loss vs the EPA ranking,
+  plus the in-progress figure for the nearest checkpoint week; a small-sample
+  warning).
+- Both read the newest snapshot from NFL_ANALYTICS.PREDICTIONS and show a message
+  (not an error) when the tables don't exist yet.
+- Fixed in existing tabs: the regression caption said "nine seasons (2016-2024)";
+  it now reads the range from the data. An empty fit no longer calls st.stop(),
+  which would have blanked every tab after it. Replaced the deprecated
+  `use_container_width`.
+- AppTest (tests/dashboard, fake `db` module, no Snowflake): all 5 tabs render;
+  filters rerender; missing prediction tables show messages and the warehouse tabs
+  still work. Verified the tests fail when the award table references a bad column.
+- Real dashboard against Snowflake via AppTest: 5 tabs, 5 tables, no exceptions.
+- Test suite: 18 pass — projections 9, awards 5, writer 1, dashboard 3.
+
+## Phase 6 results
+
+- README.md rewritten for the new architecture (ingest >> dbt_build >> project ->
+  PREDICTIONS -> dashboard), with projection and award methods, backtest tables,
+  2026 races, testing (30 dbt + 19 pytest), and limitations. Numbers taken from the
+  published PREDICTIONS tables and live queries on 2026-12-23.
+- docs/projections.md: each model in plain English (inputs, target, why, leakage,
+  results, weaknesses) and 10 interview questions with answers.
+- Found while documenting: the README's dbt test table had omitted the 2 `unique`
+  tests since it was first written (rows summed to 19 while the text said 21). Fixed.
+- Found while documenting: the early/late regression moved from slope 0.548 to 0.556
+  on complete seasons 2014-2025 with identical row counts — most likely nflverse
+  revised historical play values. Not provable: the ingest overwrites, so September's
+  values weren't kept. Documented as such.
+- Run delays: scheduled runs started 4.6-22.4 h after the cron time (the Dec 2 run
+  fired on a Wednesday).
+
+## Optional 1: branch review
+
+- Checked: no season is wrongly treated as in progress (the cancelled 2022 game isn't
+  in the schedule unscored); all 12 seasons 2014-2025 are completed.
+- Fixed: the dashboard treated *any* PREDICTIONS error as "no projections yet", which
+  would hide a permissions or network failure. Now only "does not exist" means empty;
+  anything else raises. New AppTest covers it (20 pytest pass).
+- Removed unused `config.FIRST_SEASON`.
+- Reviewed leakage paths again (snapshot features, targets, tuning, intervals, award
+  LOSO, in-progress projections); no new issues beyond the documented LOSO caveat.
+
+## Optional 2: atomic ingest
+
+- Each source loads into RAW.<table>__LOADING. After all four load: row counts must
+  equal what was written (and be > 0), and no column the live table has may be
+  dropped or retyped (new columns allowed). Only then does each table swap in with
+  `ALTER TABLE ... SWAP WITH`; the old copy (now under the staging name) is dropped.
+  First-ever load renames instead. Any failed check raises -> exit 1, nothing swapped.
+- **The four swaps are not one transaction** (each DDL commits on its own). They run
+  back to back after every check passes; measured ~1 s apart. A failure between
+  swaps would leave a mix of this week's and last week's tables until the next run.
+- Live verification on 2026-12-23:
+  - Normal run: published 619,001 / 232,737 / 38,456 / 3,567; no __LOADING left;
+    MAX(game_date) 2026-12-21; 13 seasons.
+  - Mid-run: RAW.PBP stayed at 619,001 rows / last_altered 00:07:52 while
+    PBP__LOADING held 285,016.
+  - Kill test (SIGKILL ~75 s in): RAW.PBP 619,001 rows, last_altered 00:26:01
+    unchanged; leftover PBP__LOADING 190,647 rows. Running the publish sequence
+    against that leftover raised "PBP__LOADING has 190647 rows, expected 619001",
+    exit code 1, zero tables published.
+  - Rerun: exit 0 in 4m46s, overwrote the leftover, column check passed, all four
+    published within 1 s, no __LOADING left.
+  - After the swap: NFL_ENGINEER owns all four RAW tables; read, insert and delete
+    succeed (zero-row, rolled back). dbt build PASS=39.
+- 9 new unit tests (fake cursor): count mismatch, empty table, matching counts,
+  dropped column, retyped column, new column allowed, first load with nothing to
+  compare, swap-then-drop, rename on first load. Suite: 29 pass.
+
+## Optional 3: secretless CI
+
+- `.github/workflows/ci.yml`: on push and pull_request, `uv sync`, `pytest` (29) and
+  `dbt deps && dbt parse` with placeholder credentials. No secrets; never connects.
+- First run failed at setup: `astral-sh/setup-uv@v10` isn't a published tag. Pinned
+  to `v10.4.2` (verified the tag exists). Second run: success in 39 s, 29 passed.
+
+## Blocked
+
+Nothing blocked.
+
+## Commits (feature/projections, oldest first)
+
+fe918e6 projections + backtest · cbc9453 award seed · 67c018a award models ·
+235d17d progress correction · 75f9204 publish + DAG project task · 254de32 dashboard
+tabs · c9b3a12 row-order fix · 053c80f docs · a001fda review fixes · d1b4072 atomic
+ingest · 766b81a CI · fb3c2d7 CI tag pin (plus this progress update)
+
+## Next step
+
+Done. Review the decisions above, then merge when satisfied (not merged by me).
