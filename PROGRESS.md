@@ -116,8 +116,9 @@ softmax over EPA z-scores, temperature fit on the training seasons).
 
 - **OROY top-1 loses to the EPA baseline (2 vs 6).** MVP top-1 ties (6 vs 6).
 - Winner was in the candidate field in 36 of 36 races.
-- The chosen C hit the top of the grid (10.0) in 5 of 36 outer folds; I did not widen
-  the grid after seeing held-out results.
+- The chosen C hit the top of the grid (10.0) in 3 of 36 outer folds (MVP 2023,
+  OPOY 2016, OPOY 2022); C=3.0 in 27, C=1.0 in 6. I did not widen the grid after
+  seeing held-out results.
 
 In-progress backtest, 2016-2025 (10 races per award), Phase 1 projections trained
 only on earlier seasons, award model = the LOSO model that never saw that season:
