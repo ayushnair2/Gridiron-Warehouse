@@ -161,7 +161,7 @@ This was checked with a deliberately failing test attached to `stg_pbp`.
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
-19 pytest tests cover the modeling code and the dashboard, with no Snowflake needed:
+20 pytest tests cover the modeling code and the dashboard, with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
   season; award validation holds the scored season out.
@@ -169,7 +169,8 @@ millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
   season, partly played weeks, relocated team codes.
 - **Awards:** probabilities sum to 1 per race; the rookie field is rookies only.
 - **Dashboard:** Streamlit's AppTest renders all five tabs against a fake database,
-  including the case where no predictions exist yet.
+  including the case where no predictions exist yet, and checks that any other database
+  error still surfaces instead of reading as "no data".
 
 ## Findings
 

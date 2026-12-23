@@ -31,15 +31,18 @@ def query(sql: str) -> pd.DataFrame:
 def latest_snapshot(table: str) -> pd.DataFrame:
     """The newest published snapshot of a PREDICTIONS table, or empty if none exists.
 
-    A table that was never written (fresh warehouse) raises; treat that as no data.
+    A table that was never written (fresh warehouse) raises "does not exist"; treat
+    only that as no data, so a permissions or network failure still surfaces.
     """
     try:
         return query(f"""
             select * from NFL_ANALYTICS.PREDICTIONS.{table}
             qualify dense_rank() over (order by season desc, as_of_week desc, run_ts desc) = 1
         """)
-    except Exception:
-        return pd.DataFrame()
+    except Exception as e:
+        if "does not exist" in str(e):
+            return pd.DataFrame()
+        raise
 
 
 def snapshot_caption(df: pd.DataFrame) -> str:

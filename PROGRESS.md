@@ -227,10 +227,21 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 - Run delays: scheduled runs started 4.6-22.4 h after the cron time (the Dec 2 run
   fired on a Wednesday).
 
+## Optional 1: branch review
+
+- Checked: no season is wrongly treated as in progress (the cancelled 2022 game isn't
+  in the schedule unscored); all 12 seasons 2014-2025 are completed.
+- Fixed: the dashboard treated *any* PREDICTIONS error as "no projections yet", which
+  would hide a permissions or network failure. Now only "does not exist" means empty;
+  anything else raises. New AppTest covers it (20 pytest pass).
+- Removed unused `config.FIRST_SEASON`.
+- Reviewed leakage paths again (snapshot features, targets, tuning, intervals, award
+  LOSO, in-progress projections); no new issues beyond the documented LOSO caveat.
+
 ## Blocked
 
 (none yet)
 
 ## Next step
 
-Optional: review branch diff; atomic ingest; secretless CI (pytest + dbt parse).
+Optional 2: atomic ingest (staging table, verify counts, swap). Then optional 3: secretless CI.

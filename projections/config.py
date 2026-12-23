@@ -1,7 +1,5 @@
 """Constants shared by the projection modules. Changing these changes the model."""
 
-FIRST_SEASON = 2014
-
 # roster positions that map to each modeled group; everything else is out of scope
 POSITION_GROUPS = {
     "QB": {"QB"},

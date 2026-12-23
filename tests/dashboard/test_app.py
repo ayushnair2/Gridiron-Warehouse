@@ -61,7 +61,9 @@ def _warehouse() -> dict[str, pd.DataFrame]:
             "AWARD_IN_PROGRESS_BACKTEST": award_ip}
 
 
-def _route(sql: str, data: dict, predictions_exist: bool) -> pd.DataFrame:
+def _route(sql: str, data: dict, predictions_exist: bool, predictions_error: str | None = None) -> pd.DataFrame:
+    if "PREDICTIONS." in sql and predictions_error:
+        raise RuntimeError(predictions_error)
     if "PREDICTIONS." in sql:
         # check the longer names first: PROJECTION_BACKTEST is a prefix of _TOTALS
         for table in ["AWARD_IN_PROGRESS_BACKTEST", "AWARD_BACKTEST", "AWARD_PROBABILITIES",
@@ -79,12 +81,12 @@ def _route(sql: str, data: dict, predictions_exist: bool) -> pd.DataFrame:
     return data["teams"]
 
 
-def _fake_db(predictions_exist: bool) -> types.ModuleType:
+def _fake_db(predictions_exist: bool, predictions_error: str | None = None) -> types.ModuleType:
     data = _warehouse()
 
     class Cursor:
         def execute(self, sql, *args):
-            self.result = _route(sql, data, predictions_exist)
+            self.result = _route(sql, data, predictions_exist, predictions_error)
             return self
 
         def fetch_pandas_all(self):
@@ -104,8 +106,8 @@ def _fake_db(predictions_exist: bool) -> types.ModuleType:
 
 @pytest.fixture
 def run_app(monkeypatch):
-    def _run(predictions_exist: bool = True) -> AppTest:
-        monkeypatch.setitem(sys.modules, "db", _fake_db(predictions_exist))
+    def _run(predictions_exist: bool = True, predictions_error: str | None = None) -> AppTest:
+        monkeypatch.setitem(sys.modules, "db", _fake_db(predictions_exist, predictions_error))
         st.cache_data.clear()  # query() results would otherwise leak between tests
         at = AppTest.from_file(APP, default_timeout=60)
         at.run()
@@ -138,3 +140,9 @@ def test_missing_prediction_tables_show_a_message_not_an_error(run_app):
     assert any("No award probabilities published yet" in i for i in infos)
     # the warehouse tabs still work without predictions
     assert [t.label for t in at.tabs][:3] == ["Team EPA Rankings", "QB Efficiency", "Early vs Late EPA"]
+
+
+def test_other_prediction_errors_are_not_disguised_as_missing_data(run_app):
+    at = run_app(predictions_error="Insufficient privileges to operate on schema 'PREDICTIONS'")
+    assert at.exception, "a permissions error must surface, not read as 'no projections yet'"
+    assert not any("No projections published yet" in i.value for i in at.info)
