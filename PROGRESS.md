@@ -14,7 +14,7 @@ Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
 | 2 Award data | done |
 | 3 Award model | done |
 | 4 Pipeline | done |
-| 5 Dashboard | not started |
+| 5 Dashboard | done |
 | 6 Documentation | not started |
 
 ## Phase 0 findings (after refresh)
@@ -181,10 +181,31 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 - Workflow change is on this branch only; scheduled runs use main's workflow, so the
   `project` task won't run on schedule until the branch is merged.
 
+## Phase 5 results
+
+- New tabs: **Player Projections** (position + player filters; games, yards, TDs,
+  EPA to date; projected season totals with 80% intervals; held-out per-game MAE
+  vs pace and shrunk pace, with a note naming any target where ridge doesn't win)
+  and **Award Races** (award selector; top 10 with probabilities and the two
+  largest factor contributions; held-out top-1/top-3/log loss vs the EPA ranking,
+  plus the in-progress figure for the nearest checkpoint week; a small-sample
+  warning).
+- Both read the newest snapshot from NFL_ANALYTICS.PREDICTIONS and show a message
+  (not an error) when the tables don't exist yet.
+- Fixed in existing tabs: the regression caption said "nine seasons (2016-2024)";
+  it now reads the range from the data. An empty fit no longer calls st.stop(),
+  which would have blanked every tab after it. Replaced the deprecated
+  `use_container_width`.
+- AppTest (tests/dashboard, fake `db` module, no Snowflake): all 5 tabs render;
+  filters rerender; missing prediction tables show messages and the warehouse tabs
+  still work. Verified the tests fail when the award table references a bad column.
+- Real dashboard against Snowflake via AppTest: 5 tabs, 5 tables, no exceptions.
+- Test suite: 18 pass — projections 9, awards 5, writer 1, dashboard 3.
+
 ## Blocked
 
 (none yet)
 
 ## Next step
 
-Phase 5: dashboard tabs (Player Projections, Award Races) + AppTest.
+Phase 6: README + docs/projections.md.

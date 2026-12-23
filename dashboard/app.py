@@ -28,14 +28,55 @@ def query(sql: str) -> pd.DataFrame:
         conn.close()
 
 
+def latest_snapshot(table: str) -> pd.DataFrame:
+    """The newest published snapshot of a PREDICTIONS table, or empty if none exists.
+
+    A table that was never written (fresh warehouse) raises; treat that as no data.
+    """
+    try:
+        return query(f"""
+            select * from NFL_ANALYTICS.PREDICTIONS.{table}
+            qualify dense_rank() over (order by season desc, as_of_week desc, run_ts desc) = 1
+        """)
+    except Exception:
+        return pd.DataFrame()
+
+
+def snapshot_caption(df: pd.DataFrame) -> str:
+    r = df.iloc[0]
+    return (f"{int(r['SEASON'])} season as of week {int(r['AS_OF_WEEK'])} · "
+            f"model {r['MODEL_VERSION']} · published {pd.Timestamp(r['RUN_TS']):%Y-%m-%d %H:%M} UTC")
+
+
+def interval(mid, lo, hi, digits=0) -> str:
+    return f"{mid:,.{digits}f} ({lo:,.{digits}f}–{hi:,.{digits}f})"
+
+
+GROUP_LABELS = {"QB": "QB", "RB": "RB", "WRTE": "WR/TE"}
+AWARD_LABELS = {"MVP": "Most Valuable Player", "OPOY": "Offensive Player of the Year",
+                "OROY": "Offensive Rookie of the Year"}
+FACTOR_LABELS = {"epa_z": "EPA vs position", "yards_z": "yards vs position",
+                 "tds_z": "TDs vs position", "win_pct": "team win %", "is_qb": "QB",
+                 "is_rb": "RB", "is_rookie": "rookie"}
+
+
+def main_factors(row: pd.Series, n: int = 2) -> str:
+    """The features pushing hardest on this candidate's odds, with their direction."""
+    contrib = {c[len("CONTRIB_"):].lower(): row[c] for c in row.index
+               if c.startswith("CONTRIB_") and pd.notna(row[c])}
+    top = sorted(contrib.items(), key=lambda kv: abs(kv[1]), reverse=True)[:n]
+    return ", ".join(f"{'+' if v > 0 else '−'} {FACTOR_LABELS.get(k, k)}" for k, v in top)
+
+
 st.title("Gridiron Warehouse")
 
 SEASONS = query(
     "select distinct season from NFL_ANALYTICS.ANALYTICS.FCT_TEAM_GAME order by season desc"
 )["SEASON"].tolist()
 
-team_tab, qb_tab, reg_tab = st.tabs(
-    ["Team EPA Rankings", "QB Efficiency", "Early vs Late EPA"]
+team_tab, qb_tab, reg_tab, proj_tab, award_tab = st.tabs(
+    ["Team EPA Rankings", "QB Efficiency", "Early vs Late EPA",
+     "Player Projections", "Award Races"]
 )
 
 with team_tab:
@@ -135,10 +176,6 @@ with qb_tab:
     st.caption(f"Qualifier: 14 attempts per team game (NFL standard): {bar}.")
 
 with reg_tab:
-    st.caption(
-        "Does the first half of a season predict the second? One point per team-season, "
-        "pooled across all nine seasons (2016-2024 regular season)."
-    )
 
     # split at week 9 rather than at a fixed game count: regular seasons ran 17 weeks
     # before 2021 and 18 after, so <=9 / >9 halves both eras sensibly
@@ -161,34 +198,143 @@ with reg_tab:
     fit_df = splits[(splits.early_games >= 3) & (splits.late_games >= 3)].dropna(
         subset=["early_epa", "late_epa"]
     )
+    if len(fit_df) < 3:
+        # st.stop() would halt every tab after this one, so branch instead
+        st.info("Not enough complete team-seasons to fit the regression.")
+    else:
+        st.caption(
+            "Does the first half of a season predict the second? One point per team-season, "
+            f"pooled across {fit_df.season.nunique()} seasons "
+            f"({fit_df.season.min()}–{fit_df.season.max()} regular season). A season in "
+            "progress is left out until it has 3 games after week 9."
+        )
 
-    model = sm.OLS(
-        fit_df.late_epa, sm.add_constant(fit_df.early_epa)
-    ).fit()
-    slope = model.params["early_epa"]
+        model = sm.OLS(
+            fit_df.late_epa, sm.add_constant(fit_df.early_epa)
+        ).fit()
+        slope = model.params["early_epa"]
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Slope", f"{slope:.3f}")
-    c2.metric("R-squared", f"{model.rsquared:.3f}")
-    c3.metric("p-value", f"{model.pvalues['early_epa']:.2e}")
-    c4.metric("Team-seasons", f"{len(fit_df)}")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Slope", f"{slope:.3f}")
+        c2.metric("R-squared", f"{model.rsquared:.3f}")
+        c3.metric("p-value", f"{model.pvalues['early_epa']:.2e}")
+        c4.metric("Team-seasons", f"{len(fit_df)}")
 
-    plot_df = fit_df.assign(fitted=model.fittedvalues)
-    base = alt.Chart(plot_df)
-    points = base.mark_circle(size=60, opacity=0.55, color="#2a78d6").encode(
-        x=alt.X("early_epa:Q", title="EPA per play, weeks 1-9",
-                scale=alt.Scale(zero=False)),
-        y=alt.Y("late_epa:Q", title="EPA per play, weeks 10-18",
-                scale=alt.Scale(zero=False)),
-        tooltip=["team:N", "season:O",
-                 alt.Tooltip("early_epa:Q", format=".3f"),
-                 alt.Tooltip("late_epa:Q", format=".3f")],
-    )
-    line = base.mark_line(color="#eb6834", size=2).encode(
-        x="early_epa:Q", y="fitted:Q"
-    )
-    st.altair_chart((points + line).properties(height=420), use_container_width=True)
-    st.caption("Blue: one team-season. Orange: fitted OLS line.")
+        plot_df = fit_df.assign(fitted=model.fittedvalues)
+        base = alt.Chart(plot_df)
+        points = base.mark_circle(size=60, opacity=0.55, color="#2a78d6").encode(
+            x=alt.X("early_epa:Q", title="EPA per play, weeks 1-9",
+                    scale=alt.Scale(zero=False)),
+            y=alt.Y("late_epa:Q", title="EPA per play, weeks 10-18",
+                    scale=alt.Scale(zero=False)),
+            tooltip=["team:N", "season:O",
+                     alt.Tooltip("early_epa:Q", format=".3f"),
+                     alt.Tooltip("late_epa:Q", format=".3f")],
+        )
+        line = base.mark_line(color="#eb6834", size=2).encode(
+            x="early_epa:Q", y="fitted:Q"
+        )
+        st.altair_chart((points + line).properties(height=420), width="stretch")
+        st.caption("Blue: one team-season. Orange: fitted OLS line.")
 
-    with st.expander("Full OLS summary"):
-        st.text(model.summary())
+        with st.expander("Full OLS summary"):
+            st.text(model.summary())
+
+with proj_tab:
+    proj = latest_snapshot("PLAYER_PROJECTIONS")
+    if proj.empty:
+        st.info("No projections published yet. The weekly pipeline's project task writes them.")
+    else:
+        st.caption(snapshot_caption(proj))
+        group = st.selectbox("Position", list(GROUP_LABELS), format_func=GROUP_LABELS.get,
+                             key="proj_group")
+        g = proj[proj["POSITION_GROUP"] == group].sort_values("PROJ_YARDS_TOTAL", ascending=False)
+        player = st.selectbox("Player", ["All players"] + g["PLAYER_NAME"].tolist(), key="proj_player")
+        if player != "All players":
+            g = g[g["PLAYER_NAME"] == player]
+
+        table = pd.DataFrame({
+            "Player": g["PLAYER_NAME"], "Team": g["TEAM"], "Games": g["GAMES_TO_DATE"],
+            "Yards": g["TOTAL_YARDS"].round(0), "TDs": g["TOTAL_TDS"].round(0),
+            "EPA": g["TOTAL_EPA"].round(1), "Team games left": g["TEAM_GAMES_REMAINING"],
+            "Proj. yards (80%)": [interval(*v) for v in g[["PROJ_YARDS_TOTAL", "PROJ_YARDS_TOTAL_LO", "PROJ_YARDS_TOTAL_HI"]].to_numpy()],
+            "Proj. TDs (80%)": [interval(*v, digits=1) for v in g[["PROJ_TDS_TOTAL", "PROJ_TDS_TOTAL_LO", "PROJ_TDS_TOTAL_HI"]].to_numpy()],
+            "Proj. EPA (80%)": [interval(*v, digits=1) for v in g[["PROJ_EPA_TOTAL", "PROJ_EPA_TOTAL_LO", "PROJ_EPA_TOTAL_HI"]].to_numpy()],
+        })
+        st.dataframe(table, hide_index=True)
+        st.caption(
+            "Season totals = stats to date + projected per-game rate × the team's remaining "
+            "regular-season games, so they assume the player plays every remaining game. "
+            "Yards, TDs and EPA combine passing, rushing and receiving."
+        )
+
+        bt = latest_snapshot("PROJECTION_BACKTEST")
+        if not bt.empty:
+            b = bt[bt["POSITION_GROUP"] == group]
+            st.subheader("Held-out error, per game")
+            st.dataframe(pd.DataFrame({
+                "Target": b["TARGET"], "Ridge MAE": b["MAE_PRED"].round(3),
+                "Pace MAE": b["MAE_PACE"].round(3), "Shrunk-pace MAE": b["MAE_SHRUNK"].round(3),
+                "Ridge R²": b["R2_PRED"].round(3), "80% interval coverage": b["COVERAGE_80"].round(3),
+                "Snapshots": b["N"],
+            }), hide_index=True)
+            losses = b[b["MAE_PRED"] >= b["MAE_SHRUNK"]]["TARGET"].tolist()
+            note = (f" It does not beat shrunk pace on: {', '.join(losses)}." if losses
+                    else " It beats both baselines on every target here.")
+            st.caption(
+                f"Each season {b['SEASONS'].iloc[0]} was predicted by a model trained only on "
+                "earlier seasons. Pace = the player's per-game rate so far; shrunk pace pulls "
+                "that rate toward the position average." + note
+            )
+
+with award_tab:
+    races = latest_snapshot("AWARD_PROBABILITIES")
+    if races.empty:
+        st.info("No award probabilities published yet. The weekly pipeline's project task writes them.")
+    else:
+        st.caption(snapshot_caption(races))
+        award = st.selectbox("Award", list(AWARD_LABELS), format_func=AWARD_LABELS.get, key="award")
+        r = races[races["AWARD"] == award].sort_values("PROB", ascending=False).head(10)
+        st.dataframe(pd.DataFrame({
+            "Rank": r["RACE_RANK"], "Player": r["PLAYER_NAME"], "Pos": r["POSITION"],
+            "Team": r["TEAM"], "Proj. EPA": r["EPA"].round(1), "Proj. yards": r["YARDS"].round(0),
+            "Proj. TDs": r["TDS"].round(1), "Team win %": (r["WIN_PCT"] * 100).round(0),
+            "Probability": (r["PROB"] * 100).round(1).astype(str) + "%",
+            "Main factors": [main_factors(row) for _, row in r.iterrows()],
+        }), hide_index=True)
+        st.caption(
+            "Probabilities come from a logistic regression per award, normalized to sum to "
+            "100% across the field. Main factors are the two features pushing hardest on a "
+            "player's odds (+ helps, − hurts). Stats are projected season totals."
+        )
+
+        hist = latest_snapshot("AWARD_BACKTEST")
+        live = latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")
+        if not hist.empty:
+            h = hist[hist["AWARD"] == award].iloc[0]
+            n = int(h["SEASONS"])
+            st.subheader("Held-out accuracy")
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Winner ranked 1st", f"{int(h['TOP1_MODEL'])} of {n}",
+                      f"EPA ranking: {int(h['TOP1_EPA'])}", delta_color="off")
+            c2.metric("Winner in top 3", f"{int(h['TOP3_MODEL'])} of {n}",
+                      f"EPA ranking: {int(h['TOP3_EPA'])}", delta_color="off")
+            c3.metric("Log loss (lower is better)", f"{h['LOGLOSS_MODEL']:.2f}",
+                      f"EPA baseline: {h['LOGLOSS_EPA']:.2f}", delta_color="off")
+            text = (f"Final-season accuracy: each season was scored by a model trained on the "
+                    f"other {n - 1}. ")
+            if not live.empty:
+                week = int(races["AS_OF_WEEK"].iloc[0])
+                lw = live[(live["AWARD"] == award) & (live["WEEK"] <= week)]
+                if not lw.empty:
+                    lw = lw.sort_values("WEEK").iloc[-1]
+                    text += (f"From week-{int(lw['WEEK'])} snapshots, which is closer to a race in "
+                             f"progress: winner ranked 1st in {int(lw['TOP1_MODEL'])} of "
+                             f"{int(lw['SEASONS'])} seasons, top 3 in {int(lw['TOP3_MODEL'])} "
+                             f"(EPA ranking: {int(lw['TOP1_EPA'])} and {int(lw['TOP3_EPA'])}). ")
+            st.caption(text)
+        st.warning(
+            "Small sample: each award has only 12 past winners (2014–2025), so one race "
+            "changes these accuracy figures a lot. Voting results weren't available, so "
+            "the model only knows who won, not how close the votes were."
+        )
