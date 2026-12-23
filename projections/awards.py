@@ -62,8 +62,14 @@ def season_stats(player_games: pd.DataFrame) -> pd.DataFrame:
         dropbacks=("dropbacks", "sum"), carries=("carries", "sum"),
         targets=("targets", "sum"), games=("week", "nunique"),
     ).reset_index()
-    team = g.groupby(["player_id", "season"])["team"].agg(lambda t: t.value_counts().index[0])
-    s = s.merge(team.rename("team").reset_index(), on=["player_id", "season"])
+    # main team = most games; a traded player with equal games for two teams goes to
+    # the one he finished with. A plain mode broke that tie by input row order, which
+    # changed 22 players' win percentage depending on how Snowflake returned rows.
+    per_team = g.groupby(["player_id", "season", "team"]).agg(n=("week", "size"), last=("week", "max")).reset_index()
+    team = per_team.sort_values(["player_id", "season", "n", "last", "team"],
+                                ascending=[True, True, False, False, True])
+    team = team.drop_duplicates(["player_id", "season"])[["player_id", "season", "team"]]
+    s = s.merge(team, on=["player_id", "season"])
     s["touches"] = s["carries"] + s["targets"]
     return s
 

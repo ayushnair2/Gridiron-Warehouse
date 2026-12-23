@@ -110,8 +110,8 @@ softmax over EPA z-scores, temperature fit on the training seasons).
 
 | Award | Top-1 model | Top-1 EPA | Top-3 model | Top-3 EPA | Log loss model | Log loss EPA | Log loss uniform |
 |---|---|---|---|---|---|---|---|
-| MVP | 6/12 | 6/12 | **11/12** | 9/12 | **1.406** | 1.510 | 5.038 |
-| OPOY | **7/12** | 2/12 | **12/12** | 2/12 | **1.498** | 4.108 | 5.038 |
+| MVP | 6/12 | 6/12 | **11/12** | 9/12 | **1.405** | 1.510 | 5.038 |
+| OPOY | **7/12** | 2/12 | **12/12** | 2/12 | **1.497** | 4.108 | 5.038 |
 | OROY | 2/12 | **6/12** | **11/12** | 8/12 | **1.488** | 2.243 | 3.225 |
 
 - **OROY top-1 loses to the EPA baseline (2 vs 6).** MVP top-1 ties (6 vs 6).
@@ -141,8 +141,8 @@ only on earlier seasons, award model = the LOSO model that never saw that season
 Winner in the field at every checkpoint (120 of 120).
 
 2026 races, as of week 15 (model trained on all 2014-2025 seasons):
-- MVP: Brock Purdy 0.513, Josh Allen 0.254, Jaxon Smith-Njigba 0.088
-- OPOY: Jahmyr Gibbs 0.370, Jaxon Smith-Njigba 0.356, Brock Purdy 0.088
+- MVP: Brock Purdy 0.512, Josh Allen 0.254, Jaxon Smith-Njigba 0.089
+- OPOY: Jahmyr Gibbs 0.372, Jaxon Smith-Njigba 0.354, Brock Purdy 0.088
 - OROY: Carnell Tate 0.683, Fernando Mendoza 0.121, KC Concepcion 0.066
 
 Tests: 14 pass (5 new: probabilities sum to 1 per race, OROY field is rookies only,
@@ -158,6 +158,14 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 11. Logistic regression probabilities are divided by their sum within each race.
 12. Candidate rows are sorted before fitting: the solver's result changed in the
     third decimal with input row order.
+14. **Bug found and fixed (after Phase 4):** a player's main team was a plain mode,
+    so a traded player with equal games for two teams got whichever team came first
+    in Snowflake's (unordered) result. 26 player-seasons tie; 22 flipped between two
+    loads of identical data, moving OPOY log loss 1.498 -> 1.468. Ties now go to the
+    team the player finished with. Both loads now give MVP 1.405, OPOY 1.497,
+    OROY 1.488; top-1/top-3 counts never changed. Regression test added and checked
+    to fail against the old logic. Player names in snapshots are also now picked
+    from the latest game rather than an arbitrary row.
 13. In-progress races use projected totals (assume every remaining game played) and
     team win percentage to date.
 

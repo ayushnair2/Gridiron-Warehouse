@@ -90,3 +90,17 @@ def test_team_records_count_ties_as_half():
     rec = awards.team_records(sched).set_index("team")["win_pct"]
     assert rec["A"] == pytest.approx(0.75)
     assert rec["B"] == pytest.approx(0.25)
+
+
+def test_main_team_tie_goes_to_the_team_finished_with_regardless_of_row_order():
+    """A traded player with equal games for two teams belongs to his last team."""
+    rows = [{"player_id": "P1", "player_name": "P", "season": 2020, "week": w, "season_type": "REG",
+             "team": team, "game_id": f"g{w}", **{c: 0.0 for c in [
+                 "dropbacks", "sacks", "passing_yards", "passing_tds", "passing_epa", "carries",
+                 "rushing_yards", "rushing_tds", "rushing_epa", "targets", "receptions",
+                 "receiving_yards", "receiving_tds", "receiving_epa"]}}
+            for w, team in [(1, "A"), (2, "A"), (3, "B"), (4, "B")]]
+    games = pd.DataFrame(rows)
+    for seed in range(5):
+        shuffled = games.sample(frac=1.0, random_state=seed)
+        assert awards.season_stats(shuffled).loc[0, "team"] == "B"

@@ -141,6 +141,7 @@ def build_snapshots(player_games: pd.DataFrame, rosters: pd.DataFrame,
         eligible &= ~((snaps["group"] == grp) & (snaps[col] < floor))
     snaps = snaps[eligible].reset_index(drop=True)
 
-    names = player_games.groupby("player_id")["player_name"].last()
+    # most recent name on record; sorted so the pick doesn't depend on row order
+    names = player_games.sort_values(["season", "week"]).groupby("player_id")["player_name"].last()
     snaps["player_name"] = snaps["player_id"].map(names)
     return snaps
