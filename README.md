@@ -176,6 +176,9 @@ with no Snowflake needed:
   including the case where no predictions exist yet, and checks that any other database
   error still surfaces instead of reading as "no data".
 
+`.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
+and no Snowflake connection.
+
 ## Findings
 
 **Early-season team EPA predicts late-season EPA, but weakly, and with strong

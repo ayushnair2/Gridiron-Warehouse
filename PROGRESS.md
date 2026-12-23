@@ -16,6 +16,9 @@ Branch: `feature/projections` (from `main` at `93b3c9a`). Never merged.
 | 4 Pipeline | done |
 | 5 Dashboard | done |
 | 6 Documentation | done |
+| Optional 1 Branch review | done |
+| Optional 2 Atomic ingest | done (per table; four swaps not one transaction) |
+| Optional 3 Secretless CI | done |
 
 ## Phase 0 findings (after refresh)
 
@@ -158,6 +161,8 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
 11. Logistic regression probabilities are divided by their sum within each race.
 12. Candidate rows are sorted before fitting: the solver's result changed in the
     third decimal with input row order.
+13. In-progress races use projected totals (assume every remaining game played) and
+    team win percentage to date.
 14. **Bug found and fixed (after Phase 4):** a player's main team was a plain mode,
     so a traded player with equal games for two teams got whichever team came first
     in Snowflake's (unordered) result. 26 player-seasons tie; 22 flipped between two
@@ -166,8 +171,6 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
     OROY 1.488; top-1/top-3 counts never changed. Regression test added and checked
     to fail against the old logic. Player names in snapshots are also now picked
     from the latest game rather than an arbitrary row.
-13. In-progress races use projected totals (assume every remaining game played) and
-    team win percentage to date.
 
 ## Phase 4 results
 
@@ -261,14 +264,28 @@ LOSO holds the scored season out, deterministic candidate order, ties count half
     published within 1 s, no __LOADING left.
   - After the swap: NFL_ENGINEER owns all four RAW tables; read, insert and delete
     succeed (zero-row, rolled back). dbt build PASS=39.
-- 9 new unit tests (fake cursor): count mismatch, empty table, dropped column,
-  retyped column, new column allowed, first load, swap-then-drop, rename on first
-  load. Suite: 29 pass.
+- 9 new unit tests (fake cursor): count mismatch, empty table, matching counts,
+  dropped column, retyped column, new column allowed, first load with nothing to
+  compare, swap-then-drop, rename on first load. Suite: 29 pass.
+
+## Optional 3: secretless CI
+
+- `.github/workflows/ci.yml`: on push and pull_request, `uv sync`, `pytest` (29) and
+  `dbt deps && dbt parse` with placeholder credentials. No secrets; never connects.
+- First run failed at setup: `astral-sh/setup-uv@v10` isn't a published tag. Pinned
+  to `v10.4.2` (verified the tag exists). Second run: success in 39 s, 29 passed.
 
 ## Blocked
 
-(none yet)
+Nothing blocked.
+
+## Commits (feature/projections, oldest first)
+
+fe918e6 projections + backtest · cbc9453 award seed · 67c018a award models ·
+235d17d progress correction · 75f9204 publish + DAG project task · 254de32 dashboard
+tabs · c9b3a12 row-order fix · 053c80f docs · a001fda review fixes · d1b4072 atomic
+ingest · 766b81a CI · fb3c2d7 CI tag pin (plus this progress update)
 
 ## Next step
 
-Optional 3: secretless CI (pytest + dbt parse).
+Done. Review the decisions above, then merge when satisfied (not merged by me).
