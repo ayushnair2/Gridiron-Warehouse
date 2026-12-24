@@ -664,3 +664,57 @@ These figures will be checked against PREDICTIONS after the first production run
    README figures checked against PREDICTIONS: award backtest, 2026 races, all 9
    projection rows, 89/90 and 68/90, 65-88% coverage, and mart row counts all match.
 5. The pipeline didn't fail; nothing rerun or reverted.
+
+# Progress — feature/public-site (2026-12-24)
+
+Branch from main at 8c19fb6; merged as `4751dfe`. Nothing hosted yet.
+
+## Part 1: fixes — done (7195f7d)
+
+- projections/write.py replaces every row for (season, as_of_week), whatever the model
+  version, across all six tables in one transaction. Tests on a SQLite-backed fake: a new
+  version replaces the week and keeps other weeks; a failure on the second table's insert
+  keeps all old rows. Both fail when the transaction is removed.
+- Search counts of one are singular ("1 receiving TD in 16 games", "in 1 game").
+
+## Part 2: public snapshot — done (cbbef38, b8d1445)
+
+- dashboard/queries.py holds the only copy of the SQL: 13 parameter-free datasets, sliced
+  in pandas in both modes. Checked against the old queries on production: QB table equal
+  for 13 seasons, player weeks for 2025-2026, game logs for 5 players.
+- snapshot/export.py is the DAG's fourth task (all_success after project).
+  snapshot/publish.py runs in a separate job, the only one with contents: write. Data
+  files have versioned names; the manifest goes up last, then older files are pruned (the
+  set just replaced is kept). The app checks every sha256 before switching.
+- Known gap: replacing the manifest is a delete then a rename. If the rename fails, the
+  release has no manifest until the next publish; running apps keep their last good copy,
+  a newly started one shows the "couldn't be downloaded" message.
+- GRIDIRON_DATA_SOURCE=snowflake (default) or snapshot. dashboard/public_app.py pins
+  snapshot, so hosting needs no setting or secret.
+- Parity: 13 page views and 28 questions in tests; on production, 12 page views and 24
+  questions, 36/36 identical.
+- Also fixed: "data updated" printed a Pacific time labelled UTC (8 hours off).
+- Community Cloud docs: a dependency file beside the entrypoint wins over the root's;
+  Python is chosen at deploy and can't be changed later; memory about 690 MB minimum,
+  2.7 GB maximum ("as of February 2024"); apps sleep after 12 hours without traffic.
+- 268 pytest tests pass.
+
+## Part 3: merge and verify — done, all checks passed
+
+- CI success on b8d1445, no pipeline active, main 0 commits ahead. Merged --no-ff, no
+  co-author trailer.
+- Run 51634544290 on 4751dfe: success, 17:28:25 -> 17:36:42 UTC. 4 tasks succeeded, dbt
+  PASS=51 of 51, publish job uploaded 13 files and the manifest.
+- PREDICTIONS: all six tables hold only proj-ridge-v1+award-logit-v2 for 2026 week 15
+  (298 / 223 / 9 / 9 / 3 / 12 rows). Before the run each held v1 and v2.
+- Release data-latest: 13/13 files match their hash and row count, and equal a fresh
+  production query of the same dataset.
+- Clean environment (Python 3.13.5, dashboard/requirements.txt only, no .env, empty
+  environment, macOS) against the real release: 12 page loads, 0 errors. First load
+  7.2 s including the download, then 0.4-1.3 s; peak memory 325 MB (386 MB in the
+  highest earlier run).
+
+## Next step
+
+Deploy on Streamlit Community Cloud with the settings in README "Hosting the public
+dashboard".
