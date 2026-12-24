@@ -312,3 +312,41 @@ ingest · 766b81a CI · fb3c2d7 CI tag pin · e0a46f7 progress · 051c313 covera
 
 Done and merged. Watch the 2026-12-29 scheduled run; push something before ~2027-02-21
 or re-enable the workflow next season.
+
+---
+
+# feature/dashboard-v2 (started 2026-12-23)
+
+Branch from main at 4267fa1. Don't merge; nothing is published to PREDICTIONS from
+this branch (the first pipeline run on main after the merge does that).
+
+## Part 1: MVP field limited to quarterbacks — done
+
+Diagnosis (read-only, before the change): `is_qb` was the largest MVP coefficient
+(+2.37 per SD at C=3), but z-scores are within position, so Jaxon Smith-Njigba's
+3.96 / 3.51 / 3.97 (beyond any winner's) cancelled 85% of the QB gap and gave him
+8.9%. All 12 winners are QBs, so the QB effect isn't identified (it plateaus near
+4.0 as the penalty weakens); its size was set by C. Held out, non-QBs got 3.5% of
+MVP probability on average (LOSO) and 5.1% at week 15, all of it wasted.
+
+Change: `FIELD_GROUPS["MVP"] = {"QB"}`; MVP features are epa_z, yards_z, tds_z,
+win_pct, is_rookie. OPOY/OROY features and column order unchanged.
+AWARD_MODEL_VERSION -> award-logit-v2. One rerun on the cached inputs (same cache
+that reproduces the published v1 numbers), no variants tried:
+
+| MVP | v1 (all positions) | v2 (QB only) |
+|---|---|---|
+| LOSO top-1 / top-3 | 6 / 11 | 6 / 11 |
+| LOSO log loss (EPA baseline) | 1.405 (1.510) | 1.334 (1.428) |
+| C chosen | 3.0 in 10 folds, 1.0 and 10.0 once | 1.0 in 11 folds, 3.0 once |
+| Week 6/9/12/15 top-1 | 2/3/4/7 | 3/3/4/7 |
+| Week 6/9/12/15 top-3 | 5/7/9/9 | 5/7/9/9 |
+| Week-15 log loss | 1.660 | 1.549 |
+| 2026 top 3 | Purdy 51.2, Allen 25.4, Smith-Njigba 8.9 | Purdy 52.3, Allen 26.4, Burrow 8.3 |
+
+Per-season LOSO winner ranks are identical except 2023 (8 -> 7). Winner probability
+went up in 6 seasons and down in 6. OPOY and OROY results are bit-identical
+(asserted). Known miss documented: Lamar Jackson 2023, 0.6% LOSO (7th of 36),
+0.1% at week 15 (8th); 9th in EPA, 6th yards, tied-8th TDs, best record (0.765).
+Award Races tab states the QB-only assumption (falls back to a "predates" note if the
+published snapshot still has non-QBs) and the known miss. 32 pytest pass.

@@ -63,6 +63,20 @@ FACTOR_LABELS = {"epa_z": "EPA vs position", "yards_z": "yards vs position",
                  "is_rb": "RB", "is_rookie": "rookie"}
 
 
+MVP_ASSUMPTION = (
+    "**MVP field: quarterbacks only.** Every MVP from 2014 to 2025 was a quarterback, so "
+    "there is no data to estimate another position's chance; the model gives them 0%. "
+    "A running back or receiver can still win in reality."
+)
+MVP_KNOWN_MISS = (
+    "Known miss: Lamar Jackson, 2023 MVP. Scored with that season held out, the model gave "
+    "him 0.6% (7th of 36 qualifying quarterbacks), and 0.1% (8th) from week 15. Baltimore's "
+    "13–4 was the best record in the field, but he ranked 9th in EPA (45), 6th in yards "
+    "(4,499) and tied-8th in touchdowns (29), and the model weighs production more than "
+    "team record."
+)
+
+
 def main_factors(row: pd.Series, n: int = 2) -> str:
     """The features pushing hardest on this candidate's odds, with their direction."""
     contrib = {c[len("CONTRIB_"):].lower(): row[c] for c in row.index
@@ -318,6 +332,15 @@ with award_tab:
             "100% across the field. Main factors are the two features pushing hardest on a "
             "player's odds (+ helps, − hurts). Stats are projected season totals."
         )
+        if award == "MVP":
+            mvp_field = races[races["AWARD"] == "MVP"]
+            # a snapshot published before award-logit-v2 still has non-QBs in the field
+            if (mvp_field["POSITION_GROUP"] == "QB").all():
+                st.info(MVP_ASSUMPTION)
+            else:
+                st.info("This snapshot predates the quarterback-only MVP field; the next "
+                        "pipeline run replaces it.")
+            st.caption(MVP_KNOWN_MISS)
 
         hist = latest_snapshot("AWARD_BACKTEST")
         live = latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")

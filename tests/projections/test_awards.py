@@ -104,3 +104,12 @@ def test_main_team_tie_goes_to_the_team_finished_with_regardless_of_row_order():
     for seed in range(5):
         shuffled = games.sample(frac=1.0, random_state=seed)
         assert awards.season_stats(shuffled).loc[0, "team"] == "B"
+
+
+def test_mvp_field_is_quarterbacks_without_position_features(field):
+    mvp = awards.candidates(field, "MVP")
+    assert set(mvp["group"]) == {"QB"}
+    assert not {"is_qb", "is_rb"} & set(awards.features_for("MVP"))
+    # the other awards keep every position and the position features
+    assert set(awards.candidates(field, "OPOY")["group"]) == {"QB", "RB", "WRTE"}
+    assert {"is_qb", "is_rb"} <= set(awards.features_for("OPOY"))

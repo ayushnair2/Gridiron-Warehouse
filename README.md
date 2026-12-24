@@ -100,7 +100,10 @@ is what fails there.
 One logistic regression per award (MVP, OPOY, OROY) scores every candidate, and the
 scores are normalized to sum to 1 within each race. With only 12 winners per award the
 features are kept few: EPA, yards and TDs standardized within season and position group,
-team win percentage, position, and rookie status. Candidates need a real season's
+team win percentage, position, and rookie status. **The MVP field is quarterbacks
+only**: every 2014–2025 MVP was a quarterback, so the data can't estimate anyone else's
+chance (see [docs/projections.md](docs/projections.md) for why the position flag
+wasn't enough). Candidates need a real season's
 volume, and the rookie award's field is limited to verified rookies (roster
 `rookie_year` equals the season). Labels are **winners only**: no reachable source had
 complete voting results for all three awards, so the model doesn't know how close a
@@ -111,7 +114,7 @@ candidates by total EPA.
 
 | Award | Winner ranked 1st | EPA baseline | Winner in top 3 | EPA baseline | Log loss | EPA baseline | Uniform |
 |---|---|---|---|---|---|---|---|
-| MVP | 6 / 12 | 6 / 12 | **11 / 12** | 9 / 12 | **1.405** | 1.510 | 5.038 |
+| MVP | 6 / 12 | 6 / 12 | **11 / 12** | 9 / 12 | **1.334** | 1.428 | 3.573 |
 | OPOY | **7 / 12** | 2 / 12 | **12 / 12** | 2 / 12 | **1.497** | 4.108 | 5.038 |
 | OROY | 2 / 12 | **6 / 12** | **11 / 12** | 8 / 12 | **1.488** | 2.243 | 3.225 |
 
@@ -125,15 +128,16 @@ award model that never saw its winner (10 races per award).
 
 | Award | Week 6 top-1 / top-3 | Week 9 | Week 12 | Week 15 | EPA ranking, week 15 |
 |---|---|---|---|---|---|
-| MVP | 2 / 5 | 3 / 7 | 4 / 9 | 7 / 9 | 7 / 8 |
+| MVP | 3 / 5 | 3 / 7 | 4 / 9 | 7 / 9 | 7 / 8 |
 | OPOY | 1 / 6 | 3 / 9 | 3 / 8 | 6 / 9 | 2 / 2 |
 | OROY | 1 / 6 | 2 / 7 | 3 / 9 | 4 / 10 | 6 / 8 |
 
-The 2026 races as of week 15:
+The 2026 races as of week 15 (MVP from a local run of the quarterback-only model; the
+published table updates on the next pipeline run):
 
 | Award | 1st | 2nd | 3rd |
 |---|---|---|---|
-| MVP | Brock Purdy 51.2% | Josh Allen 25.4% | Jaxon Smith-Njigba 8.9% |
+| MVP | Brock Purdy 52.3% | Josh Allen 26.4% | Joe Burrow 8.3% |
 | OPOY | Jahmyr Gibbs 37.2% | Jaxon Smith-Njigba 35.4% | Brock Purdy 8.8% |
 | OROY | Carnell Tate 68.3% | Fernando Mendoza 12.1% | KC Concepcion 6.6% |
 

@@ -156,3 +156,10 @@ def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_
     captions = " ".join(c.value for c in at.caption)
     assert "misses no games" in captions
     assert "only 65%–88% of the time" in captions
+
+
+def test_mvp_race_states_the_quarterback_only_assumption(run_app):
+    at = run_app()
+    at.selectbox(key="award").set_value("MVP").run()
+    assert any("quarterbacks only" in i.value for i in at.info)
+    assert any("Lamar Jackson, 2023" in c.value for c in at.caption)

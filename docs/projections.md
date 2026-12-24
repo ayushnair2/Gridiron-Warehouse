@@ -102,11 +102,23 @@ near miss.
 100, 50). The rookie award only considers players whose roster `rookie_year` equals the
 season. Every past winner clears these bars.
 
-**Inputs.** Kept to seven, because there are only 12 winners per award:
+**MVP is a quarterback-only race.** Every MVP from 2014 to 2025 was a quarterback, so
+the data hold no example of anyone else winning and can't estimate how likely it is.
+The first version still let every position in, with a QB flag as a feature. That
+gave Jaxon Smith-Njigba 8.9% of the 2026 race: his EPA, yards and TD z-scores (3.96,
+3.51, 3.97 against other receivers) were beyond any winner's in the training data,
+and because production is standardized *within* position, the best receiver by a wide
+margin scored like the best quarterback by a wide margin. The QB flag was the only thing
+holding him back, and with no non-QB winners to pin it down its size was set by the
+penalty strength. Limiting the field to quarterbacks makes the assumption explicit
+instead of leaving it to a coefficient. The cost: a non-QB gets exactly 0%, though one
+could win. OPOY and the rookie award keep every position.
+
+**Inputs.** Kept to at most seven, because there are only 12 winners per award:
 - EPA, yards and TDs, each standardized within its season and position group
 - team win percentage from the schedule
-- whether he's a QB or an RB (WR/TE is the baseline), and, for MVP and OPOY, whether
-  he's a rookie
+- for OPOY and the rookie award, whether he's a QB or an RB (WR/TE is the baseline)
+- for MVP and OPOY, whether he's a rookie
 
 Standardizing within season and position group matters for two reasons: a QB's 4,500
 yards and an RB's 2,000 aren't comparable raw numbers, and the season grew from 16 to
@@ -131,20 +143,34 @@ candidates by total EPA.
 
 | Award | Winner ranked 1st | EPA ranking | Winner in top 3 | EPA ranking | Log loss | EPA baseline |
 |---|---|---|---|---|---|---|
-| MVP | 6 / 12 | 6 / 12 | 11 / 12 | 9 / 12 | 1.405 | 1.510 |
+| MVP | 6 / 12 | 6 / 12 | 11 / 12 | 9 / 12 | 1.334 | 1.428 |
 | OPOY | 7 / 12 | 2 / 12 | 12 / 12 | 2 / 12 | 1.497 | 4.108 |
 | OROY | 2 / 12 | 6 / 12 | 11 / 12 | 8 / 12 | 1.488 | 2.243 |
 
 Log loss is the average of −log(probability given to the actual winner); guessing
-uniformly across the field would score 5.04 for MVP and OPOY and 3.23 for the rookie
-award.
+uniformly across the field would score 3.57 for MVP (about 36 quarterbacks), 5.04 for
+OPOY and 3.23 for the rookie award.
+
+The quarterback-only MVP field was rerun once against the same data; the old field's
+results are kept here for comparison:
+
+| MVP, leave one season out | Winner ranked 1st | Top 3 | Log loss | EPA baseline | Non-QB share |
+|---|---|---|---|---|---|
+| All positions, QB flag (v1) | 6 / 12 | 11 / 12 | 1.405 | 1.510 | 3.5% average |
+| Quarterbacks only (v2) | 6 / 12 | 11 / 12 | 1.334 | 1.428 | 0% |
+
+Every winner's rank is unchanged except 2023's (8th to 7th). The lower log loss is
+partly mechanical: probability that went to non-QBs, who never won, now goes to
+quarterbacks. Week-15 log loss moved from 1.660 to 1.549 and week-6 top-1 from 2 to 3
+of 10; other week-*k* counts are unchanged. The EPA baseline improves too, because it
+is scored on the same quarterback field.
 
 From week-*k* snapshots (2016–2025, 10 races per award), winner ranked 1st / in the
 top 3:
 
 | Award | Week 6 | Week 9 | Week 12 | Week 15 |
 |---|---|---|---|---|
-| MVP | 2 / 5 | 3 / 7 | 4 / 9 | 7 / 9 |
+| MVP | 3 / 5 | 3 / 7 | 4 / 9 | 7 / 9 |
 | OPOY | 1 / 6 | 3 / 9 | 3 / 8 | 6 / 9 |
 | OROY | 1 / 6 | 2 / 7 | 3 / 9 | 4 / 10 |
 
@@ -152,10 +178,16 @@ top 3:
 - **Tiny sample.** 12 winners per award; one race changes every percentage.
 - **It loses the rookie race's top spot to a plain EPA ranking** — 2 of 12 against 6
   of 12 — though it puts the winner in its top 3 more often (11 against 8).
-- **Voters weigh things it can't see**: narrative, team storylines, and the
-  convention that MVP goes to a quarterback. Its position flag captures only the last.
+- **Voters weigh things it can't see**: narrative and team storylines. The convention
+  that MVP goes to a quarterback is built in as the field definition.
+- **Known miss: Lamar Jackson, 2023.** With 2023 held out the model gave him 0.6%
+  (7th of 36 quarterbacks) and from week 15, 0.1% (8th). His feature values explain it:
+  45 EPA (9th, z = 0.77), 4,499 yards (6th, z = 1.08) and 29 TDs (tied 8th,
+  z = 0.77), against Baltimore's 13–4 record, the best in the field (0.765). The model
+  puts more weight on production than on team record, and Josh Allen (z 1.90 / 1.37 /
+  2.25), Dak Prescott and Brock Purdy all out-produced him.
 - **Winners only, no vote shares**, as above.
-- **The penalty choice hit the top of its search grid in 3 of 36 folds**, so a
+- **The penalty choice hit the top of its search grid in 2 of 36 folds** (both OPOY), so a
   slightly weaker penalty might fit better. The grid wasn't widened after seeing
   held-out results, to avoid tuning to them.
 
