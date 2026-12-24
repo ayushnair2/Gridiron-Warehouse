@@ -20,3 +20,9 @@ This is a portfolio project I'm building myself to learn the stack (Snowflake, d
 
 ## Verify, don't assume
 - When using an external source (nflverse/nflreadpy) or a Snowflake/dbt behavior, confirm the real shape/behavior before relying on it — don't assume column names, types, or that a load succeeded.
+## Agents
+- Use subagents in parallel when tasks are independent and it makes the work faster or better, even if it costs more usage.
+- Good uses: separate pages or modules, research, test writing, and a final review by an agent that didn't write the code.
+- Give each agent its own files. Never let two agents edit the same file at once.
+- Only the main agent runs the pipeline, writes to Snowflake, merges or pushes.
+- The main agent checks every agent's work itself before reporting it as done.
