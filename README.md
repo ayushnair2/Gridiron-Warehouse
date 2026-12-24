@@ -232,7 +232,8 @@ races, and receivers, who won 4.
 all three awards (MVP 1.327 to 1.258, OPOY 1.489 to 1.288, OROY 1.487 to 1.366). For MVP and
 OPOY **that gain is one race each**: without 2023 the new MVP model is worse (1.02 against
 0.97), and without 2016 so is the new OPOY model (1.22 against 1.13), whose top pick was right
-in 4 races instead of 7. Only OROY improves more broadly. Each specification was committed
+in 4 races instead of 7. OROY improves in 7 of 12 races. Against the version in between, the
+MVP gain comes from leaving receivers out of the field, not from a better fit. Each specification was committed
 before its comparison was run, once: [v3](docs/model-spec-v3.md),
 [v4](docs/model-spec-v4.md).
 

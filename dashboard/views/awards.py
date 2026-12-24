@@ -48,9 +48,8 @@ if r.empty:
     st.info(f"No candidates published for {AWARD_LABELS[award]}.")
     st.stop()
 
-# a snapshot from before MVP considered running backs: its results are the older model's
-old_model = (races.loc[races["AWARD"] == "MVP", "POSITION_GROUP"] == "QB").all()
-qb_only = award == "MVP" and (r["POSITION_GROUP"] == "QB").all()
+old_model = awardnotes.older_model(races)
+qb_only = award == "MVP" and old_model
 if award == "MVP":
     st.info(QB_ONLY_SNAPSHOT if qb_only else awardnotes.POSITION_RULE)
 

@@ -136,7 +136,7 @@ def range_coverage(group: str) -> dict[str, float]:
     bt = latest_snapshot("PROJECTION_BACKTEST_TOTALS")
     if bt.empty:
         return {}
-    return bt[bt["POSITION_GROUP"] == group].set_index("TARGET")["COVERAGE_80"].to_dict()
+    return bt[bt["POSITION_GROUP"] == group].set_index("TARGET")["COVERAGE_80"].dropna().to_dict()
 
 
 def span(lo, hi, fmt: str) -> str:

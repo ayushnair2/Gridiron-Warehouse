@@ -791,3 +791,6 @@ sections. The new code was run against that snapshot with no errors.
   1.367 / 1.366. Against v2 the MVP and OPOY gains are one race each (2023, 2016).
 - OPOY's top pick is right in 4 of 12 seasons, against v2's 7: stated on Award Races and
   Methods. Player pages show the measured coverage of the ranges for the player's position.
+- Reviewed by an agent that didn't write it. Main finding, recomputed and confirmed: v4's MVP
+  gain over v3 is the smaller field, not a better fit (v3 on the same field: 1.198). The docs
+  say so; the model is kept as specified.

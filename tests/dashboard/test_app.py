@@ -423,7 +423,7 @@ def test_player_page_header_percentiles_projection_and_coverage(run_app):
     assert "qualified QBs" in captions and "14 attempts per team game" in captions
     assert "misses no games" in captions
     # the measured coverage for this position, not a range over all of them
-    assert "held 65% for yards, 71% for TDs, 88% for EPA" in captions and "held 65%" in html
+    assert "held 65% for yards, 71% for TDs, 88% for EPA for quarterbacks" in captions and "held 65%" in html
     assert at.query_params["player"] == [ALLEN]  # shareable URL keyed on player_id
 
 
@@ -619,6 +619,8 @@ def test_award_races_flag_a_snapshot_with_only_quarterbacks(run_app, monkeypatch
     at = run_app("views/awards.py")
     assert any("considered only quarterbacks" in i.value for i in at.info)
     assert not any("running backs only" in i.value for i in at.info)
+    methods = run_app("views/methods.py")  # old results never sit under the new rule
+    assert "running backs only" not in _html(methods) and not any("managed 7" in c.value for c in methods.caption)
 
 
 def test_methods_has_backtests_and_the_regression(run_app):

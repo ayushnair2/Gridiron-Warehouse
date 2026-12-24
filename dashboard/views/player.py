@@ -136,9 +136,10 @@ if not proj.empty and int(proj["SEASON"].iloc[0]) == season:
                   f"{int(p['TEAM_GAMES_REMAINING'])} team games left. ")
         words = {"yards": "yards", "tds": "TDs", "epa": "EPA"}
         rates = ", ".join(f"{held[t]:.0%} for {w}" for t, w in words.items() if t in held)
-        measured = (f"**The ranges aim to hold 80% of the time. For {named} in past seasons they held {rates}.** "
-                    if rates else "")
-        st.caption(so_far + measured + "They assume the player misses no games. "
+        measured = (f" Across all weeks of past seasons they held {rates} for {named}; ranges made late in a "
+                    "season hold more often." if rates else "")
+        st.caption(so_far + f"**The ranges aim to hold 80% of the time.{measured}** "
+                   "The projections assume the player misses no games. "
                    "Yards, TDs and EPA combine passing, rushing and receiving.")
 
 left, right = st.columns([5, 7], gap="large")

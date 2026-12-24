@@ -6,9 +6,9 @@ are retrained on every weekly run, and publish to `NFL_ANALYTICS.PREDICTIONS`. A
 numbers below are measured held-out results on the data as of December 24, 2026, from
 1999 through week 15 of 2026.
 
-The current versions are `proj-ridge-v2` and `award-logit-v4`. Both came with the
-extension of the data from 2014 back to 1999. Their specification was committed before
-either was run, and the comparison with the previous versions was run once:
+The current versions are `proj-ridge-v2` and `award-logit-v4`. The data
+went back from 2014 to 1999 with `proj-ridge-v2` and `award-logit-v3`; v4 then changed the MVP
+field and the penalty range. Each specification was committed before its one comparison run:
 [model-spec-v3.md](model-spec-v3.md) and [model-spec-v4.md](model-spec-v4.md).
 
 ## 1. Rest-of-season player projections
@@ -191,11 +191,12 @@ v4 has the lowest mean on all three, but against v2 two of the gains are one rac
 - **MVP:** without 2023 (Lamar Jackson), v4 averages 1.02 against v2's 0.97.
 - **OPOY:** without 2016 (Matt Ryan), v4 averages 1.22 against 1.13, and it ranks the winner
   first in 4 races instead of 7.
-- **OROY** still wins without its best race, 1.40 against 1.45.
+- **OROY** still wins without its best race, 1.40 against 1.45, but not without its best two.
 
-Against v3, v4's MVP model is better in 8 of 12 races with no single race behind it, though
-part of that is having half as many candidates to spread probability over. Twelve races
-can't separate the versions with confidence.
+Against v3, v4's MVP model is better in 8 of 12 races, but only because it spreads
+probability over half as many candidates. With receivers dropped from v3's estimates and
+the rest rescaled, v3 scores 1.198, better than v4. v4 is used because of its field rule,
+not because it fits better. Twelve races can't separate the versions with confidence.
 
 From week-*k* snapshots (2016–2025, 10 races per award), winner ranked 1st / in the
 top 3:
@@ -210,8 +211,8 @@ top 3:
 - **Tiny sample.** 27 winners per award to learn from, 28 for MVP, and 12 races to score;
   one race changes every percentage.
 - **Receivers get no MVP estimate**, as above, though one could win.
-- **It doesn't beat a plain EPA ranking for the rookie race's top spot**: 6 of 12 each on
-  final stats, and 4 of 10 against 6 from week 15. It puts the winner in its top 3 more
+- **From week 15 a plain EPA ranking picks more winners for MVP (7 of 10 against 6) and the
+  rookie award (6 against 4).** On final stats the rookie award ties, 6 of 12 each. It puts the winner in its top 3 more
   often (10 of 12 against 8).
 - **It assumes voters haven't changed since 1999.** No receiver won OPOY from 1999 to
   2013; four of the twelve winners since are receivers. Older races may be teaching the

@@ -65,8 +65,13 @@ summary table before printing any score; the fix touched only that table.
 
 - **Against v2, the MVP and OPOY gains are one race each.** Without 2023 and 2016, v2 has the
   lower mean. The rookie gain survives losing its best race.
-- **Against v3, MVP improves in 8 of 12 seasons** with no single race behind it. Part of that
-  is mechanical: 76 candidates instead of 154.
+- **Against v3, MVP improves in 8 of 12 seasons** with no single race behind it, **but the gain
+  is the smaller field, not a better fit.** Checked afterwards: drop receivers from v3's
+  held-out estimates and rescale the rest to 1, with nothing refitted, and v3 scores 1.198,
+  better than v4's 1.258 and better in 10 of 12 seasons. Refitting without receivers cost
+  a little. v4 is used for its field rule, not for its accuracy.
+- **On races in progress v4 is slightly worse than v3 on most counts**: from week 15 the MVP is
+  ranked first in 6 of 10 races instead of 7.
 - **OPOY still ranks the winner first less often than v2** (4 seasons against 7).
 - **The wider range barely changed OPOY and nothing for OROY.** 6 of 12 OPOY and 11 of 12 OROY
   folds now choose C = 1000, the new edge. At that size there is almost no penalty left, and
