@@ -64,7 +64,8 @@ if a.kind == "unsupported":
 if a.table is None or a.table.empty:
     st.stop()
 
-cols = [Col(k, lab, f, left=(i == 0 or f == "")) for i, (k, lab, f) in enumerate(a.columns)]
+TEXT_COLUMNS = {"player_name", "teams", "name", "stat"}
+cols = [Col(k, lab, f, left=(i == 0 or k in TEXT_COLUMNS)) for i, (k, lab, f) in enumerate(a.columns)]
 season = a.links.get("season")
 t = a.table
 links = None

@@ -46,15 +46,14 @@ def standouts(d: pd.DataFrame, x: str, y: str, n: int, x_up: bool = True, y_up: 
 
 def scatter(d: pd.DataFrame, x: str, y: str, x_title: str, y_title: str, color: str, label: str,
             tooltip: list, select: alt.Parameter | None = None, height: int = 400,
-            reverse_y: bool = False, quadrants: tuple[str, str] | None = None) -> alt.LayerChart:
+            reverse_y: bool = False) -> alt.LayerChart:
     """Dots in identity colours, dashed median lines labelled "median", direct labels.
 
     `label` names a column holding text for the points worth naming (empty elsewhere).
-    `quadrants` optionally names the best corner (top-right) and worst (bottom-left).
     """
     mx, my = d[x].median(), d[y].median()
     xs = alt.X(f"{x}:Q", title=x_title, scale=alt.Scale(zero=False, nice=True),
-               axis=alt.Axis(grid=True))
+               axis=alt.Axis(grid=True, labelOverlap="greedy", labelFlush=True))
     ys = alt.Y(f"{y}:Q", title=y_title, scale=alt.Scale(zero=False, nice=True, reverse=reverse_y))
     base = alt.Chart(d)
     dots = base.mark_circle(size=100, opacity=0.95, stroke=theme.BG, strokeWidth=1.5).encode(
@@ -70,15 +69,6 @@ def scatter(d: pd.DataFrame, x: str, y: str, x_title: str, y_title: str, color: 
     vtag = med.mark_text(align="left", baseline="top", dx=4, dy=2, fontSize=10, color=theme.TEXT_2).encode(
         x="x:Q", y=alt.value(0), text="t:N")
     layers = [vline, hline, vtag, dots, text]
-    if quadrants:
-        q = pd.DataFrame({"t": list(quadrants)})
-        best = alt.Chart(q.iloc[[0]]).mark_text(align="right", baseline="top", fontSize=11, fontWeight=600,
-                                                color=theme.TEXT_2).encode(
-            x=alt.value("width"), y=alt.value(0), text="t:N")
-        worst = alt.Chart(q.iloc[[1]]).mark_text(align="left", baseline="bottom", fontSize=11, fontWeight=600,
-                                                 color=theme.TEXT_2).encode(
-            x=alt.value(0), y=alt.value("height"), text="t:N")
-        layers += [best, worst]
     return alt.layer(*layers).properties(height=height)
 
 

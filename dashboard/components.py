@@ -118,6 +118,12 @@ def coverage_note() -> str:
             "regular-season games, so **they assume the player misses no games**." + coverage)
 
 
+def span(lo, hi, fmt: str) -> str:
+    """A range as "a–b", or "a to b" when a minus sign would sit next to the dash."""
+    a, b = format(lo, fmt), format(hi, fmt)
+    return f"{a} to {b}" if lo < 0 or hi < 0 else f"{a}–{b}"
+
+
 @dataclass(frozen=True)
 class Col:
     key: str

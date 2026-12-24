@@ -3,6 +3,8 @@
 import pandas as pd
 import streamlit as st
 
+import components as ui
+from components import Col
 from warehouse import A, query
 
 st.title("QB Efficiency")
@@ -59,7 +61,7 @@ qbs = query(f"""
         having sum(pass_attempts) > 0
     )
     select
-        p.player_name, t.team, p.epa_per_dropback, p.cpoe, p.completion_pct,
+        player_id, p.player_name, t.team, p.epa_per_dropback, p.cpoe, p.completion_pct,
         p.attempts, p.dropbacks, p.games, g.team_games
     from passers p
     join primary_team t using (player_id)
@@ -67,12 +69,13 @@ qbs = query(f"""
     where p.attempts >= 14 * g.team_games
     order by p.epa_per_dropback desc
 """)
-st.dataframe(
-    qbs.drop(columns="TEAM_GAMES").round(
-        {"EPA_PER_DROPBACK": 3, "CPOE": 3, "COMPLETION_PCT": 1}
-    ),
-    hide_index=True,
-)
+if not qbs.empty:
+    q = qbs.set_index("PLAYER_ID", drop=False)
+    ui.table(q, [Col("PLAYER_NAME", "Player", left=True), Col("TEAM", "Team", left=True),
+                 Col("EPA_PER_DROPBACK", "EPA / dropback", ".3f"), Col("CPOE", "CPOE (approx.)", ".2f"),
+                 Col("COMPLETION_PCT", "Completion %", ".1f"), Col("ATTEMPTS", "Attempts", ",.0f"),
+                 Col("DROPBACKS", "Dropbacks", ",.0f"), Col("GAMES", "G", ".0f")],
+             rank=True, links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in q.index}))
 
 # byes leave teams on different game counts mid-season, so the bar can be a range
 lo, hi = qbs["TEAM_GAMES"].min(), qbs["TEAM_GAMES"].max()

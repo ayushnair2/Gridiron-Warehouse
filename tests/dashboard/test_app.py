@@ -127,7 +127,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     seasons = pd.DataFrame({"SEASON": [2026, 2025, 2024]})
     teams = pd.DataFrame({"TEAM": ["A", "B"], "EPA_PER_PLAY": [0.1, -0.05],
                           "SUCCESS_RATE": [0.48, 0.42], "GAMES": [15, 15]})
-    qbs = pd.DataFrame({"PLAYER_NAME": ["Q.One"], "TEAM": ["A"], "EPA_PER_DROPBACK": [0.2],
+    qbs = pd.DataFrame({"PLAYER_ID": [ALLEN], "PLAYER_NAME": ["J.Allen"], "TEAM": ["A"], "EPA_PER_DROPBACK": [0.2],
                         "CPOE": [3.0], "COMPLETION_PCT": [68.0], "ATTEMPTS": [450],
                         "DROPBACKS": [480], "GAMES": [15], "TEAM_GAMES": [15]})
     splits = pd.DataFrame({

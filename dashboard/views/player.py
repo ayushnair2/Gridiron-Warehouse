@@ -123,7 +123,7 @@ if not proj.empty and int(proj["SEASON"].iloc[0]) == season:
 
         def proj_tile(label, key, fmt):
             return (f"{label}, projected season", format(p[f"PROJ_{key}_TOTAL"], fmt),
-                    f"80%: {format(p[f'PROJ_{key}_TOTAL_LO'], fmt)}–{format(p[f'PROJ_{key}_TOTAL_HI'], fmt)}"
+                    f"80%: {ui.span(p[f'PROJ_{key}_TOTAL_LO'], p[f'PROJ_{key}_TOTAL_HI'], fmt)}"
                     f" · {format(p[f'TOTAL_{key}'], fmt)} so far")
         ui.stat_tiles([proj_tile("Yards", "YARDS", ",.0f"), proj_tile("TDs", "TDS", ".1f"),
                        proj_tile("EPA", "EPA", ".1f")])

@@ -545,3 +545,39 @@ with no question, the Home box routing to Search, and three injection strings th
 render escaped and never appear in any SQL the fake database received. Found by the
 tests and fixed: a wrong first name was silently ignored when the last name was unique,
 and "...; delete from teams" was read as a team ranking. 182 pytest pass.
+
+## Checks — done
+
+- pytest: 182 pass (projections 17, ingest 9, dashboard 156: AppTests for all ten pages
+  plus empty-warehouse, missing/erroring predictions, unknown ids, one-game, traded and
+  same-name players; search 61; warehouse 6; design 42).
+- dbt build against ANALYTICS_DEV: PASS=51. ANALYTICS and PREDICTIONS untouched this
+  round (the dev schema was the only one built; predictions were read, never written).
+- CI green on every commit of this round (dd53a21, 3437016, 74b8972, 4ced015, and the
+  final review commit).
+- Screenshots of every page at 1440 and 390 (24) reviewed; fixed in the final round:
+  Search compare numbers left-aligned; "Interpreted as: nothing I can answer" on an
+  ambiguous name (now "Player lookup · 'allen' · more than one player fits"); Teams
+  scatter at 390 with 32 colliding labels and the corner text over JAX (now 12
+  standouts, corner text dropped, axis labels thinned); QB Efficiency still the default
+  grid with raw column names (now the shared table with links); ranges like
+  "-100.5–-48.2" (now "-100.5 to -48.2"). Copies in ~/Desktop/gridiron-shots, not
+  committed.
+- Load times, fresh server on ANALYTICS_DEV, 1440 px: Home cold 5.6 s (it is the
+  heaviest page: season table, team games, player weeks, predictions, freshness);
+  every other page first visit after that 0.8-2.4 s, cached 0.8-1.6 s.
+
+## Decisions to review
+
+1. Search narrows a last name by the other player's position in a compare: "Allen vs
+   Kelce 2023" answers Davis Allen (TE) and says so. Alternative: refuse and list.
+2. QB Efficiency stays a page because its CPOE (an attempt-weighted average of per-game
+   CPOE) exists nowhere else and isn't a totals-over-totals rate. Adding play-level
+   CPOE to the marts would let it retire.
+3. "Fewest X" search answers and leaderboards use qualified players only.
+4. Teams scatter labels 12 standouts, not all 32.
+5. The lateral fix is in ANALYTICS_DEV only; merging and the next pipeline run put it in
+   ANALYTICS and PREDICTIONS. The 12 lateral-only player-games add a game to those
+   players' counts.
+6. Risers on Home mix positions on EPA per play; receivers dominate because a target
+   is worth more than a carry or dropback.

@@ -11,7 +11,7 @@ GROUP_LABELS = {"QB": "QB", "RB": "RB", "WRTE": "WR/TE"}
 
 
 def interval(lo, hi, digits=0) -> str:
-    return f"{lo:,.{digits}f}–{hi:,.{digits}f}"
+    return ui.span(lo, hi, f",.{digits}f")
 
 
 st.title("Projections")

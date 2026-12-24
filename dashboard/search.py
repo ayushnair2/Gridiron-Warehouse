@@ -358,6 +358,7 @@ def _unknown_name(words: str, ctx: Context, notes: list[str]) -> Answer:
         for pid in sorted(ctx.full[key]):
             opts.append((pid, _label(pid, ctx)))
     if opts:
+        notes.insert(0, f"Player lookup · '{words}' · no exact match")
         return Answer("unknown_name", interpretation=notes,
                       headline=f"No player matches '{words}'. Did you mean one of these?", options=opts[:5])
     return _unsupported(f"I couldn't match '{words}' to a player, team or stat.", notes)
@@ -366,6 +367,7 @@ def _unknown_name(words: str, ctx: Context, notes: list[str]) -> Answer:
 def _ambiguous(word: str, ids: set, ctx: Context, notes: list[str]) -> Answer:
     opts = sorted(((pid, _label(pid, ctx)) for pid in ids),
                   key=lambda o: -int(ctx.latest.at[o[0], "season"]))
+    notes.insert(0, f"Player lookup · '{word}' · more than one player fits")
     return Answer("ambiguous", interpretation=notes,
                   headline=f"'{word}' matches {len(opts)} players. Which one?", options=opts[:12])
 

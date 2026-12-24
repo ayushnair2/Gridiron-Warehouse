@@ -46,10 +46,14 @@ if team is None:
         st.info(f"No team games for {season} yet.")
         st.stop()
 
-    ui.section("Offence vs defence", "EPA per play · up and right is better · dashed lines are medians")
+    ui.section("Offence vs defence", "EPA per play · up and right is better (good offence, good defence) · "
+                                         "dashed lines are medians · labels on standouts")
     d = s.reset_index(drop=True)
     d["dot"] = [theme.identity_color(info.at[t, "color"], info.at[t, "color2"]) for t in d["team"]]
-    d["label"] = d["team"]
+    # name the standouts only; at phone width 32 labels collide. Every dot has a tooltip
+    # and the rankings below name every team
+    named = charts.standouts(d, "off_epa_play", "def_epa_play", 12, True, False)
+    d["label"] = [t if i in named else "" for i, t in d["team"].items()]
     tip = [alt.Tooltip("team:N", title="Team"), alt.Tooltip("games:Q", title="Games"),
            alt.Tooltip("off_epa_play:Q", title="Offence EPA/play", format=".3f"),
            alt.Tooltip("def_epa_play:Q", title="Defence EPA/play allowed", format=".3f"),
@@ -57,8 +61,7 @@ if team is None:
     pick = alt.selection_point(fields=["team"], name="pick")
     chart = charts.scatter(d, "off_epa_play", "def_epa_play", "Offence: EPA per play",
                            "Defence: EPA per play allowed (axis flipped, up = better)", "dot", "label",
-                           tip, select=pick, height=440, reverse_y=True,
-                           quadrants=("good offence, good defence", "poor offence, poor defence"))
+                           tip, select=pick, height=440, reverse_y=True)
     event = st.altair_chart(chart, theme=None, width="stretch", on_select="rerun", key=f"tm_scatter_{season}")
     picked = event.selection.get("pick") if event and event.selection else None
     if picked:
