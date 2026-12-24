@@ -5,13 +5,18 @@ on:
     # GitHub cron is UTC: 13:00 UTC Tuesday is 09:00 Toronto during EDT, 08:00 during EST
     - cron: "0 13 * * 2"
   workflow_dispatch:
+    inputs:
+      full_refresh:
+        description: "Reload every season since 1999, not just this one and last (nflverse revises old data)"
+        type: boolean
+        default: false
 
 # read-only by default; only the publish job below may write (to the release)
 permissions:
   contents: read
 
-# one run at a time, same reason as max_active_runs=1: ingest overwrites whole
-# tables, so two runs would race on the same Snowflake tables
+# one run at a time, same reason as max_active_runs=1: two ingests would race on the
+# same Snowflake staging tables
 concurrency:
   group: weekly-pipeline
   cancel-in-progress: false
@@ -26,6 +31,8 @@ jobs:
       SNOWFLAKE_DATABASE: NFL_ANALYTICS
       SNOWFLAKE_SCHEMA: RAW
       DBT_SCHEMA: ANALYTICS
+      # empty on the schedule, "true" when the manual run asks for it
+      INGEST_FULL_REFRESH: ${{ inputs.full_refresh }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +66,7 @@ jobs:
             -v "$RUNNER_TEMP/export:/usr/local/airflow/export" \
             -v "$RUNNER_TEMP/keys:/usr/local/airflow/keys:ro" \
             -e SNOWFLAKE_ACCOUNT -e SNOWFLAKE_USER -e SNOWFLAKE_ROLE -e SNOWFLAKE_WAREHOUSE \
-            -e SNOWFLAKE_DATABASE -e SNOWFLAKE_SCHEMA -e DBT_SCHEMA \
+            -e SNOWFLAKE_DATABASE -e SNOWFLAKE_SCHEMA -e DBT_SCHEMA -e INGEST_FULL_REFRESH \
             -e SNOWFLAKE_PRIVATE_KEY_PATH=/usr/local/airflow/keys/nfl_rsa_key.p8 \
             --entrypoint bash gridiron-airflow \
             -c "airflow db migrate && airflow dags test gridiron_pipeline"

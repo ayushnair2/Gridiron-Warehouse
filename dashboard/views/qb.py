@@ -1,4 +1,4 @@
-"""Qualified passers by EPA per dropback (moved unchanged from the tab)."""
+"""Qualified passers by EPA per dropback, any season since 1999."""
 
 import pandas as pd
 import streamlit as st
@@ -35,4 +35,5 @@ elif lo == hi:
     bar = f"{14 * lo} attempts through {lo} games"
 else:
     bar = f"{14 * lo}-{14 * hi} attempts through {lo}-{hi} games"
-st.caption(f"Qualifier: 14 attempts per team game (NFL standard): {bar}.")
+st.caption(f"Qualifier: 14 attempts per team game (NFL standard): {bar}."
+           + (" CPOE isn't recorded before 2006." if season < 2006 else ""))
