@@ -1,10 +1,10 @@
-"""The before/after comparisons in docs/model-spec-v3.md, run once for the report.
+"""The before/after comparisons in docs/model-spec-v3.md and -v4.md, each run once for its report.
 
-    uv run python -m projections.compare --old <inputs dir> --new <inputs dir> --out <dir>
+    uv run python -m projections.compare --old <inputs dir> --new <inputs dir> --out <dir> [--only awards]
 
 --old and --new are parquet caches written by load.cache(): the inputs v2 was published
 from (2014 on) and the ones going back to 1999. Three parts, each written as CSVs:
-  awards       v2 as published against v3, on the same twelve test seasons
+  awards       every award model so far (v2, v3, v4), on the same twelve test seasons
   projections  the published v1, and the same model trained from 2014 and from 1999
   window       which training window to use, chosen on seasons before the test seasons
 """
@@ -25,53 +25,71 @@ WINDOW_VALIDATION_SEASONS = range(2009, 2016)
 WINDOWS = [5, 10, None]  # shortest to longest; None = every season
 WINDOW_TIE = 0.002
 
-# award-logit-v2, frozen here so awards.py only describes the current model
+# earlier models, frozen here so awards.py only describes the current one
+ALL = {"QB", "RB", "WRTE"}
+OLD_GRID = [0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0]
 V2_FEATURES = {
     "MVP": ["epa_z", "yards_z", "tds_z", "win_pct", "is_rookie"],
     "OPOY": ["epa_z", "yards_z", "tds_z", "win_pct", "is_qb", "is_rb", "is_rookie"],
     "OROY": ["epa_z", "yards_z", "tds_z", "win_pct", "is_qb", "is_rb"],
 }
+# v3 has the current features; it differs in its MVP field and penalty range
+V2_FIELDS = {"MVP": {"QB"}, "OPOY": ALL, "OROY": ALL}
+V3_FIELDS = {"MVP": ALL, "OPOY": ALL, "OROY": ALL}
 
 AWARD_KEY = ["award", "season"]
 PRED_KEY = ["group", "target", "season", "week", "player_id"]
 
 
-def validate_v2(players: pd.DataFrame, winners: pd.DataFrame) -> pd.DataFrame:
-    """v2's validation: 2014-2025 only, and quarterbacks only for MVP."""
-    players = players[players["season"].isin(AWARD_TEST_SEASONS)]
+def validate_frozen(players: pd.DataFrame, winners: pd.DataFrame, fields: dict[str, set[str]],
+                    features_by_award: dict[str, list[str]] | None = None) -> pd.DataFrame:
+    """An earlier model's validation, from its own field, features and penalty range."""
     frames = []
     for award in awards.AWARDS:
-        field = awards.candidates(players, award)
-        if award == "MVP":  # z-scores are within position, so filtering afterwards changes nothing
-            field = field[field["group"] == "QB"]
-        field = awards.label(field, winners, award)
-        frames.append(awards.validate_field(field, award, AWARD_TEST_SEASONS, V2_FEATURES[award])[0])
+        # z-scores are within position, so leaving a position out changes no one else's
+        field = awards.label(awards.candidates(players, award, fields[award]), winners, award)
+        cols = features_by_award[award] if features_by_award else None
+        frames.append(awards.validate_field(field, award, AWARD_TEST_SEASONS, cols, OLD_GRID)[0])
     return pd.concat(frames, ignore_index=True)
 
 
-def compare_awards(old: dict, new: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Per-season and per-award results of v2 and v3."""
-    players = {name: run.labeled_players(d, run.season_state(d["schedules"])[0])
-               for name, d in [("v2", old), ("v3", new)]}
+def compare_awards(old: dict, new: dict) -> dict[str, pd.DataFrame]:
+    """Per-season and per-award results of every award model, and how much one race matters."""
+    old_players, new_players = (run.labeled_players(d, run.season_state(d["schedules"])[0]) for d in (old, new))
     results = {
-        "v2": validate_v2(players["v2"], old["award_winners"]),
-        "v3": awards.validate(players["v3"], new["award_winners"], AWARD_TEST_SEASONS)[0],
+        "v2": validate_frozen(old_players[old_players["season"].isin(AWARD_TEST_SEASONS)], old["award_winners"],
+                              V2_FIELDS, V2_FEATURES),
+        "v3": validate_frozen(new_players, new["award_winners"], V3_FIELDS),
+        "v4": awards.validate(new_players, new["award_winners"], AWARD_TEST_SEASONS)[0],
     }
-    for r in results.values():
-        r["top1_model"], r["top3_model"] = r["rank_model"] == 1, r["rank_model"] <= 3
+    by_season = pd.concat([r.set_index(AWARD_KEY)[["field_size", "C", "logloss_model", "rank_model", "p_winner"]]
+                           .add_suffix(f"_{name}") for name, r in results.items()], axis=1).reset_index()
+    summary = pd.concat([awards.summarize(r).assign(model=name) for name, r in results.items()])
+    for name, r in results.items():
+        g = r.groupby("award")["C"]
+        for col, v in {"C_min": g.min(), "C_max": g.max()}.items():
+            summary.loc[summary["model"] == name, col] = summary["award"].map(v)
+        edge = OLD_GRID if name != "v4" else awards.C_GRID
+        at_edge = r["C"].isin([edge[0], edge[-1]]).groupby(r["award"]).sum()
+        summary.loc[summary["model"] == name, "folds_at_edge"] = summary["award"].map(at_edge)
+    return {"award_by_season": by_season, "award_summary": summary.sort_values(["award", "model"]).reset_index(drop=True),
+            "award_one_race": one_race(by_season)}
 
-    cols = ["field_size", "C", "winner_in_field", "logloss_model", "rank_model", "p_winner",
-            "top1_model", "top3_model"]
-    v2, v3 = (r.set_index(AWARD_KEY)[cols] for r in results.values())
-    by_season = v2.join(v3, lsuffix="_v2", rsuffix="_v3", validate="one_to_one").reset_index()
-    by_season["logloss_change"] = by_season["logloss_model_v3"] - by_season["logloss_model_v2"]
 
-    summary = pd.concat([awards.summarize(r).assign(
-        model=name, p_winner=r.groupby("award")["p_winner"].mean().to_numpy())
-        for name, r in results.items()])
-    better = by_season.groupby("award")["logloss_change"].agg(lambda c: int((c < 0).sum()))
-    summary["seasons_v3_better"] = summary["award"].map(better)
-    return by_season, summary.sort_values(["award", "model"]).reset_index(drop=True)
+def one_race(by_season: pd.DataFrame) -> pd.DataFrame:
+    """For v4 against each earlier model: the season that helped most, and the means without it."""
+    rows = []
+    for award, d in by_season.groupby("award"):
+        for other in ("v2", "v3"):
+            gain = d[f"logloss_model_{other}"] - d["logloss_model_v4"]  # positive = v4 better
+            best = gain.idxmax()
+            rest = d.drop(index=best)
+            rows.append({"award": award, "against": other, "seasons_v4_better": int((gain > 1e-9).sum()),
+                         "total_gain": gain.sum(), "best_season": int(d.at[best, "season"]), "its_gain": gain[best],
+                         "mean_other": d[f"logloss_model_{other}"].mean(), "mean_v4": d["logloss_model_v4"].mean(),
+                         "mean_other_without": rest[f"logloss_model_{other}"].mean(),
+                         "mean_v4_without": rest["logloss_model_v4"].mean()})
+    return pd.DataFrame(rows)
 
 
 def _snapshots(data: dict) -> tuple[pd.DataFrame, list[int]]:
@@ -147,6 +165,7 @@ def main() -> None:
     p.add_argument("--old", required=True, help="parquet inputs v2 was published from")
     p.add_argument("--new", required=True, help="parquet inputs from 1999")
     p.add_argument("--out", required=True)
+    p.add_argument("--only", choices=["awards"], help="skip the projection and window comparisons")
     args = p.parse_args()
     old, new = load.load_all(args.old), load.load_all(args.new)
     out = Path(args.out)
@@ -156,14 +175,15 @@ def main() -> None:
         df.to_csv(out / f"{name}.csv", index=False)
         print(f"\n{title}\n{(df[cols] if cols else df).round(4).to_string(index=False)}", flush=True)
 
-    print(f"{config.AWARD_MODEL_VERSION} against award-logit-v2; {config.MODEL_VERSION} against proj-ridge-v1")
-    by_season, summary = compare_awards(old, new)
-    report("Awards, per award", "award_summary", summary,
-           ["award", "model", "seasons", "winner_in_field", "logloss_model", "logloss_epa", "logloss_uniform",
-            "top1_model", "top3_model", "p_winner", "mean_field", "seasons_v3_better"])
-    report("Awards, per season", "award_by_season", by_season,
-           ["award", "season", "logloss_model_v2", "logloss_model_v3", "logloss_change",
-            "rank_model_v2", "rank_model_v3", "p_winner_v2", "p_winner_v3"])
+    print(f"award models v2, v3 and {config.AWARD_MODEL_VERSION}")
+    tables = compare_awards(old, new)
+    report("Awards, per award", "award_summary", tables["award_summary"],
+           ["award", "model", "winner_in_field", "logloss_model", "logloss_epa", "logloss_uniform", "top1_model",
+            "top3_model", "top1_epa", "mean_field", "C_min", "C_max", "folds_at_edge"])
+    report("Awards, per season", "award_by_season", tables["award_by_season"])
+    report("How much one race matters", "award_one_race", tables["award_one_race"])
+    if args.only == "awards":
+        return
 
     snaps, completed = _snapshots(new)
     tables = compare_projections(old, snaps, completed)

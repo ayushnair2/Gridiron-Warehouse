@@ -13,11 +13,10 @@ Labels are the 1999-2025 winners: 27 seasons and 27 winners per award, plus a sh
   is_rb                   running back (WR/TE is then the reference); OPOY and OROY only
   is_rookie               MVP and OPOY only; constant inside the rookie award
 
-The MVP field is every position. v2 limited it to quarterbacks because every 2014-2025
-MVP was one, so nothing in the data could estimate anyone else's chance. The seasons
-back to 1999 include running back winners, so the model can now learn how much less
-often a non-quarterback wins. No receiver has won, so there is no separate running back
-indicator: a receiver's MVP chance rests on assuming receivers are treated like backs.
+MVP candidates are quarterbacks and running backs, the only positions that have won since
+1999 (24 and 4 winner rows). v3 let receivers in as well; with none to learn from, it
+scored them like running backs and gave one 24%. No estimate is more honest than that one.
+OPOY and OROY keep every position.
 
 A shared award labels every co-winner 1. Its season's log loss is the mean of -log p
 over the co-winners, its rank the better of them, and p_winner their total.
@@ -38,8 +37,13 @@ POOL_FLOORS = {
     "rookie": {"QB": ("dropbacks", 150), "RB": ("touches", 100), "WRTE": ("targets", 50)},
 }
 
-C_GRID = [0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0]
+# wide on both sides: v3 stopped at 10, and every OPOY and OROY fold chose 10
+C_GRID = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0]
 EPS = 1e-12
+
+
+# positions each award considers; see the module docstring for MVP
+FIELD_GROUPS = {"MVP": {"QB", "RB"}, "OPOY": {"QB", "RB", "WRTE"}, "OROY": {"QB", "RB", "WRTE"}}
 
 
 def features_for(award: str) -> list[str]:
@@ -100,15 +104,17 @@ def attach_context(stats: pd.DataFrame, rosters: pd.DataFrame, records: pd.DataF
     return out
 
 
-def candidates(players: pd.DataFrame, award: str) -> pd.DataFrame:
+def candidates(players: pd.DataFrame, award: str, groups: set[str] | None = None) -> pd.DataFrame:
     """Filter to the award's field and build its features."""
+    groups = groups or FIELD_GROUPS[award]
     p = players.copy()
     if award == "OROY":
         p = p[p["is_rookie"] == 1]
     floors = POOL_FLOORS["rookie" if award == "OROY" else "veteran"]
     keep = pd.Series(False, index=p.index)
     for grp, (col, floor) in floors.items():
-        keep |= (p["group"] == grp) & (p[col] >= floor)
+        if grp in groups:
+            keep |= (p["group"] == grp) & (p[col] >= floor)
     p = p[keep].copy()
     for c in ["epa", "yards", "tds"]:
         grouped = p.groupby(["season", "group"])[c]
@@ -155,11 +161,12 @@ def winner_logloss(df: pd.DataFrame, prob: np.ndarray) -> pd.Series:
     return -np.log(p[df["won"] == 1].clip(lower=EPS)).groupby(df.loc[df["won"] == 1, "season"]).mean()
 
 
-def choose_C(df: pd.DataFrame, award: str, cols: list[str] | None = None) -> float:
+def choose_C(df: pd.DataFrame, award: str, cols: list[str] | None = None,
+             grid: list[float] = C_GRID) -> float:
     """Leave-one-season-out inside the given seasons; lowest mean winner log loss."""
     seasons = sorted(df["season"].unique())
-    best, best_loss = C_GRID[0], np.inf
-    for C in C_GRID:
+    best, best_loss = grid[0], np.inf
+    for C in grid:
         losses = []
         for s in seasons:
             tr, va = df[df["season"] != s], df[df["season"] == s]
@@ -201,7 +208,7 @@ def label(field: pd.DataFrame, winners: pd.DataFrame, award: str) -> pd.DataFram
 
 
 def validate_field(field: pd.DataFrame, award: str, test_seasons,
-                   cols: list[str] | None = None) -> tuple[pd.DataFrame, dict]:
+                   cols: list[str] | None = None, grid: list[float] = C_GRID) -> tuple[pd.DataFrame, dict]:
     """Score each test season with a model trained on every other season in `field`.
 
     C is chosen inside the training seasons each time.
@@ -209,7 +216,7 @@ def validate_field(field: pd.DataFrame, award: str, test_seasons,
     rows, models = [], {}
     for season in test_seasons:
         train, test = field[field["season"] != season], field[field["season"] == season]
-        C = choose_C(train, award, cols)
+        C = choose_C(train, award, cols, grid)
         model = AwardModel(award, C, cols).fit(train)
         models[(award, season)] = model
         prob = model.predict(test)

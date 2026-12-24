@@ -106,12 +106,31 @@ def test_main_team_tie_goes_to_the_team_finished_with_regardless_of_row_order():
         assert awards.season_stats(shuffled).loc[0, "team"] == "B"
 
 
-def test_mvp_field_is_every_position_with_only_a_quarterback_indicator(field):
-    assert set(awards.candidates(field, "MVP")["group"]) == {"QB", "RB", "WRTE"}
+def test_mvp_field_is_quarterbacks_and_backs_with_a_quarterback_indicator(field):
+    mvp = awards.candidates(field, "MVP")
+    assert set(mvp["group"]) == {"QB", "RB"}
+    for award in ("OPOY", "OROY"):
+        assert set(awards.candidates(field, award)["group"]) == {"QB", "RB", "WRTE"}
+    # leaving receivers out changes nobody else's features
+    everyone = awards.candidates(field, "MVP", compare.ALL).set_index(["season", "player_id"])
+    pd.testing.assert_frame_equal(mvp.set_index(["season", "player_id"]), everyone.loc[pd.MultiIndex.from_frame(mvp[["season", "player_id"]])])
     assert awards.features_for("MVP") == ["epa_z", "yards_z", "tds_z", "win_pct", "is_qb", "is_rookie"]
     # the other awards are unchanged from v2
     assert set(awards.features_for("OPOY")) == set(compare.V2_FEATURES["OPOY"])
     assert awards.features_for("OROY") == compare.V2_FEATURES["OROY"]
+
+
+def test_the_penalty_range_is_wider_than_the_one_earlier_models_searched():
+    assert set(compare.OLD_GRID) < set(awards.C_GRID)
+    assert min(awards.C_GRID) < min(compare.OLD_GRID) and max(awards.C_GRID) > max(compare.OLD_GRID)
+
+
+def test_one_race_reports_the_season_behind_a_gain():
+    d = pd.DataFrame({"award": "MVP", "season": [2014, 2015, 2016], "logloss_model_v2": [1.0, 1.0, 5.0],
+                      "logloss_model_v3": [1.0, 1.0, 1.0], "logloss_model_v4": [1.1, 1.1, 2.0]})
+    r = compare.one_race(d).set_index("against").loc["v2"]
+    assert r["best_season"] == 2016 and r["its_gain"] == 3.0 and r["seasons_v4_better"] == 1
+    assert np.isclose(r["total_gain"], 2.8) and r["mean_v4_without"] > r["mean_other_without"]
 
 
 def test_shared_award_averages_the_log_loss_and_takes_the_better_rank():
@@ -169,7 +188,9 @@ def test_v2_comparison_keeps_the_published_field_and_seasons(field, winners, mon
         return real_fit(self, df)
 
     monkeypatch.setattr(awards.AwardModel, "fit", spy)
-    results = compare.validate_v2(field, winners)
+    old = field[field["season"].isin(compare.AWARD_TEST_SEASONS)]
+    results = compare.validate_frozen(old, winners, compare.V2_FIELDS, compare.V2_FEATURES)
+    assert set(results["C"]) <= set(compare.OLD_GRID)
     assert set(results["season"]) == {2020, 2021, 2022}
     for award, cols, seasons, groups in trained_on:
         assert 2019 not in seasons  # v2 never saw anything before its test seasons

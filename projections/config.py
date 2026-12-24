@@ -57,7 +57,7 @@ TRAIN_WINDOW = None
 
 # v2: data from 1999 and a training window; the model itself is v1's
 MODEL_VERSION = "proj-ridge-v2"
-# v3: 1999-2025 winners and an MVP field of every position (docs/model-spec-v3.md)
-AWARD_MODEL_VERSION = "award-logit-v3"
+# v4: quarterbacks and running backs for MVP, and a wider penalty range (docs/model-spec-v4.md)
+AWARD_MODEL_VERSION = "award-logit-v4"
 # one snapshot key covers both models, since award races consume the projections
 SNAPSHOT_VERSION = f"{MODEL_VERSION}+{AWARD_MODEL_VERSION}"
