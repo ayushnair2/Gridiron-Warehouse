@@ -718,3 +718,67 @@ Branch from main at 8c19fb6; merged as `4751dfe`. Nothing hosted yet.
 
 Deploy on Streamlit Community Cloud with the settings in README "Hosting the public
 dashboard".
+
+# Progress — feature/history-analytics (2026-12-24)
+
+Branch from main at 2f656b5. **Not merged**: main deploys to the live site. Built in RAW_DEV,
+ANALYTICS_DEV and PREDICTIONS_DEV; no production table was written.
+
+## Part 1: three designs — ready, none applied
+
+~/Desktop/gridiron-designs: terminal, broadcast, editorial; Home and player page at 1440
+and 390, README.txt and the prototype code.
+
+## Part 2: seasons back to 1999 — done
+
+- Coverage and parity by season: docs/coverage.md. 1,318,610 plays; 19,312 of 19,405
+  player totals match official stats on all seven (99.52%, lowest season 98.93%).
+- 2003-2008 targets were missing on incompletions (every catch rate would have read 100%);
+  recovered from `receiver_id`. nflverse's fake zeros are null in staging.
+- One player (3 player-games, 1999) matches no roster; three 1999-2000 games have no plays.
+- Ingest: this season and last, plus any season RAW lacks; delete and insert for all tables
+  in one transaction. A failure on the third of five tables was tested on real Snowflake:
+  nothing changed. `-f full_refresh=true` reloads everything.
+- Incremental vs full refresh, final code: every raw table and all 15 marts and seeds
+  identical (floats to 9 decimals), except betting columns of unplayed games in SCHEDULES,
+  which moved in the hours between the two downloads.
+- Times on this Mac: first full load 12m39s, full refresh 11m33s, weekly 82 s, dbt 13 s,
+  models 55 s. Production's last ingest was 5m07s for 13 seasons.
+- Rehearsal of the first production run (2014+ present, history missing): 6m45s.
+
+## Part 3: models — done (docs/model-spec-v3.md, committed before the run)
+
+- 46 winner rows for 1999-2013, two independent sources each; only the 2003 MVP is shared.
+- Same 2014-2025 test seasons, log loss v2 -> v3: MVP 1.327 -> 1.308, OPOY 1.489 -> 1.303,
+  OROY 1.487 -> 1.367. The MVP and OPOY gains are one race each.
+- Projections: 8 of 9 errors fall by at most 1.5%; quarterback yards doesn't improve.
+- Training window chosen on 2009-2015 only: all seasons.
+
+## Part 4: analytics — done
+
+Marts: dim_game, fct_player_season, fct_game_play, fct_passing_zone, fct_split,
+fct_receiver_season, fct_similar_season. Pages: Games, and passing map, situations, usage and
+similar seasons on the player and team pages. Search covers all of them and every season.
+
+## Part 5: public site limits — done
+
+| | main | branch |
+|---|---|---|
+| Snapshot | 2.3 MB, all at startup | 32.6 MB, 1.71 MB at startup |
+| Peak memory, page walk (Linux, 600 MB cap) | 345 MB (12 pages) | 403 MB (20 pages) |
+| Peak with 8 visitors at once | 604 MB | 566 MB, after a heavier walk |
+| Median page load (Linux container) | 0.42 s | 0.39 s |
+
+Real data, both modes: 48 of 48 renders identical (20 page views, 28 questions).
+
+## Review
+
+An agent that wrote none of the code reviewed the diff and recomputed the marts from the raw
+files. 1 must-fix (pages crashed when a file couldn't be downloaded), 4 should-fix, 6 minor
+and 1 suspected issue: all fixed. 459 pytest and 76 dbt tests pass.
+
+## Next step
+
+Decisions for the owner: which design, merge, and the MVP field. After merging, run the
+pipeline at once: until it finishes the live site shows the old snapshot, without the new
+sections. The new code was run against that snapshot with no errors.
