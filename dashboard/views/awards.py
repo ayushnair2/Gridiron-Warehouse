@@ -115,8 +115,7 @@ else:
 
 ui.section("Assumptions")
 notes = [
-    "Small sample: the model learns from 27 seasons (1999–2025) and is scored on the last 12, so one "
-    "race moves these figures a lot.",
+    "Small sample: the model is scored on 12 races (2014–2025), so one race moves these figures a lot.",
     "Winners only: no reachable source had full voting results, so the model can't tell a "
     "landslide from a near miss.",
     "Projected totals assume every remaining game is played.",

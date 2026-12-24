@@ -109,6 +109,10 @@ def publish(export_dir: Path, release) -> dict:
         release.delete(MANIFEST)
     release.rename(release.assets()[STAGED], MANIFEST)
 
+    if previous is None and len(assets) > 1:
+        # a run that failed mid-switch left no live manifest, so which files running apps
+        # still read isn't known: leave everything for next week's prune
+        return m
     keep = {MANIFEST} | {f["file"] for snap in (m, previous) if snap for f in snap["files"].values()}
     for name in release.assets():  # 3. prune
         if name not in keep:

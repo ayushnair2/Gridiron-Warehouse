@@ -25,6 +25,10 @@ with plays as (
         iff(p.posteam = p.home_team, p.wpa, -p.wpa) as swing,
         p.total_home_score as home_score,
         p.total_away_score as away_score,
+        -- the source's own score at the snap; the score after the row before it is wrong
+        -- where the clock order is
+        iff(p.posteam = p.home_team, p.posteam_score, p.defteam_score) as home_score_at_snap,
+        iff(p.posteam = p.home_team, p.defteam_score, p.posteam_score) as away_score_at_snap,
         p.description,
         case
             when g.home_score > g.away_score then 1.0
@@ -48,8 +52,8 @@ neighbours as (
 
     select
         *,
-        coalesce(lag(home_score) over (partition by game_id order by elapsed_seconds, play_id), 0) as home_score_before,
-        coalesce(lag(away_score) over (partition by game_id order by elapsed_seconds, play_id), 0) as away_score_before,
+        coalesce(home_score_at_snap, lag(home_score) over (partition by game_id order by elapsed_seconds, play_id), 0) as home_score_before,
+        coalesce(away_score_at_snap, lag(away_score) over (partition by game_id order by elapsed_seconds, play_id), 0) as away_score_before,
         lag(home_wp) over (partition by game_id order by elapsed_seconds, play_id) as wp_before,
         lead(home_wp) over (partition by game_id order by elapsed_seconds, play_id) as wp_next
     from plays

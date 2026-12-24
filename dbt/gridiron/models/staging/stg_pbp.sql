@@ -27,6 +27,8 @@ select
     wpa,
     home_wp,
     score_differential,
+    posteam_score,
+    defteam_score,
     total_home_score,
     total_away_score,
     qb_epa,

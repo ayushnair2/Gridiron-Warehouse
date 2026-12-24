@@ -111,14 +111,17 @@ def write(conn, df, table_name, overwrite=True, **kwargs):
 
 def load_pbp(conn, seasons):
     total = 0
-    for season in seasons:
-        # overwrite on the first season only, append after: the first write clears any
-        # staging table a failed earlier run left behind
+    # newest first: the first write creates the staging table, so a column nflverse adds
+    # mid-season exists there, and older seasons without it append as null
+    newest_first = sorted(seasons, reverse=True)
+    for season in newest_first:
+        # overwrite on the first write only, append after: it clears any staging table a
+        # failed earlier run left behind
         total += write(
             conn,
             nfl.load_pbp([season]),
             staging("PBP"),
-            overwrite=(season == seasons[0]),
+            overwrite=(season == newest_first[0]),
         )
         print(f"  PBP {season} done, running total={total}")
     print(f"PBP: total nrows={total}")
@@ -150,7 +153,7 @@ def load_players(conn):
 
 def verify(cur, expected, seasons):
     """Every staging table must hold exactly the rows its loader reported writing, and
-    every finished season of the batch: publishing deletes a season before inserting it,
+    every season of the batch: publishing deletes a season before inserting it,
     so a season the source returned nothing for would otherwise vanish."""
     for table, rows in expected.items():
         cur.execute(f"select count(*) from {DATABASE}.{SCHEMA}.{staging(table)}")
@@ -160,7 +163,7 @@ def verify(cur, expected, seasons):
         if table in WHOLE_TABLES:
             continue
         cur.execute(f"select distinct season from {DATABASE}.{SCHEMA}.{staging(table)}")
-        gone = {s for s in seasons if s < CURRENT_SEASON} - {int(r[0]) for r in cur.fetchall()}
+        gone = set(seasons) - {int(r[0]) for r in cur.fetchall()}
         if gone:
             raise RuntimeError(f"{staging(table)} has no rows for {sorted(gone)}; RAW left unchanged")
 

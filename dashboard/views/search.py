@@ -4,6 +4,7 @@ The question travels in the URL (?q=...), so an answer can be shared. Parsing an
 answering live in search.py; nothing here builds SQL.
 """
 
+import re
 from html import escape
 from urllib.parse import quote
 
@@ -20,7 +21,7 @@ from components import Col
 from warehouse import season_table, team_games, teams
 
 st.title("Search")
-st.markdown('<div class="gw-kicker">Ask about players, teams and seasons · regular season since 1999 · '
+st.markdown('<div class="gw-kicker">Ask about players, teams and seasons · regular season · '
             'rule-based, so the interpretation is always shown</div>', unsafe_allow_html=True)
 
 games = team_games()
@@ -28,11 +29,19 @@ seasons = season_table()
 if games.empty or seasons.empty:
     st.info("No games in the warehouse yet. The weekly pipeline loads them.")
     st.stop()
-ctx = search.Context(seasons, teams(), teamstats.team_seasons(games), teamstats.current_week(games),
-                     # large or rarely needed: search.py calls one only when a question needs it
-                     search.Loaders(splits=warehouse.splits, passing_zones=warehouse.passing_zones,
-                                    receiver_usage=warehouse.receiver_usage,
-                                    similar_seasons=warehouse.similar_seasons, games=warehouse.games))
+
+
+# the name lookups cover 28 seasons of players: built once per data version, not per question
+@st.cache_resource(ttl=warehouse.TTL, max_entries=2, show_spinner=False)
+def context(version: str) -> search.Context:
+    return search.Context(season_table(), teams(), teamstats.team_seasons(games), teamstats.current_week(games),
+                          # large or rarely needed: search.py calls one only when a question needs it
+                          search.Loaders(splits=warehouse.splits, passing_zones=warehouse.passing_zones,
+                                         receiver_usage=warehouse.receiver_usage,
+                                         similar_seasons=warehouse.similar_seasons, games=warehouse.games))
+
+
+ctx = context(warehouse.data_version())
 
 q = st.text_input("Question", value=st.query_params.get("q", ""), max_chars=search.MAX_LEN,
                   placeholder="e.g. most passing yards 2024 · Lamar Jackson EPA by season · best offense 2023",
@@ -41,6 +50,8 @@ st.query_params["q"] = q
 
 
 def example_links(items: list[str]) -> str:
+    # an older snapshot may not reach back to an example's season
+    items = [e for e in items if not (y := re.search(r"\b(?:19|20)\d\d\b", e)) or int(y[0]) >= ctx.first_season]
     return " · ".join(f'<a href="search?q={quote(e)}" target="_self">{escape(e)}</a>' for e in items)
 
 

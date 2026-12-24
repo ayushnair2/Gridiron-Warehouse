@@ -21,7 +21,10 @@ from pathlib import Path
 
 MANIFEST = "manifest.json"
 CURRENT = "current.json"
-FORMAT = 1
+# 2 split the large tables by season. this app reads both; an app that only knows 1 refuses
+# a 2 and keeps its last good copy
+FORMAT = 2
+READABLE = {1, 2}
 TIMEOUT = 30
 
 
@@ -47,7 +50,7 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 
 def check_manifest(m: dict) -> dict:
-    if m.get("format") != FORMAT or not isinstance(m.get("files"), dict) or not m["files"]:
+    if m.get("format") not in READABLE or not isinstance(m.get("files"), dict) or not m["files"]:
         raise ValueError("not a snapshot manifest this app can read")
     for name, f in m["files"].items():
         # file names come from the release; never let one point outside the cache dir

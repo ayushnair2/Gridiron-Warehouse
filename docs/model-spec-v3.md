@@ -97,3 +97,7 @@ v2's rows reproduce the published figures exactly, so both sides ran on what was
 (`TRAIN_WINDOW = None`). The five-season window was better for quarterbacks (yards error 2.7%
 lower) and worse for running back yards (1.5% higher) in those years, so a window per
 position is worth testing, on seasons before 2016 again.
+
+**The penalty search hit its edge.** Every OPOY and OROY fold (24 of 24) chose C = 10, the
+largest value in the grid, so a weaker penalty might fit better. The grid was fixed in
+advance and wasn't widened after seeing this; a wider one belongs in the next specification.

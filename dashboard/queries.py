@@ -58,7 +58,7 @@ select
     coalesce(g.receptions, 0) as receptions,
     coalesce(g.receiving_yards, 0) as receiving_yards,
     coalesce(g.receiving_tds, 0) as receiving_tds,
-    coalesce(g.passing_epa, 0) + coalesce(g.rushing_epa, 0) + coalesce(g.receiving_epa, 0) as epa
+    round(coalesce(g.passing_epa, 0) + coalesce(g.rushing_epa, 0) + coalesce(g.receiving_epa, 0), 6) as epa
 from {A}.FCT_PLAYER_GAME g
 join {A}.DIM_PLAYER p using (player_id)
 left join {A}.FCT_TEAM_GAME t on t.team = g.team and t.game_id = g.game_id
@@ -108,13 +108,13 @@ from {A}.FCT_GAME_PLAY
 PASSING_ZONES = f"""
 -- q:passing_zones
 select season, role, player_id, depth, direction, attempts, completions, yards, touchdowns,
-       interceptions, epa
+       interceptions, round(epa, 6) as epa
 from {A}.FCT_PASSING_ZONE
 """
 
 SPLITS = f"""
 -- q:splits
-select season, entity, role, entity_id, split, value, plays, epa, successes, yards, touchdowns,
+select season, entity, role, entity_id, split, value, plays, round(epa, 6) as epa, successes, yards, touchdowns,
        first_downs, pass_attempts, completions, interceptions, sacks
 from {A}.FCT_SPLIT
 """
@@ -129,7 +129,7 @@ order by season, player_id
 
 SIMILAR_SEASONS = f"""
 -- q:similar_seasons
-select player_id, season, similarity_rank, similar_player_id, similar_season, distance
+select player_id, season, similarity_rank, similar_player_id, similar_season, round(distance, 6) as distance
 from {A}.FCT_SIMILAR_SEASON
 order by player_id, season, similarity_rank
 """
@@ -245,10 +245,11 @@ DATASETS = {
     **{t: latest_snapshot_sql(t) for t in PREDICTION_TABLES},
 }
 # whole tables only one section of one page reads: downloaded on first use, not at startup
-LAZY = {"receiver_usage", "similar_seasons", "team_splits", "qb_seasons", "games"}
+LAZY = {"receiver_usage", "similar_seasons"}
 
-# name -> (query, sort key). the sort makes an unchanged season export to the same bytes,
-# so its file keeps its name and isn't uploaded again
+# name -> (query, sort key). the sort, and rounding sums whose last bits vary between
+# builds, make an unchanged season export to the same bytes, so its file keeps its name and
+# isn't uploaded again
 SEASON_DATASETS = {
     "player_games": (PLAYER_GAMES, "game_id, player_id"),
     "game_plays": (GAME_PLAYS, "game_id, play_number"),

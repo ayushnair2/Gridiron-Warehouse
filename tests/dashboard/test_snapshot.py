@@ -193,6 +193,7 @@ class FakeRelease:
         self.ids: dict[str, int] = {}
         self.ops: list[tuple[str, str]] = []
         self.created = False
+        self.next_id = 1000
         self.fail_on = fail_on
 
     def _op(self, kind, name):
@@ -213,7 +214,8 @@ class FakeRelease:
         name = name or path.name
         self._op("upload", name)
         self.assets_[name] = path.read_bytes()
-        self.ids[name] = len(self.ids) + 1000
+        self.next_id += 1  # GitHub never reuses an asset id
+        self.ids[name] = self.next_id
 
     def upload_many(self, paths):
         for p in paths:
@@ -276,6 +278,28 @@ def test_a_failed_publish_leaves_last_week_whole(tmp_path, fail_on):
     rel.fail_on = None  # next week's run recovers, including a leftover manifest.next.json
     publish.publish(tmp_path / "w2", rel)
     assert _live(rel) == {"a": [10], "b": [20]} and "manifest.next.json" not in rel.assets_
+
+
+def test_a_rerun_after_a_failed_switch_prunes_nothing(tmp_path):
+    rel = FakeRelease()
+    first = _release(tmp_path / "w1", "21", {"a": [1]})
+    publish.publish(tmp_path / "w1", rel)
+    _release(tmp_path / "w2", "22", {"a": [10]})
+    rel.fail_on = ("rename", "manifest.next.json->manifest.json")  # the old manifest is already deleted
+    with pytest.raises(RuntimeError):
+        publish.publish(tmp_path / "w2", rel)
+    rel.fail_on = None
+    publish.publish(tmp_path / "w2", rel)
+    assert _live(rel) == {"a": [10]}
+    assert first["files"]["a"]["file"] in rel.assets_  # running apps may still be reading it
+
+
+def test_both_manifest_formats_are_read_and_an_unknown_one_is_not():
+    files = {"a": {"file": "a.parquet", "sha256": "0"}}
+    for n in (1, 2):
+        snapshot.check_manifest({"format": n, "files": files})
+    with pytest.raises(ValueError):
+        snapshot.check_manifest({"format": 3, "files": files})
 
 
 def test_publish_refuses_an_export_that_does_not_match_its_manifest(tmp_path):

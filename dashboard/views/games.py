@@ -154,8 +154,8 @@ else:
     ui.table(gp.team_box(t, away, home), [Col("measure", "", left=True), Col("away", names[away]),
                                           Col("home", names[home])])
     st.caption("Passing yards are before sack yardage is taken off; total yards are after. Returns, "
-               "kneel-downs, spikes, two-point tries and first downs given by penalty are not counted, so "
-               "these can differ from the official box score. EPA (expected points added) is how much a play "
+               "kneel-downs, spikes and two-point tries are not counted, and first downs include those given by "
+               "a penalty only when the play itself stood, so these can differ from the official box score. EPA (expected points added) is how much a play "
                "changed the points the offence could expect.")
 
 ui.section("Player box scores", "this game only · names open the player page")

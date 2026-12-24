@@ -80,9 +80,10 @@ agree.
 | 2026 | 32 | 224 | 38,996 | 100% | 99% | 95% | 86% | 86% | 590 | 586 | 99.32% | 24 |
 | **All** | | | | | | | | | **19,405** | **19,312** | **99.52%** | **539** |
 
-Of the 93 that differ, 91 differ only in receiving yards, by 539 yards in total:
-on a play with two or more laterals, play-by-play names only the last receiver, so the
-yards of a player in the middle can't be credited. The other two are one play in
-2004_14_NO_DAL, where a receiver threw a second, illegal pass and play-by-play names that receiver as
-the passer of the quarterback's 14 yards. A dbt test checks the other six stats for every
-player and season on every run.
+Of the 93 that differ, 91 differ only in receiving yards, one game each, by 539 yards in
+total. In 90 of those games a play had two or more laterals: play-by-play names only the
+last receiver, so the yards of a player in the middle can't be credited. The other one
+(2015_12_OAK_TEN, 12 yards) is a disagreement between nflverse's two sources. The last two
+of the 93 are one play in 2004_14_NO_DAL, where a receiver threw a second, illegal pass and
+play-by-play names that player as the passer of the quarterback's 14 yards. A dbt test
+checks the other six stats for every player and season on every run.

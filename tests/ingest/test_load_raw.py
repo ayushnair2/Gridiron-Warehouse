@@ -79,7 +79,7 @@ def test_roster_types_do_not_depend_on_the_season():
 # --- checks before publishing -----------------------------------------------------------
 
 def test_count_mismatch_stops_before_anything_is_published():
-    cur = FakeCursor(counts={"PBP__LOADING": 100})
+    cur = FakeCursor(counts={"PBP__LOADING": 100}, seasons={"PBP__LOADING": [NOW]})
     with pytest.raises(RuntimeError, match="RAW left unchanged"):
         load_raw.verify(cur, {"PBP": 120}, [NOW])
     assert not any("delete" in s or "insert" in s for s in cur.sql)
@@ -96,6 +96,20 @@ def test_a_finished_season_the_source_dropped_is_rejected():
     cur = FakeCursor(counts={"PBP__LOADING": 5}, seasons={"PBP__LOADING": [NOW]})
     with pytest.raises(RuntimeError, match=str(NOW - 1)):
         load_raw.verify(cur, {"PBP": 5}, [NOW - 1, NOW])
+
+
+def test_a_missing_current_season_is_rejected_too():
+    cur = FakeCursor(counts={"SCHEDULES__LOADING": 5}, seasons={"SCHEDULES__LOADING": [NOW - 1]})
+    with pytest.raises(RuntimeError, match=str(NOW)):
+        load_raw.verify(cur, {"SCHEDULES": 5}, [NOW - 1, NOW])
+
+
+def test_play_by_play_is_staged_newest_season_first(monkeypatch):
+    calls = []
+    monkeypatch.setattr(load_raw.nfl, "load_pbp", lambda s: s[0])
+    monkeypatch.setattr(load_raw, "write", lambda conn, df, t, overwrite: calls.append((df, overwrite)) or 1)
+    load_raw.load_pbp(None, [2024, 2025, 2026])
+    assert calls == [(2026, True), (2025, False), (2024, False)]
 
 
 def test_matching_counts_pass():

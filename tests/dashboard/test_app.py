@@ -619,9 +619,10 @@ def test_methods_has_backtests_and_the_regression(run_app):
 
 
 def test_search_without_a_question_offers_examples(run_app):
+    # the fake league starts in 2025, so examples from earlier seasons are left out
     at = run_app("views/search.py")
     assert not _errors(at), _errors(at)
-    assert "search?q=most%20passing%20yards%202024" in _html(at)
+    assert "search?q=Allen%20vs%20Mahomes%202025" in _html(at)
 
 
 def test_search_answers_with_interpretation_headline_and_table(run_app):
@@ -751,3 +752,28 @@ def test_snapshot_unreachable_serves_the_last_good_copy(run_app, published, tmp_
     assert any("last good copy" in w.value for w in stale.warning)
     assert [e for e in _elements(stale) if "last good copy" not in e[1]] == _elements(good)
     assert _footer(stale) == _footer(good)  # the date of the copy being shown
+
+
+@pytest.mark.parametrize("page, params", [("views/player.py", {"player": ALLEN}), ("views/games.py", {"game": "2026_01_NYG_BUF"}),
+                                          ("views/teams.py", {"team": "KC"}), ("views/qb.py", {})])
+def test_an_outage_explains_a_page_whose_data_was_never_loaded(run_app, published, tmp_path, page, params):
+    run_app("views/awards.py", snapshot_from=published)  # the cache holds the startup files only
+    at = run_app(page, params, snapshot_from=tmp_path / "no-such-release")
+    assert not _errors(at), _errors(at)
+    assert any("last good copy" in w.value for w in at.warning)
+    if page in ("views/player.py", "views/games.py"):  # the others read only startup files, so they work
+        assert any("couldn't be downloaded right now" in e.value for e in at.error)
+
+
+def test_a_file_the_release_dropped_is_found_through_the_new_manifest(run_app, published, tmp_path):
+    """The app's manifest is up to an hour old; the file it names may have been replaced."""
+    import json
+    import shutil
+    rel = tmp_path / "rel"
+    shutil.copytree(published, rel)
+    run_app("views/awards.py", snapshot_from=rel)
+    wh = sys.modules["warehouse"]
+    m = json.loads((rel / "manifest.json").read_text())
+    entry = m["files"]["splits/2026"]
+    wh.snapshot_status().manifest["files"]["splits/2026"] = {**entry, "file": "splits.2026.gone.parquet", "sha256": "0"}
+    assert len(wh.splits(2026)) == entry["rows"]

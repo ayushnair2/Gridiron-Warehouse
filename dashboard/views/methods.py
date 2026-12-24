@@ -55,7 +55,7 @@ if not totals.empty:
                  Col("MISSED_GAMES_SHARE", "Missed a game", ".0%")])
     st.caption(ui.coverage_note())
 
-ui.section("Award backtest", "each of 2014–2025 held out in turn; trained on the other seasons since 1999")
+ui.section("Award backtest", "each of 2014–2025 held out in turn, by a model that never saw it")
 aw = latest_snapshot("AWARD_BACKTEST")
 ip = latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")
 if aw.empty:

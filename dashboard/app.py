@@ -53,4 +53,8 @@ if warehouse.SOURCE == "snapshot":
 # drawn before the page because nothing can be drawn after a page's st.stop();
 # the theme's CSS moves it below the page's content
 ui.footer(warehouse.data_date())
-page.run()
+try:
+    page.run()
+except warehouse.DataUnavailable:
+    st.error("The data for this page couldn't be downloaded right now. Pages already loaded still work; "
+             "please try this one again in a few minutes.")
