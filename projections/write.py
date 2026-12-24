@@ -1,12 +1,13 @@
-"""Write model output to NFL_ANALYTICS.PREDICTIONS, one replaceable snapshot per run.
+"""Write model output to NFL_ANALYTICS.PREDICTIONS, one snapshot per season and week.
 
-A snapshot is keyed by (season, as_of_week, model_version). Rerunning the same
-snapshot replaces its rows instead of adding a second copy:
+A run replaces every row for its (season, as_of_week), whatever model version wrote
+them, so a new model version supersedes the old one instead of sitting beside it:
 
-  1. rows go to a session temp table first (write_pandas issues DDL, and DDL in
-     Snowflake commits any open transaction, so it must happen before step 3)
-  2. the target table is created from the temp table's shape if it doesn't exist
-  3. one transaction deletes the snapshot's old rows and inserts the new ones
+  1. each table's rows go to a session temp table first (write_pandas issues DDL,
+     and DDL in Snowflake commits any open transaction, so it must happen before 3)
+  2. each target table is created from its temp table's shape if it doesn't exist
+  3. one transaction deletes the week's old rows from every table and inserts the
+     new ones; any failure rolls all of it back, so the old snapshot stays whole
 """
 
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ import pandas as pd
 from snowflake.connector.pandas_tools import write_pandas
 
 DATABASE, SCHEMA = "NFL_ANALYTICS", "PREDICTIONS"
-KEYS = ["season", "as_of_week", "model_version"]
+KEYS = ["season", "as_of_week"]
 
 # SQL reserved words can't be unquoted column names (write_pandas runs unquoted)
 RENAMES = {"group": "position_group", "rank": "race_rank"}
@@ -32,36 +33,36 @@ def _prepare(df: pd.DataFrame, season: int, as_of_week: int, model_version: str,
     return out.reset_index(drop=True)
 
 
-def write_snapshot(conn, table: str, df: pd.DataFrame, season: int, as_of_week: int,
-                   model_version: str, run_ts: datetime | None = None) -> int:
-    run_ts = run_ts or datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
-    rows = _prepare(df, season, as_of_week, model_version, run_ts)
-    stage = f"{table}_STAGE"
-    target = f"{DATABASE}.{SCHEMA}.{table}"
+def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: int,
+              model_version: str) -> dict[str, int]:
+    """Replace the (season, as_of_week) snapshot in every table, in one transaction."""
+    run_ts = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
+    staged = {}
+    for table, df in tables.items():
+        if df is None or df.empty:
+            continue
+        rows = _prepare(df, season, as_of_week, model_version, run_ts)
+        write_pandas(conn, rows, table_name=f"{table}_STAGE", database=DATABASE, schema=SCHEMA,
+                     auto_create_table=True, overwrite=True, quote_identifiers=False,
+                     table_type="temp", use_logical_type=True)
+        staged[table] = list(rows.columns)
+
     cur = conn.cursor()
+    for table in staged:
+        cur.execute(f"create table if not exists {DATABASE}.{SCHEMA}.{table} "
+                    f"like {DATABASE}.{SCHEMA}.{table}_STAGE")
 
-    write_pandas(conn, rows, table_name=stage, database=DATABASE, schema=SCHEMA,
-                 auto_create_table=True, overwrite=True, quote_identifiers=False,
-                 table_type="temp", use_logical_type=True)
-    cur.execute(f"create table if not exists {target} like {DATABASE}.{SCHEMA}.{stage}")
-
-    cols = ", ".join(rows.columns)
+    inserted = {}
     try:
         cur.execute("begin")
-        cur.execute(f"delete from {target} where season = %s and as_of_week = %s and model_version = %s",
-                    (season, as_of_week, model_version))
-        cur.execute(f"insert into {target} ({cols}) select {cols} from {DATABASE}.{SCHEMA}.{stage}")
-        inserted = cur.rowcount
+        for table, columns in staged.items():
+            target, cols = f"{DATABASE}.{SCHEMA}.{table}", ", ".join(columns)
+            cur.execute(f"delete from {target} where season = %s and as_of_week = %s",
+                        (season, as_of_week))
+            cur.execute(f"insert into {target} ({cols}) select {cols} from {target}_STAGE")
+            inserted[table] = cur.rowcount
         cur.execute("commit")
     except Exception:
         cur.execute("rollback")
         raise
     return inserted
-
-
-def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: int,
-              model_version: str) -> dict[str, int]:
-    """Write several tables under one snapshot key and one run timestamp."""
-    run_ts = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
-    return {name: write_snapshot(conn, name, df, season, as_of_week, model_version, run_ts)
-            for name, df in tables.items() if df is not None and not df.empty}

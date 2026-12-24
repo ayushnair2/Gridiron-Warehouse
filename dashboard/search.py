@@ -72,6 +72,9 @@ PER_GAME = {"passing_yards": ".1f", "passing_tds": ".2f", "interceptions": ".2f"
             "rushing_yards": ".1f", "rushing_tds": ".2f", "carries": ".1f", "receiving_yards": ".1f",
             "receiving_tds": ".2f", "receptions": ".1f", "targets": ".1f", "total_epa": ".2f",
             "total_tds": ".2f"}
+# plural nouns in stat labels, for counts of exactly one ("1 receiving TD", "1 game")
+SINGULAR = {"TDs": "TD", "yards": "yard", "carries": "carry", "receptions": "reception",
+            "targets": "target", "interceptions": "interception", "sacks": "sack", "games": "game"}
 PER_GAME_WORDS = re.compile(r"\b(?:per game|a game|each game|per contest|per g)\b")
 POSITIONS = {"qb": "QB", "qbs": "QB", "quarterback": "QB", "quarterbacks": "QB", "rb": "RB",
              "rbs": "RB", "running back": "RB", "running backs": "RB", "wr": "WR", "wrs": "WR",
@@ -456,6 +459,13 @@ def _player_seasons(pid, stat, ctx, notes) -> Answer:
                   links={"player": pid})
 
 
+def _qty(text: str, label: str) -> str:
+    """A formatted count and its label, singular when the count reads exactly 1."""
+    if text in ("1", "-1"):
+        label = " ".join(SINGULAR.get(w, w) for w in label.split())
+    return f"{text} {label}"
+
+
 def _player_season(pid, season, stat, ctx, notes) -> Answer:
     d = ctx.seasons[ctx.seasons["player_id"] == pid]
     name = ctx.latest.at[pid, "player_name"]
@@ -472,7 +482,7 @@ def _player_season(pid, season, stat, ctx, notes) -> Answer:
     if stat:
         col, label, fmt, _ = stat
         notes.insert(0, f"Player season · {name} · {label} · {season}")
-        head = f"{name} in {season}{_so_far(season, ctx)}: {format(r[col], fmt)} {label} in {int(r['games'])} games."
+        head = f"{name} in {season}{_so_far(season, ctx)}: {_qty(format(r[col], fmt), label)} in {_qty(str(int(r['games'])), 'games')}."
     else:
         notes.insert(0, f"Player season · {name} · {season}")
         bits = {"QB": [("passing_yards", "pass yards", ",.0f"), ("passing_tds", "pass TD", ".0f"),
@@ -482,8 +492,8 @@ def _player_season(pid, season, stat, ctx, notes) -> Answer:
             group, [("receptions", "receptions", ".0f"), ("receiving_yards", "rec yards", ",.0f"),
                     ("receiving_tds", "rec TD", ".0f")])
         head = (f"{name} in {season}{_so_far(season, ctx)}: "
-                + ", ".join(f"{format(r[c], f)} {lab}" for c, lab, f in bits)
-                + f", {r['total_epa']:.1f} total EPA in {int(r['games'])} games.")
+                + ", ".join(_qty(format(r[c], f), lab) for c, lab, f in bits)
+                + f", {r['total_epa']:.1f} total EPA in {_qty(str(int(r['games'])), 'games')}.")
     keys = metrics.POSITION_METRICS.get(group, ["total_epa", "epa_per_play"])
     table = pd.DataFrame({"stat": [metrics.METRICS[k].label for k in keys],
                           "value": [metrics.METRICS[k].fmt_value(r[k]) for k in keys]})

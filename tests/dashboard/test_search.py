@@ -39,7 +39,7 @@ def _rb(pid, name, season, team, yards, **kw):
 
 
 ROWS = [
-    _qb("JA", "Josh Allen", 2024, "BUF", 3731, epa=150.0, tds=28), _qb("JA", "Josh Allen", 2025, "BUF", 3900, epa=88.7),
+    _qb("JA", "Josh Allen", 2024, "BUF", 3731, epa=150.0, tds=28, receiving_yards=7, receiving_tds=1), _qb("JA", "Josh Allen", 2025, "BUF", 3900, epa=88.7),
     _qb("KA", "Kyle Allen", 2025, "BUF", 120, att=20),  # backup: not qualified
     _wr("DA", "Davis Allen", "TE", 2023, "LA", 300, rec=30), _wr("DA", "Davis Allen", "TE", 2025, "LA", 280, rec=32),
     _wr("KEA", "Keenan Allen", "WR", 2024, "CHI", 744),
@@ -62,6 +62,7 @@ ROWS = [
     _qb("JH", "Justin Herbert", 2024, "LAC", 3870, ints=3, sacks=40),
     _qb("CW", "Caleb Williams", 2024, "CHI", 3541, ints=6, sacks=68),
     _qb("DM", "Drake Maye", 2025, "NE", 4200, epa=120.0),
+    _rb("SOLO", "Solo Back", 2025, "NYG", 41, carries=9, tds=1, games=1),
     _wr("GK", "George Kittle", "TE", 2023, "SF", 1020), _wr("CL", "CeeDee Lamb", "WR", 2024, "DAL", 1194, rec=101),
 ]
 SEASONS = metrics.prepare(pd.DataFrame(ROWS))
@@ -180,6 +181,15 @@ def test_career_means_by_season():
 def test_player_season_summary():
     a = ask("Lamar Jackson 2024")
     assert a.kind == "player_season" and "4,172 pass yards" in a.headline and "41 pass TD" in a.headline
+
+
+def test_a_count_of_one_reads_singular():
+    a = ask("josh allen receiving tds 2024")
+    assert "1 receiving TD in 16 games" in a.headline and "TDs" not in a.headline
+    assert "7 receiving yards" in ask("josh allen receiving yards 2024").headline
+    a = ask("solo back 2025")
+    assert "1 rush TD" in a.headline and "in 1 game." in a.headline
+    assert "1 rushing TD in 1 game." in ask("solo back rushing tds 2025").headline
 
 
 def test_player_without_season_uses_latest_and_says_so():
