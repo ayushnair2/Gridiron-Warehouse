@@ -108,14 +108,17 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; letter-s
 /* compact widget labels: the control is the point, not its label */
 [data-testid="stWidgetLabel"] p {{ font-size: {FS['xs']}px; color: var(--text-2); }}
 
-.gw-kicker {{ font-size: {FS['sm']}px; color: var(--text-2); margin: 2px 0 6px; line-height: 1.4; }}
+/* bottom margins on these blocks include 1rem that Streamlit takes back: its markdown
+   container has a -1rem margin, which would pull the next element over this one */
+.gw-kicker {{ font-size: {FS['sm']}px; color: var(--text-2); margin: 2px 0 14px; line-height: 1.4; }}
 .gw-kicker b {{ color: var(--text); font-weight: 600; }}
 .gw-section {{ display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--border);
-  padding-bottom: 6px; margin-top: 18px; }}
+  padding-bottom: 6px; margin: 18px 0 18px; }}
 .gw-section .t {{ font-size: {FS['base']}px; font-weight: 650; color: var(--text); }}
 .gw-section span {{ font-size: {FS['xs']}px; color: var(--text-2); }}
 
-.gw-header {{ display: flex; align-items: center; gap: 16px; padding: 2px 0 4px; }}
+.gw-header {{ display: flex; align-items: center; gap: 16px; padding: 2px 0 4px;
+  margin-bottom: 20px; }}
 .gw-badge {{ flex: none; width: 56px; height: 56px; border-radius: 12px; display: flex;
   align-items: center; justify-content: center; font-weight: 700; font-size: {FS['xl']}px;
   box-sizing: border-box; }}

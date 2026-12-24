@@ -1,5 +1,5 @@
 -- sourced from the facts so every team code used by a fact has a dim row.
--- relocations (OAK/LV, SD/LAC, STL/LAR) are separate codes and stay separate.
+-- nflverse gives a relocated franchise its current code in every season, so there are 32
 -- no full team names: nothing ingested from nflverse carries them
 select team
 from (

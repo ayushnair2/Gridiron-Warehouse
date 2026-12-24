@@ -21,6 +21,12 @@ import metrics
 import queries
 import snapshot
 
+# Loaded tables are cached once per server and shared by every visitor. st.cache_data would
+# give each page run its own copy, which with a few visitors at once is most of a small
+# host's memory. With copy-on-write, _shared() hands out a view that costs nothing and
+# copies a column only if a page changes it, so no page can alter the cached table.
+pd.options.mode.copy_on_write = True
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("snowflake", "snapshot")
 
@@ -47,6 +53,10 @@ RETRY_AFTER_FAILURE = 300  # seconds
 # session or token expiry, and a connection that dropped: worth one reconnect.
 # anything else (a missing table, no privileges) is a real error and surfaces as-is
 RECONNECT_ERRNOS = {390111, 390112, 390114, 250001, 250002}
+
+
+def _shared(df: pd.DataFrame) -> pd.DataFrame:
+    return df.copy(deep=False)
 
 
 # --- snowflake ---------------------------------------------------------------------
@@ -85,9 +95,13 @@ def _run(sql: str) -> pd.DataFrame:
             cur.close()
 
 
-@st.cache_data(ttl=TTL, show_spinner=False)
-def query(sql: str) -> pd.DataFrame:
+@st.cache_resource(ttl=TTL, max_entries=32, show_spinner=False)
+def _query(sql: str) -> pd.DataFrame:
     return _run(sql)
+
+
+def query(sql: str) -> pd.DataFrame:
+    return _shared(_query(sql))
 
 
 # --- snapshot ----------------------------------------------------------------------
@@ -115,15 +129,48 @@ def snapshot_status() -> SnapshotStatus:
     return status
 
 
-@st.cache_data(show_spinner=False, max_entries=64)
-def _read_file(name: str) -> pd.DataFrame:
-    # keyed by the versioned file name, so a new snapshot is a new cache entry
-    return pd.read_parquet(SNAPSHOT_DIR / name)
+@st.cache_resource(show_spinner=False, max_entries=16)
+def _cached_file(name: str, _entry: dict) -> pd.DataFrame:
+    # keyed by the content-hashed file name, so new data is a new cache entry. few
+    # entries: parquet re-reads from disk in milliseconds
+    return pd.read_parquet(snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, _entry))
+
+
+def _read_file(name: str, entry: dict) -> pd.DataFrame:
+    return _shared(_cached_file(name, entry))
+
+
+class DataUnavailable(Exception):
+    """A file the page needs couldn't be downloaded; app.py shows a message for it."""
+
+
+def _read_entry(key: str, whole: str) -> tuple[pd.DataFrame | None, bool]:
+    """(frame, came from a whole-dataset file) for a manifest key, or its fallback."""
+    m = snapshot_status().manifest
+    if m is None:
+        raise DataUnavailable("No data snapshot is available.")
+    for k in dict.fromkeys((key, whole)):
+        if k in m["files"]:
+            return _read_file(m["files"][k]["file"], m["files"][k]), k != key
+    return None, False
+
+
+def _from_snapshot(key: str, whole: str) -> tuple[pd.DataFrame | None, bool]:
+    try:
+        return _read_entry(key, whole)
+    except (OSError, ValueError):
+        # the release may have moved on since this server last looked, and dropped the file:
+        # look again now, and give up only if the fresh manifest's file fails too
+        _snapshot_status.clear()
+        try:
+            return _read_entry(key, whole)
+        except (OSError, ValueError) as err:
+            raise DataUnavailable(key) from err
 
 
 # --- both --------------------------------------------------------------------------
 
-def _version() -> str:
+def data_version() -> str:
     """Changes when the data does: the cache key for frames derived from a dataset."""
     if SOURCE == "snowflake":
         return ""
@@ -131,22 +178,27 @@ def _version() -> str:
     return m["exported_at"] if m else ""
 
 
-def dataset(name: str) -> pd.DataFrame | None:
-    """One dataset from queries.DATASETS; None for a predictions table never written."""
+def dataset(name: str, season: int | None = None) -> pd.DataFrame | None:
+    """One dataset from queries.py (one season of it, for SEASON_DATASETS).
+
+    None means "not published": a predictions table never written, or a dataset newer
+    than the snapshot being served. Pages say so rather than failing.
+    """
     if SOURCE == "snowflake":
+        sql = queries.DATASETS[name] if season is None else queries.season_sql(name, season)
         try:
-            return query(queries.DATASETS[name])
+            return query(sql)
         except Exception as e:
             # a fresh warehouse has no PREDICTIONS tables yet; only that reads as no data,
             # so a permissions or network failure still surfaces
             if name in queries.PREDICTION_TABLES and "does not exist" in str(e):
                 return None
             raise
-    m = snapshot_status().manifest
-    if m is None:
-        raise RuntimeError("No data snapshot is available.")
-    f = m["files"].get(name)
-    return None if f is None else _read_file(f["file"])
+    if season is None:
+        return _from_snapshot(name, name)[0]
+    # snapshots published before the season split hold the dataset in one file
+    df, whole = _from_snapshot(f"{name}/{int(season)}", name)
+    return df[df["SEASON"] == int(season)].reset_index(drop=True) if whole else df
 
 
 def _lower(df: pd.DataFrame) -> pd.DataFrame:
@@ -165,45 +217,87 @@ def snapshot_caption(df: pd.DataFrame) -> str:
             f"model {r['MODEL_VERSION']} · published {pd.Timestamp(r['RUN_TS']):%Y-%m-%d %H:%M} UTC")
 
 
-@st.cache_data(ttl=TTL, show_spinner=False)
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
 def _season_table(version: str) -> pd.DataFrame:
     return metrics.prepare(_lower(dataset("season_totals")))
 
 
 def season_table() -> pd.DataFrame:
-    return _season_table(_version())
+    return _shared(_season_table(data_version()))
 
 
-@st.cache_data(ttl=TTL, show_spinner=False)
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
 def _teams(version: str) -> pd.DataFrame:
     return _lower(dataset("teams")).set_index("team")
 
 
 def teams() -> pd.DataFrame:
-    return _teams(_version())
+    return _shared(_teams(data_version()))
 
 
-@st.cache_data(ttl=TTL, show_spinner=False)
-def _player_games(version: str) -> pd.DataFrame:
-    return _lower(dataset("player_games"))
+def _optional(name: str, season: int | None = None) -> pd.DataFrame:
+    df = dataset(name, season)
+    return pd.DataFrame() if df is None else _lower(df)
 
 
-def game_log(player_id: str) -> pd.DataFrame:
-    g = _player_games(_version())
-    return (g[g["player_id"] == player_id].drop(columns="player_id")
-            .sort_values(["season", "week"]).reset_index(drop=True))
+def player_games(season: int) -> pd.DataFrame:
+    """Every player-game of one season, playoffs included."""
+    return _optional("player_games", season)
+
+
+def game_log(player_id: str, season: int) -> pd.DataFrame:
+    g = player_games(season)
+    return g[g["player_id"] == player_id].drop(columns="player_id").sort_values("week").reset_index(drop=True)
 
 
 def player_weeks(season: int) -> pd.DataFrame:
     """Regular-season weeks of one season: plays (dropbacks + carries + targets) and EPA."""
-    g = _player_games(_version())
-    g = g[(g["season"] == int(season)) & (g["season_type"] == "REG")]
+    g = player_games(season)
+    g = g[g["season_type"] == "REG"]
     return pd.DataFrame({"player_id": g["player_id"], "week": g["week"], "team": g["team"],
                          "plays": g["dropbacks"] + g["carries"] + g["targets"],
                          "epa": g["epa"]}).reset_index(drop=True)
 
 
-@st.cache_data(ttl=TTL, show_spinner=False)
+def games() -> pd.DataFrame:
+    """Every played game since 1999. Empty if the snapshot predates game pages."""
+    return _optional("games")
+
+
+def game_plays(season: int, game_id: str) -> pd.DataFrame:
+    """Win probability by play for one game, in order."""
+    p = _optional("game_plays", season)
+    return p if p.empty else p[p["game_id"] == game_id].sort_values("play_number").reset_index(drop=True)
+
+
+def passing_zones(season: int) -> pd.DataFrame:
+    """Throws by depth and direction (2006 on), for every passer, receiver and 'LEAGUE'."""
+    return _optional("passing_zones", season)
+
+
+def splits(season: int) -> pd.DataFrame:
+    """Plays by situation for players and teams."""
+    return _optional("splits", season)
+
+
+def receiver_usage() -> pd.DataFrame:
+    return _optional("receiver_usage")
+
+
+def similar_seasons() -> pd.DataFrame:
+    return _optional("similar_seasons")
+
+
+def teams_in(season: int) -> pd.DataFrame:
+    """teams() with each franchise's name in that season: the 2000 Rams were in St. Louis."""
+    info, old = teams().copy(), _optional("team_names")
+    if not old.empty:
+        old = old[(old["first_season"] <= season) & (season <= old["last_season"])]
+        info.loc[old["team"], ["team_name", "team_nick"]] = old[["team_name", "team_nick"]].to_numpy()
+    return info
+
+
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
 def _team_games(version: str) -> pd.DataFrame:
     g = _lower(dataset("team_games"))
     opp = g[["game_id", "team", "plays", "total_epa", "success_rate"]].rename(columns={
@@ -214,11 +308,12 @@ def _team_games(version: str) -> pd.DataFrame:
 
 def team_games() -> pd.DataFrame:
     """Every team-game with its defensive side attached (the opponent's offence that game)."""
-    return _team_games(_version())
+    return _shared(_team_games(data_version()))
 
 
 def qb_seasons() -> pd.DataFrame:
-    return dataset("qb_seasons")
+    df = dataset("qb_seasons")
+    return pd.DataFrame(columns=["SEASON", "TEAM_GAMES"]) if df is None else df
 
 
 def team_splits() -> pd.DataFrame:

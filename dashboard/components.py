@@ -131,6 +131,14 @@ def coverage_note() -> str:
             "regular-season games, so **they assume the player misses no games**." + coverage)
 
 
+def range_coverage(group: str) -> dict[str, float]:
+    """How often past 80% season-total ranges held for a projection group, by target."""
+    bt = latest_snapshot("PROJECTION_BACKTEST_TOTALS")
+    if bt.empty:
+        return {}
+    return bt[bt["POSITION_GROUP"] == group].set_index("TARGET")["COVERAGE_80"].dropna().to_dict()
+
+
 def span(lo, hi, fmt: str) -> str:
     """A range as "a–b", or "a to b" when a minus sign would sit next to the dash."""
     a, b = format(lo, fmt), format(hi, fmt)

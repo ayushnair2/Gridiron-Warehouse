@@ -20,7 +20,8 @@ select
     -- fumble_lost is flagged on the play, not the fumbling team: only count it when
     -- the possessing team is the one that lost it (laterals, punt returns)
     sum(interception) + sum(case when fumbled_1_team = posteam then fumble_lost else 0 end) as turnovers,
-    sum(touchdown) as touchdowns,
+    -- the offence's own: `touchdown` also flags returns by the defence
+    sum(iff(pass_touchdown = 1 or rush_touchdown = 1, 1, 0)) as touchdowns,
     sum(first_down) as first_downs,
     sum(epa) as total_epa,
     avg(epa) as epa_per_play,

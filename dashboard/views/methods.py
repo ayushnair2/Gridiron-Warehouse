@@ -4,6 +4,7 @@ import altair as alt
 import statsmodels.api as sm
 import streamlit as st
 
+import awardnotes
 import components as ui
 import theme
 from components import Col
@@ -55,17 +56,22 @@ if not totals.empty:
                  Col("MISSED_GAMES_SHARE", "Missed a game", ".0%")])
     st.caption(ui.coverage_note())
 
-ui.section("Award backtest", "leave one season out, 2014–2025")
+ui.section("Award backtest", "each of 2014–2025 held out in turn, by a model that never saw it")
 aw = latest_snapshot("AWARD_BACKTEST")
 ip = latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")
 if aw.empty:
     st.caption("No award backtest published yet.")
 else:
+    old_model = awardnotes.older_model(latest_snapshot("AWARD_PROBABILITIES"))
+    if not old_model:
+        st.markdown(awardnotes.POSITION_RULE)
     a = aw.sort_values("AWARD").reset_index(drop=True)
     ui.table(a, [Col("AWARD", "Award", left=True), Col("TOP1_MODEL", "Winner 1st", ".0f"),
                  Col("TOP1_EPA", "EPA ranking 1st", ".0f"), Col("TOP3_MODEL", "Winner top 3", ".0f"),
                  Col("TOP3_EPA", "EPA ranking top 3", ".0f"), Col("LOGLOSS_MODEL", "Log loss", ".3f"),
                  Col("LOGLOSS_EPA", "EPA baseline", ".3f"), Col("SEASONS", "Seasons", ".0f")])
+    if not old_model and (note := awardnotes.opoy_note(aw)):
+        st.caption(note)
     if not ip.empty:
         i = ip.sort_values(["AWARD", "WEEK"]).reset_index(drop=True)
         ui.table(i, [Col("AWARD", "Award", left=True), Col("WEEK", "From week", ".0f"),

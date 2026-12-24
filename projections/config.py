@@ -47,8 +47,17 @@ INTERVAL_LEVEL = 0.80
 # residual spread depends on how many games are left to average over
 REMAINING_BUCKETS = [(1, 3), (4, 7), (8, 99)]
 
-MODEL_VERSION = "proj-ridge-v1"
-# v2: MVP field limited to quarterbacks
-AWARD_MODEL_VERSION = "award-logit-v2"
+# Data starts in 1999, but the published backtests keep the seasons they were first
+# reported on, so results stay comparable. Earlier seasons are training data only.
+FIRST_TEST_SEASON = 2016
+AWARD_FIRST_TEST_SEASON = 2014
+
+# how many of the most recent seasons the projections train on; None = every season
+TRAIN_WINDOW = None
+
+# v2: data from 1999 and a training window; the model itself is v1's
+MODEL_VERSION = "proj-ridge-v2"
+# v4: quarterbacks and running backs for MVP, and a wider penalty range (docs/model-spec-v4.md)
+AWARD_MODEL_VERSION = "award-logit-v4"
 # one snapshot key covers both models, since award races consume the projections
 SNAPSHOT_VERSION = f"{MODEL_VERSION}+{AWARD_MODEL_VERSION}"

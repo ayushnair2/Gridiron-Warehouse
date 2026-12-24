@@ -24,7 +24,7 @@ def _release(dirpath: Path, token: str, values: dict[str, list]) -> dict:
     dirpath.mkdir(parents=True, exist_ok=True)
     files = {}
     for name, v in values.items():
-        path = dirpath / f"{name}.{token}.parquet"
+        path = dirpath / f"{name.replace('/', '.')}.{token}.parquet"
         pd.DataFrame({"X": v}).to_parquet(path, index=False)
         files[name] = {"file": path.name, "rows": len(v), "bytes": path.stat().st_size,
                        "sha256": snapshot.sha256(path)}
@@ -35,7 +35,7 @@ def _release(dirpath: Path, token: str, values: dict[str, list]) -> dict:
 
 
 def _values(cache: Path, m: dict) -> dict:
-    return {n: snapshot.read(cache, m, n)["X"].tolist() for n in m["files"]}
+    return {n: pd.read_parquet(cache / f["file"])["X"].tolist() for n, f in m["files"].items()}
 
 
 # --- the app's download --------------------------------------------------------------
@@ -97,8 +97,8 @@ def test_manifest_file_names_cannot_leave_the_cache(bad):
 def test_snapshot_mode_never_imports_the_connector_or_reads_secrets(tmp_path):
     """Load every dataset in a fresh interpreter and list what got imported."""
     rel = tmp_path / "rel"
-    names = ["season_totals", "player_games", "teams", "team_games", "qb_seasons", "team_splits",
-             "last_updated"]
+    names = ["season_totals", "player_games/2024", "teams", "team_games", "qb_seasons", "team_splits",
+             "last_updated", "games", "game_plays/2024"]
     _release(rel, "22", {n: [1] for n in names})
     code = f"""
 import sys, warnings
@@ -107,7 +107,8 @@ sys.path.insert(0, {str(ROOT / 'dashboard')!r})
 import warehouse
 assert warehouse.SOURCE == "snapshot"
 for n in {names!r}:
-    warehouse.dataset(n)
+    name, _, season = n.partition("/")
+    assert len(warehouse.dataset(name, int(season) if season else None)) == 1
 warehouse.latest_snapshot("PLAYER_PROJECTIONS")
 bad = sorted(m for m in sys.modules if m.split(".")[0] in ("snowflake", "db", "dotenv"))
 print("IMPORTED:", bad)
@@ -143,8 +144,35 @@ def test_export_manifest_lists_rows_hashes_week_and_model_versions(tmp_path):
         path = tmp_path / f["file"]
         assert hashlib.sha256(path.read_bytes()).hexdigest() == f["sha256"]
         assert len(pd.read_parquet(path)) == f["rows"]
-        assert f["file"].startswith(f"{name}.")
-    assert set(m["files"]) == set(export.queries.DATASETS)
+        assert f["file"].startswith(name.replace('/', '.') + '.')
+    whole = {k for k in m["files"] if "/" not in k}
+    assert whole == set(export.queries.DATASETS)
+    assert {k.split("/")[0] for k in m["files"]} - whole == set(export.queries.SEASON_DATASETS)
+    assert m["files"]["game_plays/2026"]["lazy"] and "lazy" not in m["files"]["season_totals"]
+
+
+def test_an_unchanged_export_keeps_its_file_names(tmp_path):
+    from test_app import _fake_db
+    import export
+    a = export.export(_fake_db(predictions_exist=True).connect(), tmp_path / "a")
+    b = export.export(_fake_db(predictions_exist=True).connect(), tmp_path / "b")
+    assert a["files"] == b["files"]  # content-hashed: nothing to upload again
+
+
+def test_lazy_files_download_on_first_use_and_are_verified(tmp_path):
+    rel, cache = tmp_path / "rel", tmp_path / "cache"
+    m = _release(rel, "22", {"a": [1], "plays/2024": [5]})
+    m["files"]["plays/2024"]["lazy"] = True
+    (rel / "manifest.json").write_text(json.dumps(m))
+    got = snapshot.refresh(rel.as_uri(), cache)
+    entry = got["files"]["plays/2024"]
+    assert not (cache / entry["file"]).exists() and snapshot.current(cache) == got
+    assert pd.read_parquet(snapshot.fetch(rel.as_uri(), cache, entry))["X"].tolist() == [5]
+    (rel / entry["file"]).unlink()
+    snapshot.fetch(rel.as_uri(), cache, entry)  # now local: no download needed
+    (cache / entry["file"]).write_bytes(b"damaged")
+    with pytest.raises(OSError):
+        snapshot.fetch(rel.as_uri(), cache, entry)  # damaged and gone upstream: not served
 
 
 def test_export_skips_prediction_tables_that_were_never_written(tmp_path):
@@ -165,6 +193,7 @@ class FakeRelease:
         self.ids: dict[str, int] = {}
         self.ops: list[tuple[str, str]] = []
         self.created = False
+        self.next_id = 1000
         self.fail_on = fail_on
 
     def _op(self, kind, name):
@@ -185,7 +214,12 @@ class FakeRelease:
         name = name or path.name
         self._op("upload", name)
         self.assets_[name] = path.read_bytes()
-        self.ids[name] = len(self.ids) + 1000
+        self.next_id += 1  # GitHub never reuses an asset id
+        self.ids[name] = self.next_id
+
+    def upload_many(self, paths):
+        for p in paths:
+            self.upload(p)
 
     def download(self, name):
         return self.assets_[name]
@@ -244,6 +278,28 @@ def test_a_failed_publish_leaves_last_week_whole(tmp_path, fail_on):
     rel.fail_on = None  # next week's run recovers, including a leftover manifest.next.json
     publish.publish(tmp_path / "w2", rel)
     assert _live(rel) == {"a": [10], "b": [20]} and "manifest.next.json" not in rel.assets_
+
+
+def test_a_rerun_after_a_failed_switch_prunes_nothing(tmp_path):
+    rel = FakeRelease()
+    first = _release(tmp_path / "w1", "21", {"a": [1]})
+    publish.publish(tmp_path / "w1", rel)
+    _release(tmp_path / "w2", "22", {"a": [10]})
+    rel.fail_on = ("rename", "manifest.next.json->manifest.json")  # the old manifest is already deleted
+    with pytest.raises(RuntimeError):
+        publish.publish(tmp_path / "w2", rel)
+    rel.fail_on = None
+    publish.publish(tmp_path / "w2", rel)
+    assert _live(rel) == {"a": [10]}
+    assert first["files"]["a"]["file"] in rel.assets_  # running apps may still be reading it
+
+
+def test_both_manifest_formats_are_read_and_an_unknown_one_is_not():
+    files = {"a": {"file": "a.parquet", "sha256": "0"}}
+    for n in (1, 2):
+        snapshot.check_manifest({"format": n, "files": files})
+    with pytest.raises(ValueError):
+        snapshot.check_manifest({"format": 3, "files": files})
 
 
 def test_publish_refuses_an_export_that_does_not_match_its_manifest(tmp_path):

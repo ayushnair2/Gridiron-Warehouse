@@ -3,8 +3,8 @@
     python snapshot/publish.py <export dir> [--tag data-latest]
 
 Order matters, because the app may download at any moment:
-  1. the data files go up under their versioned names; the live manifest doesn't
-     name them yet, so nothing reads them
+  1. the data files go up under their content-hashed names; the live manifest doesn't
+     name them yet, so nothing reads them. a file already there is unchanged data
   2. the new manifest goes up as manifest.next.json, the old manifest is deleted and
      the new one renamed into its place: the switch, two API calls
   3. files named by neither the new manifest nor the one it replaced are deleted
@@ -44,9 +44,20 @@ class GhRelease:
                  "--latest=false")
 
     def assets(self) -> dict[str, int]:
-        out = self._gh("api", f"repos/{{owner}}/{{repo}}/releases/tags/{self.tag}",
-                       "--jq", "[.assets[] | {name, id}]")
-        return {a["name"]: a["id"] for a in json.loads(out)}
+        # the assets endpoint, paginated: a release listing isn't guaranteed to hold them all
+        rid = self._gh("api", f"repos/{{owner}}/{{repo}}/releases/tags/{self.tag}", "--jq", ".id").strip()
+        out = self._gh("api", "--paginate", f"repos/{{owner}}/{{repo}}/releases/{rid}/assets?per_page=100",
+                       "--jq", ".[] | [.name, .id, .state] | @tsv")
+        rows = [line.split("\t") for line in out.splitlines() if line]
+        # an upload cut off part-way leaves an asset that never reached "uploaded"
+        for name, _, state in rows:
+            if state != "uploaded":
+                self.delete(name)
+        return {name: int(i) for name, i, state in rows if state == "uploaded"}
+
+    def upload_many(self, paths: list[Path]) -> None:
+        for i in range(0, len(paths), 20):
+            self._gh("release", "upload", self.tag, *map(str, paths[i:i + 20]))
 
     def upload(self, path: Path, name: str | None = None) -> None:
         if name and name != path.name:  # gh names an asset after its file
@@ -87,9 +98,9 @@ def publish(export_dir: Path, release) -> dict:
     assets = release.assets()
     previous = json.loads(release.download(MANIFEST)) if MANIFEST in assets else None
 
-    for f in m["files"].values():  # 1. data
-        if f["file"] not in assets:
-            release.upload(export_dir / f["file"])
+    new = sorted({f["file"] for f in m["files"].values()} - set(assets))
+    release.upload_many([export_dir / name for name in new])  # 1. data
+    print(f"uploaded {len(new)} new file(s); {len(m['files']) - len(new)} unchanged")
 
     if STAGED in assets:  # left by a run that failed between upload and rename
         release.delete(STAGED)
@@ -98,6 +109,10 @@ def publish(export_dir: Path, release) -> dict:
         release.delete(MANIFEST)
     release.rename(release.assets()[STAGED], MANIFEST)
 
+    if previous is None and len(assets) > 1:
+        # a run that failed mid-switch left no live manifest, so which files running apps
+        # still read isn't known: leave everything for next week's prune
+        return m
     keep = {MANIFEST} | {f["file"] for snap in (m, previous) if snap for f in snap["files"].values()}
     for name in release.assets():  # 3. prune
         if name not in keep:

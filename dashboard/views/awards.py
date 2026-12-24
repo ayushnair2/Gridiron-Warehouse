@@ -4,6 +4,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import awardnotes
 import components as ui
 import theme
 from components import Col
@@ -16,17 +17,12 @@ FACTOR_LABELS = {"epa_z": "EPA vs position", "yards_z": "yards vs position",
                  "is_rb": "RB", "is_rookie": "rookie"}
 SHOWN = 10
 
-MVP_ASSUMPTION = (
-    "**MVP field: quarterbacks only.** Every MVP from 2014 to 2025 was a quarterback, so "
-    "there is no data to estimate another position's chance; the model gives them 0%. "
-    "A running back or receiver can still win in reality."
-)
+QB_ONLY_SNAPSHOT = "This snapshot is from an earlier model that considered only quarterbacks for MVP."
 MVP_KNOWN_MISS = (
-    "Known miss: Lamar Jackson, 2023 MVP. Scored with that season held out, the model gave "
-    "Jackson 0.6% (7th of 36 qualifying quarterbacks), and 0.1% (8th) from week 15. Baltimore's "
-    "13–4 was the best record in the field, but Jackson ranked 9th in EPA (45), 6th in yards "
-    "(4,499) and tied-8th in touchdowns (29), and the model weighs production more than "
-    "team record."
+    "Known miss: Lamar Jackson, 2023 MVP. With that season held out the model gave Jackson 2.0% (8th of "
+    "78 candidates), and ranked Jackson 10th from week 15. Baltimore's 13–4 was the best record in the "
+    "field, but Jackson ranked 9th among quarterbacks in EPA (45), and the model weighs production more "
+    "than team record."
 )
 
 
@@ -52,14 +48,10 @@ if r.empty:
     st.info(f"No candidates published for {AWARD_LABELS[award]}.")
     st.stop()
 
-qb_only = award == "MVP" and (r["POSITION_GROUP"] == "QB").all()
+old_model = awardnotes.older_model(races)
+qb_only = award == "MVP" and old_model
 if award == "MVP":
-    # a snapshot published before award-logit-v2 still has non-QBs in the field
-    if qb_only:
-        st.info(MVP_ASSUMPTION)
-    else:
-        st.info("This snapshot predates the quarterback-only MVP field; the next "
-                "pipeline run replaces it.")
+    st.info(QB_ONLY_SNAPSHOT if qb_only else awardnotes.POSITION_RULE)
 
 top = r.head(SHOWN).copy()
 top["label"] = top["PLAYER_NAME"] + "  " + top["POSITION"] + " · " + top["TEAM"]
@@ -104,7 +96,7 @@ else:
     tiles = [("Winner ranked 1st", f"{int(h['TOP1_MODEL'])} of {n}", f"EPA ranking: {int(h['TOP1_EPA'])}"),
              ("Winner in top 3", f"{int(h['TOP3_MODEL'])} of {n}", f"EPA ranking: {int(h['TOP3_EPA'])}"),
              ("Log loss (lower is better)", f"{h['LOGLOSS_MODEL']:.2f}", f"EPA baseline: {h['LOGLOSS_EPA']:.2f}")]
-    text = f"Final-season stats; each season scored by a model trained on the other {n - 1}. "
+    text = f"Final-season stats; each season scored by a model that never saw it. "
     if not live.empty:
         week = int(races["AS_OF_WEEK"].iloc[0])
         lw = live[(live["AWARD"] == award) & (live["WEEK"] <= week)]
@@ -116,17 +108,16 @@ else:
                      "closer to a race in progress.")
     ui.stat_tiles(tiles)
     st.caption(text)
+    if award == "OPOY" and not old_model and (note := awardnotes.opoy_note(hist)):
+        st.warning(note)
 
 ui.section("Assumptions")
 notes = [
-    "Small sample: each award has only 12 past winners (2014–2025), so one race moves these "
-    "figures a lot.",
+    "Small sample: the model is scored on 12 races (2014–2025), so one race moves these figures a lot.",
     "Winners only: no reachable source had full voting results, so the model can't tell a "
     "landslide from a near miss.",
     "Projected totals assume every remaining game is played.",
 ]
-if qb_only:
-    notes.insert(0, "MVP is a quarterback-only field (see above).")
 st.warning(" ".join(notes))
-if award == "MVP":
+if award == "MVP" and not qb_only:
     st.caption(MVP_KNOWN_MISS)

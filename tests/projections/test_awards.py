@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from projections import awards
+from projections import awards, compare, config
 
 SEASONS = [2019, 2020, 2021, 2022]
 
@@ -106,10 +106,99 @@ def test_main_team_tie_goes_to_the_team_finished_with_regardless_of_row_order():
         assert awards.season_stats(shuffled).loc[0, "team"] == "B"
 
 
-def test_mvp_field_is_quarterbacks_without_position_features(field):
+def test_mvp_field_is_quarterbacks_and_backs_with_a_quarterback_indicator(field):
     mvp = awards.candidates(field, "MVP")
-    assert set(mvp["group"]) == {"QB"}
-    assert not {"is_qb", "is_rb"} & set(awards.features_for("MVP"))
-    # the other awards keep every position and the position features
-    assert set(awards.candidates(field, "OPOY")["group"]) == {"QB", "RB", "WRTE"}
-    assert {"is_qb", "is_rb"} <= set(awards.features_for("OPOY"))
+    assert set(mvp["group"]) == {"QB", "RB"}
+    for award in ("OPOY", "OROY"):
+        assert set(awards.candidates(field, award)["group"]) == {"QB", "RB", "WRTE"}
+    # leaving receivers out changes nobody else's features
+    everyone = awards.candidates(field, "MVP", compare.ALL).set_index(["season", "player_id"])
+    pd.testing.assert_frame_equal(mvp.set_index(["season", "player_id"]), everyone.loc[pd.MultiIndex.from_frame(mvp[["season", "player_id"]])])
+    assert awards.features_for("MVP") == ["epa_z", "yards_z", "tds_z", "win_pct", "is_qb", "is_rookie"]
+    # the other awards are unchanged from v2
+    assert set(awards.features_for("OPOY")) == set(compare.V2_FEATURES["OPOY"])
+    assert awards.features_for("OROY") == compare.V2_FEATURES["OROY"]
+
+
+def test_the_penalty_range_is_wider_than_the_one_earlier_models_searched():
+    assert set(compare.OLD_GRID) < set(awards.C_GRID)
+    assert min(awards.C_GRID) < min(compare.OLD_GRID) and max(awards.C_GRID) > max(compare.OLD_GRID)
+
+
+def test_summary_counts_folds_at_the_edge_of_each_models_own_range(field, winners):
+    r = awards.validate(field, winners, [2021, 2022])[0].assign(C=10.0)
+    old, new = compare.summarize_awards("v3", r), compare.summarize_awards("v4", r)
+    assert len(old) == 3 and (old["folds_at_edge"] == 2).all() and (new["folds_at_edge"] == 0).all()
+
+
+def test_one_race_reports_the_season_behind_a_gain():
+    d = pd.DataFrame({"award": "MVP", "season": [2014, 2015, 2016], "logloss_model_v2": [1.0, 1.0, 5.0],
+                      "logloss_model_v3": [1.0, 1.0, 1.0], "logloss_model_v4": [1.1, 1.1, 2.0]})
+    r = compare.one_race(d).set_index("against").loc["v2"]
+    assert r["best_season"] == 2016 and r["its_gain"] == 3.0 and r["seasons_v4_better"] == 1
+    assert np.isclose(r["total_gain"], 2.8) and r["mean_v4_without"] > r["mean_other_without"]
+
+
+def test_shared_award_averages_the_log_loss_and_takes_the_better_rank():
+    df = pd.DataFrame({"season": [2003] * 4 + [2004] * 2, "won": [0, 1, 1, 0, 1, 0]})
+    prob = np.array([0.4, 0.3, 0.1, 0.2, 0.75, 0.25])
+    loss = awards.winner_logloss(df, prob)
+    assert loss[2003] == pytest.approx(-(np.log(0.3) + np.log(0.1)) / 2)
+    assert loss[2004] == pytest.approx(-np.log(0.75))
+    assert awards._rank_of_winner(df, prob).to_dict() == {2003: 2, 2004: 1}
+
+
+def test_shared_award_labels_both_winners_and_sums_their_probability(field, winners):
+    qbs = field[(field.season == 2020) & (field.group == "QB")]
+    first = winners[(winners.season == 2020) & (winners.award == "MVP")]["player_id"].iloc[0]
+    second = qbs[qbs.player_id != first]["player_id"].iloc[0]
+    shared = pd.concat([winners, pd.DataFrame([{"season": 2020, "award": "MVP", "player_id": second}])])
+    labeled = awards.label(awards.candidates(field, "MVP"), shared, "MVP")
+    assert labeled.groupby("season")["won"].sum().to_dict() == {2019: 1, 2020: 2, 2021: 1, 2022: 1}
+
+    results, models = awards.validate_field(labeled, "MVP", [2020])
+    race = labeled[labeled.season == 2020]
+    prob = pd.Series(models[("MVP", 2020)].predict(race), index=race["player_id"])
+    row = results.iloc[0]  # still one row for the season
+    assert len(results) == 1
+    assert row["p_winner"] == pytest.approx(prob[[first, second]].sum())
+    assert row["logloss_model"] == pytest.approx(-np.log(prob[[first, second]]).mean())
+    assert row["rank_model"] == prob.rank(ascending=False)[[first, second]].min()
+
+
+def test_scored_seasons_are_separate_from_training_seasons(field, winners, monkeypatch):
+    """Seasons that aren't scored still train; a held-out season never does."""
+    trained_on = []
+    real_fit = awards.AwardModel.fit
+    monkeypatch.setattr(awards.AwardModel, "fit",
+                        lambda self, df: trained_on.append(set(df["season"])) or real_fit(self, df))
+    results, models = awards.validate(field, winners, test_seasons=[2022])
+    assert set(results["season"]) == {2022} and set(models) == {(a, 2022) for a in awards.AWARDS}
+    assert all(2022 not in seasons for seasons in trained_on)
+    assert {2019, 2020, 2021} in trained_on
+
+
+def test_default_scored_seasons_start_at_the_configured_one(field, winners, monkeypatch):
+    monkeypatch.setattr(config, "AWARD_FIRST_TEST_SEASON", 2021)
+    results, _ = awards.validate(field, winners)
+    assert set(results["season"]) == {2021, 2022}
+
+
+def test_v2_comparison_keeps_the_published_field_and_seasons(field, winners, monkeypatch):
+    monkeypatch.setattr(compare, "AWARD_TEST_SEASONS", [2020, 2021, 2022])
+    trained_on = []
+    real_fit = awards.AwardModel.fit
+
+    def spy(self, df):
+        trained_on.append((self.award, tuple(self.cols), set(df["season"]), set(df["group"])))
+        return real_fit(self, df)
+
+    monkeypatch.setattr(awards.AwardModel, "fit", spy)
+    old = field[field["season"].isin(compare.AWARD_TEST_SEASONS)]
+    results = compare.validate_frozen(old, winners, compare.V2_FIELDS, compare.V2_FEATURES)
+    assert set(results["C"]) <= set(compare.OLD_GRID)
+    assert set(results["season"]) == {2020, 2021, 2022}
+    for award, cols, seasons, groups in trained_on:
+        assert 2019 not in seasons  # v2 never saw anything before its test seasons
+        assert list(cols) == compare.V2_FEATURES[award]
+        assert groups == ({"QB"} if award == "MVP" else {"QB", "RB", "WRTE"})

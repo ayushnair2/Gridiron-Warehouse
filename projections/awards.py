@@ -4,18 +4,22 @@ One candidate row per player, season and award. A regularized logistic regressio
 per award scores each candidate; scores are then normalized to sum to 1 within the
 award and season, so every race is a probability distribution over its field.
 
-Only 12 seasons and 12 winners per award exist, so the feature set is kept small:
+Labels are the 1999-2025 winners: 27 seasons and 27 winners per award, plus a shared
+2003 MVP. That is still little data, so the feature set is kept small:
   epa_z, yards_z, tds_z   season production, standardized within season and
                           position group (raw yards aren't comparable QB vs RB)
   win_pct                 team regular-season record
-  is_qb, is_rb            position (WR/TE is the reference); OPOY and OROY only
+  is_qb                   quarterback or not
+  is_rb                   running back (WR/TE is then the reference); OPOY and OROY only
   is_rookie               MVP and OPOY only; constant inside the rookie award
 
-The MVP field is quarterbacks only. Every 2014-2025 MVP was a QB, so the data can't
-estimate a non-QB's chance: with position as a feature, that chance was set by the
-penalty strength and by extrapolating within-position z-scores (a receiver far ahead
-of other receivers scored like a QB far ahead of other QBs). Excluding non-QBs states
-the assumption instead of hiding it in a coefficient.
+MVP candidates are quarterbacks and running backs, the only positions that have won since
+1999 (24 and 4 winner rows). v3 let receivers in as well; with none to learn from, it
+scored them like running backs and gave one 24%. No estimate is more honest than that one.
+OPOY and OROY keep every position.
+
+A shared award labels every co-winner 1. Its season's log loss is the mean of -log p
+over the co-winners, its rank the better of them, and p_winner their total.
 """
 
 import numpy as np
@@ -23,28 +27,29 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-from projections import features
+from projections import config, features
 
 AWARDS = ["MVP", "OPOY", "OROY"]
 
-# season volume a candidate needs; every 2014-2025 winner clears these comfortably
+# season volume a candidate needs; every 1999-2025 winner clears these
 POOL_FLOORS = {
     "veteran": {"QB": ("dropbacks", 200), "RB": ("touches", 150), "WRTE": ("targets", 70)},
     "rookie": {"QB": ("dropbacks", 150), "RB": ("touches", 100), "WRTE": ("targets", 50)},
 }
 
-C_GRID = [0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0]
+# wide on both sides: v3 stopped at 10, and every OPOY and OROY fold chose 10
+C_GRID = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0]
 EPS = 1e-12
 
 
-# positions eligible for each award's field; see the module docstring for MVP
-FIELD_GROUPS = {"MVP": {"QB"}, "OPOY": {"QB", "RB", "WRTE"}, "OROY": {"QB", "RB", "WRTE"}}
+# positions each award considers; see the module docstring for MVP
+FIELD_GROUPS = {"MVP": {"QB", "RB"}, "OPOY": {"QB", "RB", "WRTE"}, "OROY": {"QB", "RB", "WRTE"}}
 
 
 def features_for(award: str) -> list[str]:
-    cols = ["epa_z", "yards_z", "tds_z", "win_pct"]
+    cols = ["epa_z", "yards_z", "tds_z", "win_pct", "is_qb"]
     if award != "MVP":
-        cols += ["is_qb", "is_rb"]
+        cols += ["is_rb"]
     if award != "OROY":
         cols += ["is_rookie"]
     return cols
@@ -99,15 +104,16 @@ def attach_context(stats: pd.DataFrame, rosters: pd.DataFrame, records: pd.DataF
     return out
 
 
-def candidates(players: pd.DataFrame, award: str) -> pd.DataFrame:
+def candidates(players: pd.DataFrame, award: str, groups: set[str] | None = None) -> pd.DataFrame:
     """Filter to the award's field and build its features."""
+    groups = groups or FIELD_GROUPS[award]
     p = players.copy()
     if award == "OROY":
         p = p[p["is_rookie"] == 1]
     floors = POOL_FLOORS["rookie" if award == "OROY" else "veteran"]
     keep = pd.Series(False, index=p.index)
     for grp, (col, floor) in floors.items():
-        if grp in FIELD_GROUPS[award]:
+        if grp in groups:
             keep |= (p["group"] == grp) & (p[col] >= floor)
     p = p[keep].copy()
     for c in ["epa", "yards", "tds"]:
@@ -127,9 +133,9 @@ def _normalize(df: pd.DataFrame, raw: np.ndarray) -> np.ndarray:
 
 
 class AwardModel:
-    def __init__(self, award: str, C: float):
+    def __init__(self, award: str, C: float, cols: list[str] | None = None):
         self.award, self.C = award, C
-        self.cols = features_for(award)
+        self.cols = cols or features_for(award)
         self.scaler = StandardScaler()
         # sklearn 1.10 renamed C to alpha = 1/C; C stays the tuning knob in this module
         self.clf = LogisticRegression(alpha=1.0 / C, max_iter=2000)
@@ -150,22 +156,23 @@ class AwardModel:
 
 
 def winner_logloss(df: pd.DataFrame, prob: np.ndarray) -> pd.Series:
-    """-log p(winner), one value per season."""
+    """-log p(winner), one value per season; the mean over co-winners of a shared award."""
     p = pd.Series(prob, index=df.index)
-    return -np.log(p[df["won"] == 1].clip(lower=EPS)).groupby(df.loc[df["won"] == 1, "season"]).sum()
+    return -np.log(p[df["won"] == 1].clip(lower=EPS)).groupby(df.loc[df["won"] == 1, "season"]).mean()
 
 
-def choose_C(df: pd.DataFrame, award: str) -> float:
+def choose_C(df: pd.DataFrame, award: str, cols: list[str] | None = None,
+             grid: list[float] = C_GRID) -> float:
     """Leave-one-season-out inside the given seasons; lowest mean winner log loss."""
     seasons = sorted(df["season"].unique())
-    best, best_loss = C_GRID[0], np.inf
-    for C in C_GRID:
+    best, best_loss = grid[0], np.inf
+    for C in grid:
         losses = []
         for s in seasons:
             tr, va = df[df["season"] != s], df[df["season"] == s]
             if tr["won"].sum() == 0 or va["won"].sum() == 0:
                 continue
-            prob = AwardModel(award, C).fit(tr).predict(va)
+            prob = AwardModel(award, C, cols).fit(tr).predict(va)
             losses.append(winner_logloss(va, prob).mean())
         if losses and np.mean(losses) < best_loss:
             best, best_loss = C, np.mean(losses)
@@ -200,30 +207,50 @@ def label(field: pd.DataFrame, winners: pd.DataFrame, award: str) -> pd.DataFram
     return out
 
 
-def validate(players: pd.DataFrame, winners: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Leave one season out; C is chosen inside the remaining seasons each time."""
+def validate_field(field: pd.DataFrame, award: str, test_seasons,
+                   cols: list[str] | None = None, grid: list[float] = C_GRID) -> tuple[pd.DataFrame, dict]:
+    """Score each test season with a model trained on every other season in `field`.
+
+    C is chosen inside the training seasons each time.
+    """
     rows, models = [], {}
+    for season in test_seasons:
+        train, test = field[field["season"] != season], field[field["season"] == season]
+        C = choose_C(train, award, cols, grid)
+        model = AwardModel(award, C, cols).fit(train)
+        models[(award, season)] = model
+        prob = model.predict(test)
+        base = epa_baseline(train, test)
+        in_field = bool(test["won"].sum())
+        rows.append({
+            "award": award, "season": season, "C": C, "field_size": len(test),
+            "winner_in_field": in_field,
+            "p_winner": float(prob[test["won"].to_numpy() == 1].sum()) if in_field else 0.0,
+            "rank_model": float(_rank_of_winner(test, prob).iloc[0]) if in_field else np.nan,
+            "rank_epa": float(_rank_of_winner(test, test["epa"].to_numpy()).iloc[0]) if in_field else np.nan,
+            "logloss_model": float(winner_logloss(test, prob).iloc[0]) if in_field else np.nan,
+            "logloss_epa": float(winner_logloss(test, base).iloc[0]) if in_field else np.nan,
+            "logloss_uniform": float(np.log(len(test))),
+        })
+    return pd.DataFrame(rows), models
+
+
+def validate(players: pd.DataFrame, winners: pd.DataFrame,
+             test_seasons=None) -> tuple[pd.DataFrame, dict]:
+    """Leave one season out for each test season, training on all other labeled seasons.
+
+    Seasons before config.AWARD_FIRST_TEST_SEASON train but aren't scored by default,
+    so results stay comparable with the ones published before the data went back to 1999.
+    """
+    if test_seasons is None:
+        test_seasons = [s for s in sorted(winners["season"].unique()) if s >= config.AWARD_FIRST_TEST_SEASON]
+    frames, models = [], {}
     for award in AWARDS:
         field = label(candidates(players, award), winners, award)
-        for season in sorted(winners["season"].unique()):
-            train, test = field[field["season"] != season], field[field["season"] == season]
-            C = choose_C(train, award)
-            model = AwardModel(award, C).fit(train)
-            models[(award, season)] = model
-            prob = model.predict(test)
-            base = epa_baseline(train, test)
-            in_field = bool(test["won"].sum())
-            rows.append({
-                "award": award, "season": season, "C": C, "field_size": len(test),
-                "winner_in_field": in_field,
-                "p_winner": float(prob[test["won"].to_numpy() == 1].sum()) if in_field else 0.0,
-                "rank_model": float(_rank_of_winner(test, prob).iloc[0]) if in_field else np.nan,
-                "rank_epa": float(_rank_of_winner(test, test["epa"].to_numpy()).iloc[0]) if in_field else np.nan,
-                "logloss_model": float(winner_logloss(test, prob).iloc[0]) if in_field else np.nan,
-                "logloss_epa": float(winner_logloss(test, base).iloc[0]) if in_field else np.nan,
-                "logloss_uniform": float(np.log(len(test))),
-            })
-    return pd.DataFrame(rows), models
+        rows, fitted = validate_field(field, award, test_seasons)
+        frames.append(rows)
+        models.update(fitted)
+    return pd.concat(frames, ignore_index=True), models
 
 
 def summarize(results: pd.DataFrame) -> pd.DataFrame:
@@ -269,14 +296,16 @@ def in_progress_backtest(snaps: pd.DataFrame, proj_preds: pd.DataFrame, data: di
                          winners: pd.DataFrame, models: dict, weeks=(6, 9, 12, 15)) -> pd.DataFrame:
     """Score each past race from its week-k snapshot.
 
-    Projections come from the Phase 1 backtest, whose models were trained only on
+    Projections come from the projection backtest, whose models were trained only on
     seasons before the one being scored. The award model is the leave-one-season-out
     model that never saw that season's winner.
     """
     wide = proj_preds.pivot_table(index=proj_preds.index, columns="target", values="pred")
     wide.columns = [f"proj_{t}_pg" for t in wide.columns]
     rows = []
-    for season in sorted(proj_preds["season"].unique()):
+    # a season that has finished but whose winners aren't in the seed yet has no model
+    scored = {season for _, season in models}
+    for season in sorted(scored & set(proj_preds["season"])):
         for week in weeks:
             idx = snaps.index[(snaps["season"] == season) & (snaps["week"] == week)]
             idx = idx.intersection(wide.index)

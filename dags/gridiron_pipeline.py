@@ -18,13 +18,14 @@ with DAG(
     schedule="0 9 * * 2",
     start_date=datetime(2024, 1, 1),
     catchup=False,
-    # one run at a time: ingest rewrites whole tables with overwrite=True, so two
-    # concurrent runs race on the same Snowflake tables (and exhaust container memory)
+    # one run at a time: two ingests would race on the same staging tables
     max_active_runs=1,
     default_args=default_args,
     tags=["gridiron", "elt"],
 ) as dag:
 
+    # replaces this season and last, plus any season RAW is missing. INGEST_FULL_REFRESH=true
+    # in the environment reloads every season since 1999
     ingest = BashOperator(
         task_id="ingest",
         bash_command="python /usr/local/airflow/ingest/load_raw.py",

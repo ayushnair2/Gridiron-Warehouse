@@ -93,7 +93,8 @@ models:
     description: >
       One row per player, carrying stable descriptive attributes from the
       player's most recent roster season. Team is deliberately excluded because
-      it changes per season; the fact tables carry team per game.
+      it changes per season; the fact tables carry team per game. A player in no
+      season roster comes from nflverse's players table.
     columns:
       - name: player_id
         description: nflverse gsis id; primary key.
@@ -104,7 +105,7 @@ models:
   - name: dim_team
     description: >
       One row per team code appearing in the fact tables. nflverse back-applies
-      current codes to relocated franchises, so 2016-2024 yields 32 codes.
+      current codes to relocated franchises, so 1999 onward yields 32 codes (31 in play before 2002).
     columns:
       - name: team
         description: Team code; primary key.
@@ -120,8 +121,10 @@ models:
   - name: dim_player_season
     description: >
       One row per player and season from the season roster: position, team and
-      jersey number, with 2014-2015 roster team codes mapped to the facts' codes.
-      A player who changed teams keeps the row from the latest roster week.
+      jersey number, with old roster team codes mapped to the facts' codes. A player
+      who changed teams keeps the row from the latest roster week; 1999-2001 rosters
+      have no week, so for the ~50 multi-team players a season there, the team is
+      the first alphabetically.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -139,3 +142,203 @@ models:
               arguments:
                 to: ref('dim_team')
                 field: team
+
+  - name: dim_game
+    description: >
+      One row per scheduled game since 1999, played or not, with current team codes.
+      Three played games have no play-by-play in the source: 1999_01_BAL_STL,
+      2000_03_SD_KC and 2000_06_BUF_MIA.
+    columns:
+      - name: game_id
+        tests:
+          - unique
+          - not_null
+      - name: home_team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+      - name: away_team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+
+  - name: fct_player_season
+    description: >
+      Regular-season totals per player and season, with main and finishing team.
+      Rates are left as totals over totals for the reader.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - player_id
+              - season
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+      - name: team_games
+        tests:
+          - not_null
+
+  - name: fct_game_play
+    description: >
+      One row per play, in clock order, with nflverse's home win probability before and
+      after it. Estimates the source plainly got wrong (opening kick-offs in 1999-2000,
+      some penalties on kicks) are left out, and a swing that contradicts the line is
+      never ranked. Text is kept only for each game's ten biggest swings.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - game_id
+              - play_number
+    columns:
+      - name: game_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_game')
+                field: game_id
+      - name: home_wp
+        description: Home win probability before the play.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: elapsed_seconds
+        description: Seconds since kickoff, overtime included.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 6300
+
+  - name: fct_passing_zone
+    description: >
+      Throws by depth (behind the line, short 0-9, medium 10-19, deep 20+ air yards) and
+      direction, per passer, per targeted receiver, and for the league (player_id
+      'LEAGUE'). Regular season, 2006 on: no depth or direction exists before that.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - role
+              - player_id
+              - season
+              - depth
+              - direction
+    columns:
+      - name: role
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['passer', 'receiver']
+      - name: depth
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['behind', 'short', 'medium', 'deep', 'unknown']
+      - name: direction
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['left', 'middle', 'right', 'unknown']
+      - name: season
+        description: The source has no air yards before 2006.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 2006
+                max_value: 2100
+
+  - name: fct_split
+    description: >
+      Plays by down, distance, red zone, quarter and score margin, for players by role
+      and teams on offence and defence. Regular season; always carries the play count. The score margin is each side's own,
+      for defences too.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - entity
+              - role
+              - entity_id
+              - season
+              - split
+              - value
+    columns:
+      - name: split
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['down', 'distance', 'red_zone', 'quarter', 'score']
+      - name: role
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['passing', 'rushing', 'receiving', 'offence', 'defence']
+      - name: plays
+        description: Sample size; most splits are small.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 100000
+
+  - name: fct_receiver_season
+    description: >
+      Target share, air-yards share and average depth of target per receiver-season,
+      over the games the player had a target in. Air yards are null before 2006.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - player_id
+              - season
+    columns:
+      - name: target_share
+        description: Player targets over team targets in the same games.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: fct_similar_season
+    description: >
+      The ten nearest seasons at the same position for every qualified season, by root
+      mean square gap over standardized per-game volume and efficiency.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - player_id
+              - season
+              - similarity_rank
+    columns:
+      - name: similarity_rank
+        description: 1 is the closest season.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 10
+      - name: distance
+        description: Typical gap in standard deviations; 0 is identical.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 20

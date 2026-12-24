@@ -1,4 +1,4 @@
-"""Teams: offence against defence for all 32, rankings, and a page per team (?team=KC).
+"""Teams: offence against defence for every team, rankings, and a page per team (?team=KC).
 
 Defence is the opponent's offensive row in the same game (fct_team_game has offence
 only), so it is EPA per play allowed: lower is better, and the chart flips that axis.
@@ -10,10 +10,12 @@ import streamlit as st
 
 import charts
 import components as ui
+import situations
 import teamstats
 import theme
 from components import Col
-from warehouse import season_table, team_games, teams
+from warehouse import games as all_games
+from warehouse import season_table, splits, team_games, teams, teams_in
 
 DEF_NOTE = ("Defence = the opponent's offensive EPA per play in the same games (EPA allowed); "
             "lower is better. Scrimmage plays only, regular season.")
@@ -39,6 +41,7 @@ if team is None:
     st.title("Teams")
     kicker = st.empty()
     season = st.selectbox("Season", years, index=years.index(season_default), key="tm_season")
+    info = teams_in(season)
     s = seasons_all[seasons_all["season"] == season].set_index("team", drop=False)
     kicker.markdown(f'<div class="gw-kicker"><b>{season}</b> regular season · <b>{len(s)}</b> teams · '
                     f'{DEF_NOTE}</div>', unsafe_allow_html=True)
@@ -84,11 +87,15 @@ if team is None:
 # --- one team -------------------------------------------------------------------
 mine = seasons_all[seasons_all["team"] == team]
 t_years = sorted(mine["season"].unique(), reverse=True)
-name = info.at[team, "team_name"]
-st.title(name)
+title = st.empty()
 kicker = st.empty()
 season = st.selectbox("Season", t_years, index=t_years.index(season_default) if season_default in t_years else 0,
                       key=f"tm_season_{team}")
+if req_season and season_default not in t_years:
+    st.info(f"No {info.at[team, 'team_name']} games in {season_default}: this team's first season here is {t_years[-1]}.")
+info = teams_in(season)
+name = info.at[team, "team_name"]
+title.title(name)
 st.query_params.update({"team": team, "season": str(season)})
 row = mine[mine["season"] == season].iloc[0]
 kicker.markdown(f'<div class="gw-kicker"><b>{season}</b> regular season · {info.at[team, "division"]} · '
@@ -140,3 +147,49 @@ else:
                  Col("total_tds", "TD", ".0f")],
              rank=True,
              links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in p.index}))
+
+ROUNDS = {"WC": "Wild card", "DIV": "Divisional", "CON": "Conference", "SB": "Super Bowl"}
+
+
+def game_list():
+    g = all_games()
+    if g.empty:
+        st.info("The list of games isn't in the data loaded here yet.")
+        return
+    g = g[(g["season"] == season) & ((g["home_team"] == team) | (g["away_team"] == team))].sort_values("gameday")
+    if g.empty:
+        st.info(f"No games for {season}.")
+        return
+    home = g["home_team"] == team
+    g = g.assign(us=g["home_score"].where(home, g["away_score"]), them=g["away_score"].where(home, g["home_score"]),
+                 opponent=g["away_team"].where(home, g["home_team"]))
+    g["when"] = [ROUNDS.get(t, f"Week {w}") for t, w in zip(g["game_type"], g["week"])]
+    # the Super Bowl has a designated home team but a neutral field
+    g["versus"] = [f"{'vs' if h or t == 'SB' else 'at'} {info.at[o, 'team_name'] if o in info.index else o}"
+                   for h, t, o in zip(home, g["game_type"], g["opponent"])]
+    g["result"] = ["W" if a > b else "L" if a < b else "T" for a, b in zip(g["us"], g["them"])]
+    g["score"] = [f"{a:.0f}–{b:.0f}{' OT' if ot else ''}" for a, b, ot in zip(g["us"], g["them"], g["overtime"])]
+    g["date"] = pd.to_datetime(g["gameday"]).dt.strftime("%b %-d, %Y")
+
+    def record(rows):
+        won, lost, tied = ((rows["result"] == r).sum() for r in "WLT")
+        return f"{won}–{lost}" + (f"–{tied}" if tied else "")
+    reg, post = g[g["season_type"] == "REG"], g[g["season_type"] != "REG"]
+    st.caption(f"{record(reg)} in the regular season" + (f", {record(post)} in the playoffs" if len(post) else "")
+               + ". Scores put this team first; a week links to the game's page.")
+    ui.table(g, [Col("when", "Game", left=True), Col("versus", "Opponent", left=True), Col("result", "Result", left=True),
+                 Col("score", "Score"), Col("date", "Date")],
+             links=pd.Series({i: ui.link("games", game=x) for i, x in g["game_id"].items()}))
+    unplotted = g[~g["has_plays"].astype(bool)]
+    if len(unplotted):
+        st.caption(f"The source has no play-by-play for {', '.join(unplotted['when'] + ' ' + unplotted['versus'])}, so "
+                   "that game counts in the record but not in the EPA figures on this page.")
+
+
+# one section at a time: only the chosen view's data is loaded
+ui.section(f"Inside the {season} season")
+view = st.segmented_control("Show", ["Games", "Situations"], default="Games", required=True, key=f"tm_view_{team}")
+if view == "Games":
+    game_list()
+else:
+    situations.render_team(splits(season), team, season)

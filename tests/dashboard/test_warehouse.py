@@ -109,3 +109,14 @@ def test_schema_must_be_a_plain_identifier(warehouse, monkeypatch):
     monkeypatch.setenv("DBT_SCHEMA", "ANALYTICS; drop table x")
     with pytest.raises(ValueError):
         warehouse([])
+
+
+def test_a_page_cannot_change_the_shared_copy(warehouse):
+    wh, opened = warehouse([pd.DataFrame({"A": [1, 2], "B": ["x", "y"]})])
+    first = wh.query("select 1")
+    first["A"] = 0
+    first.loc[0, "B"] = "changed"
+    first["C"] = 1
+    again = wh.query("select 1")
+    assert again["A"].tolist() == [1, 2] and again["B"].tolist() == ["x", "y"] and "C" not in again
+    assert len(opened) == 1  # served from the cache

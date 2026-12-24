@@ -1,4 +1,4 @@
-"""The publish step of the ingest: verify staging counts, then swap into RAW.
+"""The ingest: which seasons to load, the checks on staging, and the atomic publish.
 
 A fake cursor records the SQL, so no Snowflake is needed.
 """
@@ -6,20 +6,27 @@ A fake cursor records the SQL, so no Snowflake is needed.
 import sys
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ingest"))
 import load_raw  # noqa: E402
 
 
+NOW = load_raw.CURRENT_SEASON
+
+
 class FakeCursor:
-    def __init__(self, counts=None, existing=(), cols=None):
+    def __init__(self, counts=None, existing=(), cols=None, seasons=None, fail_on=None):
         self.counts, self.existing, self.cols = counts or {}, set(existing), cols or {}
+        self.seasons, self.fail_on = seasons or {}, fail_on
         self.sql, self._last = [], None
 
     def execute(self, sql):
         self.sql.append(sql)
         self._last = sql
+        if self.fail_on and self.fail_on in sql:
+            raise RuntimeError("simulated failure")
         return self
 
     def fetchone(self):
@@ -30,44 +37,133 @@ class FakeCursor:
         if "INFORMATION_SCHEMA.COLUMNS" in self._last:
             table = self._last.split("table_name = '")[1].split("'")[0]
             return list(self.cols.get(table, {}).items())
+        if self._last.startswith("select distinct season"):
+            return [(y,) for y in self.seasons.get(self._last.split(".")[-1].strip(), [])]
         return [(None, name) for name in self.existing]
 
 
+# --- which seasons --------------------------------------------------------------------
+
+def test_a_weekly_run_loads_only_this_season_and_last():
+    held = {t: load_raw.ALL_SEASONS for t in load_raw.SEASON_TABLES}
+    assert load_raw.seasons_to_load(held, full_refresh=False) == [NOW - 1, NOW]
+
+
+def test_missing_history_is_backfilled_even_if_only_one_table_lacks_it():
+    held = {t: load_raw.ALL_SEASONS for t in load_raw.SEASON_TABLES}
+    held["ROSTERS"] = [y for y in load_raw.ALL_SEASONS if y != 2003]
+    assert load_raw.seasons_to_load(held, full_refresh=False) == [2003, NOW - 1, NOW]
+    held["PBP"] = []
+    assert load_raw.seasons_to_load(held, full_refresh=False) == load_raw.ALL_SEASONS
+
+
+def test_full_refresh_loads_every_season_since_1999():
+    held = {t: load_raw.ALL_SEASONS for t in load_raw.SEASON_TABLES}
+    seasons = load_raw.seasons_to_load(held, full_refresh=True)
+    assert seasons[0] == 1999 and seasons[-1] == NOW and len(seasons) == NOW - 1998
+
+
+def test_a_table_that_does_not_exist_holds_no_seasons():
+    cur = FakeCursor(existing=["PBP"], seasons={"PBP": [2024, 2025]})
+    held = load_raw.live_seasons(cur)
+    assert held["PBP"] == [2024, 2025] and held["ROSTERS"] == []
+
+
+def test_roster_types_do_not_depend_on_the_season():
+    old = pl.DataFrame({"jersey_number": ["12"], "draft_number": ["7"], "height": [76.0]})
+    new = pl.DataFrame({"jersey_number": [12], "draft_number": [7], "height": [76]})
+    a, b = load_raw.roster_types(old), load_raw.roster_types(new)
+    assert a.schema == b.schema and a.equals(b)
+
+
+# --- checks before publishing -----------------------------------------------------------
+
 def test_count_mismatch_stops_before_anything_is_published():
-    cur = FakeCursor(counts={"PBP__LOADING": 100})
+    cur = FakeCursor(counts={"PBP__LOADING": 100}, seasons={"PBP__LOADING": [NOW]})
     with pytest.raises(RuntimeError, match="RAW left unchanged"):
-        load_raw.verify(cur, {"PBP": 120})
-    assert not any("swap" in s or "rename" in s for s in cur.sql)
+        load_raw.verify(cur, {"PBP": 120}, [NOW])
+    assert not any("delete" in s or "insert" in s for s in cur.sql)
 
 
 def test_empty_staging_table_is_rejected():
     cur = FakeCursor(counts={"PBP__LOADING": 0})
     with pytest.raises(RuntimeError):
-        load_raw.verify(cur, {"PBP": 0})
+        load_raw.verify(cur, {"PBP": 0}, [NOW])
+
+
+def test_a_finished_season_the_source_dropped_is_rejected():
+    # publishing deletes the batch's seasons first, so a season with no new rows would vanish
+    cur = FakeCursor(counts={"PBP__LOADING": 5}, seasons={"PBP__LOADING": [NOW]})
+    with pytest.raises(RuntimeError, match=str(NOW - 1)):
+        load_raw.verify(cur, {"PBP": 5}, [NOW - 1, NOW])
+
+
+def test_a_missing_current_season_is_rejected_too():
+    cur = FakeCursor(counts={"SCHEDULES__LOADING": 5}, seasons={"SCHEDULES__LOADING": [NOW - 1]})
+    with pytest.raises(RuntimeError, match=str(NOW)):
+        load_raw.verify(cur, {"SCHEDULES": 5}, [NOW - 1, NOW])
+
+
+def test_play_by_play_is_staged_newest_season_first(monkeypatch):
+    calls = []
+    monkeypatch.setattr(load_raw.nfl, "load_pbp", lambda s: s[0])
+    monkeypatch.setattr(load_raw, "write", lambda conn, df, t, overwrite: calls.append((df, overwrite)) or 1)
+    load_raw.load_pbp(None, [2024, 2025, 2026])
+    assert calls == [(2026, True), (2025, False), (2024, False)]
 
 
 def test_matching_counts_pass():
-    cur = FakeCursor(counts={"PBP__LOADING": 5, "ROSTERS__LOADING": 7})
-    load_raw.verify(cur, {"PBP": 5, "ROSTERS": 7})
+    both = [NOW - 1, NOW]
+    cur = FakeCursor(counts={"PBP__LOADING": 5, "ROSTERS__LOADING": 7},
+                     seasons={"PBP__LOADING": both, "ROSTERS__LOADING": both})
+    load_raw.verify(cur, {"PBP": 5, "ROSTERS": 7}, both)
 
 
-def test_existing_tables_are_swapped_then_old_data_dropped():
-    cur = FakeCursor(existing=["PBP", "PBP__LOADING"])
-    load_raw.publish(cur, ["PBP"])
-    swap = next(i for i, s in enumerate(cur.sql) if "swap with" in s)
-    drop = next(i for i, s in enumerate(cur.sql) if s.startswith("drop table"))
-    assert "NFL_ANALYTICS.RAW.PBP swap with NFL_ANALYTICS.RAW.PBP__LOADING" in cur.sql[swap]
-    assert drop > swap and cur.sql[drop].endswith("PBP__LOADING")
-    # the published name itself is never dropped
-    assert not any(s == "drop table NFL_ANALYTICS.RAW.PBP" for s in cur.sql)
+# --- publishing -------------------------------------------------------------------------
+
+COLS = {"PBP__LOADING": {"SEASON": "NUMBER"}, "ROSTERS__LOADING": {"SEASON": "NUMBER"}}
 
 
-def test_first_ever_run_renames_instead_of_swapping():
-    cur = FakeCursor(existing=["PBP__LOADING"])
-    load_raw.publish(cur, ["PBP"])
-    assert any("PBP__LOADING rename to NFL_ANALYTICS.RAW.PBP" in s for s in cur.sql)
-    assert not any("swap with" in s or s.startswith("drop table") for s in cur.sql)
+def test_all_tables_are_replaced_in_one_transaction_then_staging_dropped():
+    cur = FakeCursor(existing=["PBP", "ROSTERS"], cols=COLS)
+    load_raw.publish(cur, ["PBP", "ROSTERS"], [2025, 2026])
+    begin, commit = cur.sql.index("begin"), cur.sql.index("commit")
+    inside = cur.sql[begin + 1:commit]
+    assert [s.split()[0] for s in inside] == ["delete", "insert", "delete", "insert"]
+    assert all("where season in (2025, 2026)" in s for s in inside if s.startswith("delete"))
+    assert [s for s in cur.sql if s.startswith("drop")] == [
+        "drop table NFL_ANALYTICS.RAW.PBP__LOADING", "drop table NFL_ANALYTICS.RAW.ROSTERS__LOADING"]
+    assert cur.sql.index("drop table NFL_ANALYTICS.RAW.PBP__LOADING") > commit
 
+
+def test_a_failure_part_way_rolls_back_and_keeps_staging():
+    cur = FakeCursor(existing=["PBP", "ROSTERS"], cols=COLS,
+                     fail_on="insert into NFL_ANALYTICS.RAW.ROSTERS")
+    with pytest.raises(RuntimeError, match="simulated"):
+        load_raw.publish(cur, ["PBP", "ROSTERS"], [2026])
+    assert cur.sql[-1] == "rollback" and "commit" not in cur.sql
+
+
+def test_ddl_happens_before_the_transaction():
+    # DDL inside it would commit the deletes on their own
+    cur = FakeCursor(existing=["PBP"], cols=COLS)
+    load_raw.publish(cur, ["PBP", "ROSTERS"], [2026], {"PBP": {"NEW_COL": "FLOAT"}})
+    begin, commit = cur.sql.index("begin"), cur.sql.index("commit")
+    create = next(i for i, s in enumerate(cur.sql) if s.startswith("create table"))
+    alter = next(i for i, s in enumerate(cur.sql) if s.startswith("alter table"))
+    assert create < begin and alter < begin
+    assert not any(s.split()[0] in ("create", "alter", "drop") for s in cur.sql[begin:commit])
+
+
+def test_the_players_table_is_replaced_whole():
+    cur = FakeCursor(existing=["PLAYERS"], cols={"PLAYERS__LOADING": {"GSIS_ID": "TEXT"}},
+                     counts={"PLAYERS__LOADING": 9})
+    load_raw.verify(cur, {"PLAYERS": 9}, [2026])  # no season column to check
+    load_raw.publish(cur, ["PLAYERS"], [2026])
+    assert "delete from NFL_ANALYTICS.RAW.PLAYERS" in cur.sql
+
+
+# --- column drift -----------------------------------------------------------------------
 
 LIVE = {"GAME_ID": "TEXT", "EPA": "FLOAT", "WEEK": "NUMBER"}
 
@@ -85,9 +181,25 @@ def test_retyped_column_blocks_publish():
         load_raw.check_columns(cur, ["PBP"])
 
 
+def test_whole_numbers_fit_a_float_column_but_not_the_reverse():
+    cur = FakeCursor(cols={"PBP": LIVE, "PBP__LOADING": {**LIVE, "EPA": "NUMBER"}})
+    load_raw.check_columns(cur, ["PBP"])
+    cur = FakeCursor(cols={"PBP": LIVE, "PBP__LOADING": {**LIVE, "WEEK": "FLOAT"}})
+    with pytest.raises(RuntimeError, match="WEEK: NUMBER -> FLOAT"):
+        load_raw.check_columns(cur, ["PBP"])
+
+
+def test_integer_type_does_not_depend_on_nulls(monkeypatch):
+    seen = []
+    monkeypatch.setattr(load_raw, "write_pandas", lambda conn, pdf, **k: seen.append(pdf["week"].dtype) or (True, 1, 1, None))
+    load_raw.write(None, pl.DataFrame({"week": [1, 2]}), "T")
+    load_raw.write(None, pl.DataFrame({"week": [1, None]}), "T")
+    assert seen[0] == seen[1] == "Int64"
+
+
 def test_new_columns_are_allowed():
     cur = FakeCursor(cols={"PBP": LIVE, "PBP__LOADING": {**LIVE, "NEW_COL": "TEXT"}})
-    load_raw.check_columns(cur, ["PBP"])
+    assert load_raw.check_columns(cur, ["PBP"]) == {"PBP": {"NEW_COL": "TEXT"}}
 
 
 def test_first_load_has_nothing_to_compare():

@@ -22,6 +22,7 @@ pages = {
         st.Page("views/home.py", title="Home", url_path="home", default=True),
         st.Page("views/search.py", title="Search", url_path="search"),
         st.Page("views/teams.py", title="Teams", url_path="teams"),
+        st.Page("views/games.py", title="Games", url_path="games"),
     ],
     "Players": [
         st.Page("views/player.py", title="Player", url_path="player"),
@@ -52,4 +53,8 @@ if warehouse.SOURCE == "snapshot":
 # drawn before the page because nothing can be drawn after a page's st.stop();
 # the theme's CSS moves it below the page's content
 ui.footer(warehouse.data_date())
-page.run()
+try:
+    page.run()
+except warehouse.DataUnavailable:
+    st.error("The data for this page couldn't be downloaded right now. Pages already loaded still work; "
+             "please try this one again in a few minutes.")

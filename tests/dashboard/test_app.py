@@ -17,12 +17,12 @@ from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
 PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
-         "views/explorer.py", "views/qb.py", "views/awards.py", "views/projections.py",
+         "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
          "views/methods.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
-                     "queries", "snapshot"]
+                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
@@ -107,7 +107,8 @@ def _team_games() -> pd.DataFrame:
                                  "SEASON_TYPE": "REG", "OPPONENT": opp, "HOME_TEAM": home,
                                  "PLAYS": 60, "TOTAL_EPA": rng.normal(2, 6), "SUCCESS_RATE": 0.45,
                                  "PASS_EPA": 1.0, "RUSH_EPA": 1.0, "PASS_ATTEMPTS": 35,
-                                 "RUSH_ATTEMPTS": 25, "TOTAL_YARDS": 330, "TOUCHDOWNS": 3,
+                                 "RUSH_ATTEMPTS": 25, "COMPLETIONS": 22, "PASSING_YARDS": 230,
+                                 "RUSHING_YARDS": 100, "FIRST_DOWNS": 20, "TOTAL_YARDS": 330, "TOUCHDOWNS": 3,
                                  "TURNOVERS": 1})
     return pd.DataFrame(rows)
 
@@ -116,10 +117,94 @@ def _player_games(totals: pd.DataFrame) -> pd.DataFrame:
     """Every player-game. The 2026 comparison passers have flat weeks, except that
     Passer 0 gets much better in the last four, which the risers table must catch."""
     g = pd.concat([log.assign(PLAYER_ID=pid) for pid, log in _game_logs(totals).items()], ignore_index=True)
+    who = totals.drop_duplicates("PLAYER_ID").set_index("PLAYER_ID")
+    g["PLAYER_NAME"], g["POSITION"] = g["PLAYER_ID"].map(who["PLAYER_NAME"]), g["PLAYER_ID"].map(who["POSITION"])
     flat = g["PLAYER_ID"].str.fullmatch(r"QB\d") & (g["SEASON"] == 2026)
     g.loc[flat, ["DROPBACKS", "CARRIES", "TARGETS"]] = [38, 0, 0]
     g.loc[flat, "EPA"] = 2.0 + 20.0 * ((g["PLAYER_ID"] == "QB0") & (g["WEEK"] > 10))
     return g
+
+
+def _games(team_games: pd.DataFrame) -> pd.DataFrame:
+    home = team_games[team_games["TEAM"] == team_games["HOME_TEAM"]]
+    return pd.DataFrame({
+        "GAME_ID": home["GAME_ID"], "SEASON": home["SEASON"], "WEEK": home["WEEK"], "SEASON_TYPE": "REG",
+        "GAME_TYPE": "REG", "GAMEDAY": pd.Timestamp("2026-09-13"), "HOME_TEAM": home["TEAM"],
+        "AWAY_TEAM": home["OPPONENT"], "HOME_SCORE": 24, "AWAY_SCORE": 20, "OVERTIME": False,
+        "HAS_PLAYS": True}).reset_index(drop=True)
+
+
+def _game_plays(games: pd.DataFrame) -> pd.DataFrame:
+    """Forty plays a game drifting from even to a home win, with ten labelled swings."""
+    rows = []
+    for _, g in games.iterrows():
+        for i in range(40):
+            swing = 0.05 + 0.001 * i if i % 4 == 0 else 0.004
+            after = 0.5 + 0.012 * (i + 1) if i < 39 else 1.0
+            rows.append({"SEASON": g["SEASON"], "GAME_ID": g["GAME_ID"], "PLAY_NUMBER": i + 1, "QTR": i // 10 + 1,
+                         "QUARTER_SECONDS_REMAINING": 900 - 90 * (i % 10), "ELAPSED_SECONDS": 90 * i,
+                         "POSTEAM": g["HOME_TEAM"] if i % 2 else g["AWAY_TEAM"],
+                         "HOME_WP": 0.5 + 0.012 * i, "HOME_WP_AFTER": after, "SWING": swing,
+                         "HOME_SCORE_BEFORE": 24 * max(i - 1, 0) // 39, "AWAY_SCORE_BEFORE": 20 * max(i - 1, 0) // 39,
+                         "HOME_SCORE": 24 * i // 39, "AWAY_SCORE": 20 * i // 39, "SWING_RANK": 0, "DESCRIPTION": None})
+    p = pd.DataFrame(rows)
+    p["SWING_RANK"] = p.groupby("GAME_ID")["SWING"].rank(ascending=False, method="first").astype(int)
+    p.loc[p["SWING_RANK"] <= 10, "DESCRIPTION"] = "(8:21) (Shotgun) 17-J.Allen pass deep left to 14-S.Moves for 32 yards"
+    return p
+
+
+def _passing_zones(totals: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for _, t in totals[totals["POSITION"].isin(["QB", "WR"])].iterrows():
+        role, n = ("passer", 24) if t["POSITION"] == "QB" else ("receiver", 6)
+        for depth in ["behind", "short", "medium", "deep"]:
+            for direction in ["left", "middle", "right"]:
+                rows.append({"SEASON": t["SEASON"], "ROLE": role, "PLAYER_ID": t["PLAYER_ID"], "DEPTH": depth,
+                             "DIRECTION": direction, "ATTEMPTS": n, "COMPLETIONS": n // 2, "YARDS": n * 7.0,
+                             "TOUCHDOWNS": 1, "INTERCEPTIONS": 0, "EPA": n * 0.1})
+        rows.append({**rows[-1], "DEPTH": "unknown", "DIRECTION": "unknown", "ATTEMPTS": 2, "COMPLETIONS": 0})
+    z = pd.DataFrame(rows)
+    keys = ["SEASON", "ROLE", "DEPTH", "DIRECTION"]
+    league = z.groupby(keys, as_index=False).sum(numeric_only=True).assign(PLAYER_ID="LEAGUE")
+    return pd.concat([z, league], ignore_index=True)
+
+
+SPLIT_VALUES = {"down": ["1", "2", "3", "4"], "distance": ["short", "medium", "long"],
+                "red_zone": ["inside 20", "outside 20"], "quarter": ["1", "2", "3", "4", "OT"],
+                "score": ["within 8", "ahead by 9+", "behind by 9+"]}
+
+
+def _splits(totals: pd.DataFrame) -> pd.DataFrame:
+    who = [("player", {"QB": "passing", "RB": "rushing", "WR": "receiving"}[t["POSITION"]], t["PLAYER_ID"], t["SEASON"])
+           for _, t in totals.iterrows()]
+    who += [("team", role, code, y) for code in TEAM_CODES for role in ("offence", "defence") for y in (2025, 2026)]
+    who += [(e, role, "LEAGUE", y) for y in (2025, 2026) for e, role in
+            [("player", "passing"), ("player", "rushing"), ("player", "receiving"), ("team", "offence"), ("team", "defence")]]
+    return pd.DataFrame([
+        {"SEASON": y, "ENTITY": e, "ROLE": role, "ENTITY_ID": i, "SPLIT": sp, "VALUE": v, "PLAYS": 40, "EPA": 4.0,
+         "SUCCESSES": 18, "YARDS": 230, "TOUCHDOWNS": 2, "FIRST_DOWNS": 12, "PASS_ATTEMPTS": 30,
+         "COMPLETIONS": 20, "INTERCEPTIONS": 1, "SACKS": 2}
+        for e, role, i, y in who for sp, vals in SPLIT_VALUES.items() for v in vals])
+
+
+def _receiver_usage(totals: pd.DataFrame) -> pd.DataFrame:
+    w = totals[totals["TARGETS"] > 0]
+    return pd.DataFrame({
+        "PLAYER_ID": w["PLAYER_ID"], "SEASON": w["SEASON"], "GAMES_WITH_TARGET": w["GAMES"], "TARGETS": w["TARGETS"],
+        "RECEPTIONS": w["RECEPTIONS"], "RECEIVING_YARDS": w["RECEIVING_YARDS"], "AIR_YARDS": w["TARGETS"] * 9.0,
+        "TEAM_TARGETS": 500.0, "TEAM_AIR_YARDS": 4200.0, "TARGET_SHARE": w["TARGETS"] / 500,
+        "AIR_YARDS_SHARE": w["TARGETS"] * 9.0 / 4200, "DEPTH_OF_TARGET": 9.0}).reset_index(drop=True)
+
+
+def _similar(totals: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for (pos, _), g in totals.groupby(["POSITION", "SEASON"]):
+        for _, a in g.iterrows():
+            others = [b for _, b in g.iterrows() if b["PLAYER_ID"] != a["PLAYER_ID"]][:10]
+            rows += [{"PLAYER_ID": a["PLAYER_ID"], "SEASON": a["SEASON"], "SIMILARITY_RANK": k + 1,
+                      "SIMILAR_PLAYER_ID": b["PLAYER_ID"], "SIMILAR_SEASON": b["SEASON"],
+                      "DISTANCE": 0.3 + 0.1 * k} for k, b in enumerate(others)]
+    return pd.DataFrame(rows)
 
 
 def _warehouse() -> dict[str, pd.DataFrame]:
@@ -144,7 +229,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     } for i, (pid, grp) in enumerate([(ALLEN, "QB"), ("P1", "RB"), ("P2", "WRTE"), ("P3", "WRTE")])])
     awards = pd.DataFrame([{
         **SNAP, "AWARD": aw, "PLAYER_ID": f"P{i}", "PLAYER_NAME": f"Player {i}", "POSITION": "QB",
-        "POSITION_GROUP": "QB", "TEAM": "A", "GAMES": 17, "EPA": 100.0 - i, "YARDS": 4000.0,
+        "POSITION_GROUP": ["QB", "RB", "QB"][i], "TEAM": "A", "GAMES": 17, "EPA": 100.0 - i, "YARDS": 4000.0,
         "TDS": 30.0, "WIN_PCT": 0.7, "IS_ROOKIE": 0, "PROB": [0.6, 0.3, 0.1][i],
         "RACE_RANK": i + 1, "CONTRIB_EPA_Z": 1.2 - i, "CONTRIB_WIN_PCT": 0.4, "CONTRIB_IS_QB": 0.8,
     } for aw in ["MVP", "OPOY", "OROY"] for i in range(3)])
@@ -154,7 +239,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     totals_bt = pd.DataFrame([{**SNAP, "POSITION_GROUP": g, "TARGET": t, "COVERAGE_80": c, "N": 100,
                                "MAE_PRED": 50.0, "MAE_PACE": 60.0, "MAE_SHRUNK": 55.0,
                                "MISSED_GAMES_SHARE": 0.5}
-                              for g, t, c in [("QB", "yards", 0.647), ("QB", "epa", 0.884), ("RB", "tds", 0.774)]])
+                              for g, t, c in [("QB", "yards", 0.647), ("QB", "epa", 0.884), ("QB", "tds", 0.711), ("RB", "tds", 0.774)]])
     award_bt = pd.DataFrame([{**SNAP, "AWARD": aw, "SEASONS": 12, "TOP1_MODEL": 6, "TOP3_MODEL": 11,
                               "TOP1_EPA": 6, "TOP3_EPA": 9, "LOGLOSS_MODEL": 1.4,
                               "LOGLOSS_EPA": 1.5} for aw in ["MVP", "OPOY", "OROY"]])
@@ -164,14 +249,21 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     team_colors = pd.read_csv(Path(__file__).resolve().parents[2] / "dbt/gridiron/seeds/teams.csv")
     team_colors.columns = [c.upper() for c in team_colors.columns]
     totals = _season_totals()
-    return {"team_games": _team_games(), "player_games": _player_games(totals),
+    team_games = _team_games()
+    games = _games(team_games)
+    return {"team_games": team_games, "player_games": _player_games(totals), "games": games,
+            "game_plays": _game_plays(games), "passing_zones": _passing_zones(totals),
+            "splits": _splits(totals), "receiver_usage": _receiver_usage(totals),
+            "similar_seasons": _similar(totals),
             "last_updated": pd.DataFrame({"TABLE_NAME": ["FCT_PLAYER_GAME"],
                                           "LAST_ALTERED": [pd.Timestamp("2026-12-23 08:54")]}),
-            "teams": teams, "qbs": qbs, "splits": splits,
+            "teams": teams, "qbs": qbs, "team_halves": splits,
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
             "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
             "AWARD_BACKTEST": award_bt, "AWARD_IN_PROGRESS_BACKTEST": award_ip,
-            "season_totals": totals, "team_colors": team_colors}
+            "season_totals": totals, "team_colors": team_colors,
+            "team_names": pd.DataFrame({"TEAM": ["LAC"], "FIRST_SEASON": [2025], "LAST_SEASON": [2025],
+                                        "TEAM_NAME": ["San Diego Chargers"], "TEAM_NICK": ["Chargers"]})}
 
 
 def _route(sql: str, params, data: dict, predictions_exist: bool,
@@ -188,10 +280,10 @@ def _route(sql: str, params, data: dict, predictions_exist: bool,
                 return data[table]
     marker = re.search(r"-- q:(\w+)", sql)
     if marker:
-        return {"season_totals": data["season_totals"], "teams": data["team_colors"],
-                "team_games": data["team_games"], "player_games": data["player_games"],
-                "qb_seasons": data["qbs"], "team_splits": data["splits"],
-                "last_updated": data["last_updated"]}[marker.group(1)]
+        name = marker.group(1)
+        df = data[{"teams": "team_colors", "qb_seasons": "qbs", "team_splits": "team_halves"}.get(name, name)]
+        season = re.search(r"where season = (\d+) order by [^)]*$", sql)  # one season of a large dataset
+        return df[df["SEASON"] == int(season.group(1))].reset_index(drop=True) if season else df
     raise AssertionError(f"the fake warehouse has no route for this query:\n{sql}")
 
 
@@ -199,7 +291,8 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
              empty: bool = False) -> types.ModuleType:
     data = _warehouse()
     if empty:  # a fresh warehouse: tables exist, no rows
-        for name in ["season_totals", "team_games", "player_games", "qbs", "splits"]:
+        for name in ["season_totals", "team_games", "player_games", "qbs", "splits", "team_halves", "games",
+                     "game_plays", "passing_zones", "receiver_usage", "similar_seasons"]:
             data[name] = data[name].iloc[0:0]
 
     class Cursor:
@@ -328,7 +421,9 @@ def test_player_page_header_percentiles_projection_and_coverage(run_app):
     assert "3,400" in html  # pass yards tile from the season totals
     captions = " ".join(c.value for c in at.caption)
     assert "qualified QBs" in captions and "14 attempts per team game" in captions
-    assert "misses no games" in captions and "only 65%–88% of the time" in captions
+    assert "misses no games" in captions
+    # the measured coverage for this position, not a range over all of them
+    assert "held 65% for yards, 71% for TDs, 88% for EPA for quarterbacks" in captions and "held 65%" in html
     assert at.query_params["player"] == [ALLEN]  # shareable URL keyed on player_id
 
 
@@ -402,10 +497,10 @@ def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_
     assert "only 65%–88% of the time" in captions
 
 
-def test_mvp_race_states_the_quarterback_only_assumption(run_app):
+def test_mvp_race_warns_about_non_quarterback_estimates(run_app):
     at = run_app("views/awards.py")
     at.segmented_control(key="award").set_value("MVP").run()
-    assert any("quarterbacks only" in i.value for i in at.info)
+    assert any("quarterbacks and running backs only" in i.value for i in at.info)
     assert any("Lamar Jackson, 2023" in c.value for c in at.caption)
 
 
@@ -463,6 +558,11 @@ def test_team_page_has_tiles_trend_and_top_players(run_app):
     assert any("allowed" in c.value for c in at.caption)
 
 
+def test_a_team_goes_by_its_name_of_the_season(run_app):
+    assert run_app("views/teams.py", {"team": "LAC", "season": "2025"}).title[0].value == "San Diego Chargers"
+    assert run_app("views/teams.py", {"team": "LAC", "season": "2026"}).title[0].value == "Los Angeles Chargers"
+
+
 def test_unknown_team_warns_and_falls_back_to_the_overview(run_app):
     at = run_app("views/teams.py", {"team": "ZZZ"})
     assert not _errors(at), _errors(at)
@@ -501,11 +601,26 @@ def test_award_races_label_estimates_and_show_factors(run_app):
     assert any("Small sample" in w.value for w in at.warning)
 
 
-def test_award_races_flag_a_snapshot_from_before_the_mvp_change(run_app, monkeypatch):
+def test_opoy_says_its_top_pick_is_right_less_often_than_the_older_model(run_app):
     at = run_app("views/awards.py")
-    # the canned MVP field is all QBs; a published v1 snapshot would include others
-    assert any("quarterbacks only" in i.value for i in at.info)
-    assert any("quarterback-only field" in w.value for w in at.warning)
+    at.segmented_control(key="award").set_value("OPOY").run()
+    assert any("6 of 12 test seasons" in w.value and "managed 7" in w.value for w in at.warning)
+    assert any("managed 7" in c.value for c in run_app("views/methods.py").caption)
+    assert "quarterbacks and running backs only" in _html(run_app("views/methods.py"))
+
+
+def test_award_races_flag_a_snapshot_with_only_quarterbacks(run_app, monkeypatch):
+    real = _warehouse
+    def qbs_only():
+        d = real()
+        d["AWARD_PROBABILITIES"] = d["AWARD_PROBABILITIES"].assign(POSITION_GROUP="QB")
+        return d
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", qbs_only)
+    at = run_app("views/awards.py")
+    assert any("considered only quarterbacks" in i.value for i in at.info)
+    assert not any("running backs only" in i.value for i in at.info)
+    methods = run_app("views/methods.py")  # old results never sit under the new rule
+    assert "running backs only" not in _html(methods) and not any("managed 7" in c.value for c in methods.caption)
 
 
 def test_methods_has_backtests_and_the_regression(run_app):
@@ -516,9 +631,10 @@ def test_methods_has_backtests_and_the_regression(run_app):
 
 
 def test_search_without_a_question_offers_examples(run_app):
+    # the fake league starts in 2025, so examples from earlier seasons are left out
     at = run_app("views/search.py")
     assert not _errors(at), _errors(at)
-    assert "search?q=most%20passing%20yards%202024" in _html(at)
+    assert "search?q=Allen%20vs%20Mahomes%202025" in _html(at)
 
 
 def test_search_answers_with_interpretation_headline_and_table(run_app):
@@ -585,7 +701,8 @@ def _footer(at) -> str:
 PAGE_CASES = [(p, {"player": ALLEN}) for p in PAGES] + [
     ("views/player.py", {"player": TRADED, "season": "2026"}),
     ("views/teams.py", {"team": "KC", "season": "2026"}),
-    ("views/compare.py", {"p": f"{WILLIAMS_LAC},{WILLIAMS_NYJ}", "pos": "WR"}),
+    ("views/compare.py", {"p": f"{WILLIAMS_LAC}:2026,{WILLIAMS_NYJ}:2026", "pos": "WR"}),
+    ("views/games.py", {"game": "2026_01_NYG_BUF"}),
 ]
 SEARCH_QUESTIONS = [
     "most passing yards 2026", "top 5 rushing yards 2026", "fewest interceptions 2026",
@@ -595,7 +712,8 @@ SEARCH_QUESTIONS = [
     "best team 2026", "chiefs 2026", "bills 2025", "josh allen 2026", "josh allen by season",
     "josh allen passing yards 2025", "mike williams 2026", "sammy moves 2026",
     "sammy moves vs mike williams 2026", "josh allen vs sammy moves 2026", "solo back 2026",
-    "patrik mahomes", "kicker stats 2026", "'; drop table fct_player_game; --",
+    "patrik mahomes", "josh allen deep passing 2026", "josh allen third down 2026", "chiefs defense red zone 2026",
+    "sammy moves target share 2026", "top target share 2026", "seasons like josh allen 2025", "bills vs chiefs 2026", "kicker stats 2026", "'; drop table fct_player_game; --",
 ]
 
 
@@ -646,3 +764,28 @@ def test_snapshot_unreachable_serves_the_last_good_copy(run_app, published, tmp_
     assert any("last good copy" in w.value for w in stale.warning)
     assert [e for e in _elements(stale) if "last good copy" not in e[1]] == _elements(good)
     assert _footer(stale) == _footer(good)  # the date of the copy being shown
+
+
+@pytest.mark.parametrize("page, params", [("views/player.py", {"player": ALLEN}), ("views/games.py", {"game": "2026_01_NYG_BUF"}),
+                                          ("views/teams.py", {"team": "KC"}), ("views/qb.py", {})])
+def test_an_outage_explains_a_page_whose_data_was_never_loaded(run_app, published, tmp_path, page, params):
+    run_app("views/awards.py", snapshot_from=published)  # the cache holds the startup files only
+    at = run_app(page, params, snapshot_from=tmp_path / "no-such-release")
+    assert not _errors(at), _errors(at)
+    assert any("last good copy" in w.value for w in at.warning)
+    if page in ("views/player.py", "views/games.py"):  # the others read only startup files, so they work
+        assert any("couldn't be downloaded right now" in e.value for e in at.error)
+
+
+def test_a_file_the_release_dropped_is_found_through_the_new_manifest(run_app, published, tmp_path):
+    """The app's manifest is up to an hour old; the file it names may have been replaced."""
+    import json
+    import shutil
+    rel = tmp_path / "rel"
+    shutil.copytree(published, rel)
+    run_app("views/awards.py", snapshot_from=rel)
+    wh = sys.modules["warehouse"]
+    m = json.loads((rel / "manifest.json").read_text())
+    entry = m["files"]["splits/2026"]
+    wh.snapshot_status().manifest["files"]["splits/2026"] = {**entry, "file": "splits.2026.gone.parquet", "sha256": "0"}
+    assert len(wh.splits(2026)) == entry["rows"]
