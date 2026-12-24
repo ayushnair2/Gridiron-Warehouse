@@ -629,3 +629,38 @@ and award-logit-v2; 2026 races; dashboard and search sections (risers, per game,
 rules); limitations (99.5%, the 48 remaining). docs/projections.md tables updated the
 same way; the v1/v2 MVP comparison stays on its original (pre-fix) data and says so.
 These figures will be checked against PREDICTIONS after the first production run.
+
+## Part 3: merge and verify — done, with one failed check
+
+1. Pre-merge: CI success on 7b64e59 (run 51496201845); no weekly-pipeline run queued
+   or in progress; origin/main had 0 commits missing from the branch (branch +10).
+   Merged with --no-ff as e18976a (parents 4267fa1, 7b64e59), no co-author trailer,
+   normal push 4267fa1..e18976a.
+2. weekly-pipeline on main: run 51496359318, sha e18976a, success,
+   02:59:51 -> 03:07:33 UTC (7m42s).
+3. Verification:
+   - tasks: 3 x new_state=success; dbt_build "Done. PASS=51 WARN=0 ERROR=0 SKIP=0";
+     project wrote all six PREDICTIONS tables (298 / 223 / 9 / 9 / 3 / 12 rows) under
+     proj-ridge-v1+award-logit-v2, season 2026, week 15.
+   - timestamps: 21/21 RAW, ANALYTICS and PREDICTIONS objects last_altered inside the
+     window (RAW 03:05:55-57, ANALYTICS 03:06:08-13, PREDICTIONS 03:07:08-27); no
+     __LOADING tables.
+   - lateral test on ANALYTICS: assert_season_stats_match_player_stats PASS in the
+     run's dbt build; the same SQL run read-only afterwards returns 0 rows (it returned
+     42 against the pre-merge model).
+   - PREDICTIONS current snapshot: FAILED. Every table holds both award-logit-v1 rows
+     (run 2026-12-23 08:55:44) and award-logit-v2 rows (2026-12-24 03:07:03) for
+     season 2026 week 15 (AWARD_PROBABILITIES 347 v1 + 223 v2; PLAYER_PROJECTIONS
+     298 + 298; backtests 9+9, 9+9, 3+3, 12+12). Cause: write_snapshot replaces rows
+     keyed by (season, as_of_week, model_version), so a new model version adds a
+     snapshot beside the old one instead of replacing it. The dashboard's query takes
+     only the newest run_ts, and returns only v2 for all six tables. Not changed by
+     hand; needs a decision (delete the v1 rows, or key the replace on season and week).
+4. App against production (no DBT_SCHEMA): Search "josh allen receiving yards 2024" ->
+   "7 receiving yards in 16 games", "... receiving tds 2024" -> "1 receiving TDs";
+   RAW.PLAYER_STATS 2024 REG: 7 and 1; ANALYTICS.FCT_PLAYER_GAME: 7 and 1 (was 0 and 0).
+   Award Races kicker: "model proj-ridge-v1+award-logit-v2 · published 2026-12-24 03:07
+   UTC"; the "predates" notice is gone and the quarterback-only notice shows.
+   README figures checked against PREDICTIONS: award backtest, 2026 races, all 9
+   projection rows, 89/90 and 68/90, 65-88% coverage, and mart row counts all match.
+5. The pipeline didn't fail; nothing rerun or reverted.
