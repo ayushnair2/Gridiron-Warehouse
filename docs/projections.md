@@ -217,8 +217,8 @@ top 3:
   2013; four of the twelve winners since are receivers. Older races may be teaching the
   model preferences that no longer hold.
 - **Voters weigh things it can't see**: narrative and team storylines.
-- **Known miss: Lamar Jackson, 2023.** With 2023 held out the model gave Jackson 1.9%
-  (9th of 157 candidates, 7th among quarterbacks), and ranked Jackson 13th from week 15.
+- **Known miss: Lamar Jackson, 2023.** With 2023 held out the model gave Jackson 2.0%
+  (8th of 78 candidates), and ranked Jackson 10th from week 15.
   The feature values explain it: among quarterbacks, 45 EPA (9th, z = 0.77), 4,499 yards
   (6th, z = 1.08) and 29 TDs (tied 7th, z = 0.77), against Baltimore's 13–4 record, the
   best in the field (0.765). The model puts more weight on production than on team record,
