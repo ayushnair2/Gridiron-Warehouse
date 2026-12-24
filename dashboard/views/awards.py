@@ -4,6 +4,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import awardnotes
 import components as ui
 import theme
 from components import Col
@@ -16,16 +17,10 @@ FACTOR_LABELS = {"epa_z": "EPA vs position", "yards_z": "yards vs position",
                  "is_rb": "RB", "is_rookie": "rookie"}
 SHOWN = 10
 
-MVP_ASSUMPTION = (
-    "**Read a non-quarterback's MVP estimate with care.** Since 1999 quarterbacks have won 24 times and "
-    "running backs 4; no receiver has won. The model learns that quarterbacks have an edge, but it has no "
-    "receiver to learn from, so it treats receivers like running backs. In 2014–2025, scored with each "
-    "season held out, it gave a receiver as much as 18% (Cooper Kupp, 2021), and a quarterback won every time."
-)
 QB_ONLY_SNAPSHOT = "This snapshot is from an earlier model that considered only quarterbacks for MVP."
 MVP_KNOWN_MISS = (
-    "Known miss: Lamar Jackson, 2023 MVP. With that season held out the model gave Jackson 1.9% (9th of "
-    "157 candidates), and ranked Jackson 13th from week 15. Baltimore's 13–4 was the best record in the "
+    "Known miss: Lamar Jackson, 2023 MVP. With that season held out the model gave Jackson 2.0% (8th of "
+    "78 candidates), and ranked Jackson 10th from week 15. Baltimore's 13–4 was the best record in the "
     "field, but Jackson ranked 9th among quarterbacks in EPA (45), and the model weighs production more "
     "than team record."
 )
@@ -53,9 +48,11 @@ if r.empty:
     st.info(f"No candidates published for {AWARD_LABELS[award]}.")
     st.stop()
 
+# a snapshot from before MVP considered running backs: its results are the older model's
+old_model = (races.loc[races["AWARD"] == "MVP", "POSITION_GROUP"] == "QB").all()
 qb_only = award == "MVP" and (r["POSITION_GROUP"] == "QB").all()
 if award == "MVP":
-    st.info(QB_ONLY_SNAPSHOT if qb_only else MVP_ASSUMPTION)
+    st.info(QB_ONLY_SNAPSHOT if qb_only else awardnotes.POSITION_RULE)
 
 top = r.head(SHOWN).copy()
 top["label"] = top["PLAYER_NAME"] + "  " + top["POSITION"] + " · " + top["TEAM"]
@@ -112,6 +109,8 @@ else:
                      "closer to a race in progress.")
     ui.stat_tiles(tiles)
     st.caption(text)
+    if award == "OPOY" and not old_model and (note := awardnotes.opoy_note(hist)):
+        st.warning(note)
 
 ui.section("Assumptions")
 notes = [

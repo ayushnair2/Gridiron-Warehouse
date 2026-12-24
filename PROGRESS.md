@@ -782,3 +782,12 @@ and 1 suspected issue: all fixed. 459 pytest and 76 dbt tests pass.
 Decisions for the owner: which design, merge, and the MVP field. After merging, run the
 pipeline at once: until it finishes the live site shows the old snapshot, without the new
 sections. The new code was run against that snapshot with no errors.
+
+# Progress — award-logit-v4 (2026-12-24, feature/history-analytics)
+
+- Spec committed first (docs/model-spec-v4.md): MVP field QB and RB only; penalty range
+  0.001-1000 for all three awards; nothing else changed. Run once on 2014-2025.
+- Log loss v2 / v3 / v4: MVP 1.327 / 1.308 / 1.258; OPOY 1.489 / 1.303 / 1.288; OROY 1.487 /
+  1.367 / 1.366. Against v2 the MVP and OPOY gains are one race each (2023, 2016).
+- OPOY's top pick is right in 4 of 12 seasons, against v2's 7: stated on Award Races and
+  Methods. Player pages show the measured coverage of the ranges for the player's position.

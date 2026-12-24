@@ -4,6 +4,7 @@ import altair as alt
 import statsmodels.api as sm
 import streamlit as st
 
+import awardnotes
 import components as ui
 import theme
 from components import Col
@@ -61,11 +62,14 @@ ip = latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")
 if aw.empty:
     st.caption("No award backtest published yet.")
 else:
+    st.markdown(awardnotes.POSITION_RULE)
     a = aw.sort_values("AWARD").reset_index(drop=True)
     ui.table(a, [Col("AWARD", "Award", left=True), Col("TOP1_MODEL", "Winner 1st", ".0f"),
                  Col("TOP1_EPA", "EPA ranking 1st", ".0f"), Col("TOP3_MODEL", "Winner top 3", ".0f"),
                  Col("TOP3_EPA", "EPA ranking top 3", ".0f"), Col("LOGLOSS_MODEL", "Log loss", ".3f"),
                  Col("LOGLOSS_EPA", "EPA baseline", ".3f"), Col("SEASONS", "Seasons", ".0f")])
+    if note := awardnotes.opoy_note(aw):
+        st.caption(note)
     if not ip.empty:
         i = ip.sort_values(["AWARD", "WEEK"]).reset_index(drop=True)
         ui.table(i, [Col("AWARD", "Award", left=True), Col("WEEK", "From week", ".0f"),

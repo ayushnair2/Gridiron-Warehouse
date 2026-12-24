@@ -123,14 +123,22 @@ if not proj.empty and int(proj["SEASON"].iloc[0]) == season:
                    "games and a regular role (volume floors per position) as of the published week.")
     else:
         p = p.iloc[0]
+        held = ui.range_coverage(p["POSITION_GROUP"])
 
         def proj_tile(label, key, fmt):
             return (f"{label}, projected season", format(p[f"PROJ_{key}_TOTAL"], fmt),
-                    f"80%: {ui.span(p[f'PROJ_{key}_TOTAL_LO'], p[f'PROJ_{key}_TOTAL_HI'], fmt)}"
-                    f" · {format(p[f'TOTAL_{key}'], fmt)} so far")
+                    f"range {ui.span(p[f'PROJ_{key}_TOTAL_LO'], p[f'PROJ_{key}_TOTAL_HI'], fmt)}"
+                    + (f" · held {held[key.lower()]:.0%}" if key.lower() in held else ""))
         ui.stat_tiles([proj_tile("Yards", "YARDS", ",.0f"), proj_tile("TDs", "TDS", ".1f"),
                        proj_tile("EPA", "EPA", ".1f")])
-        st.caption(ui.coverage_note() + f" {int(p['TEAM_GAMES_REMAINING'])} team games left. "
+        named = {"QB": "quarterbacks", "RB": "running backs", "WRTE": "receivers and tight ends"}[p["POSITION_GROUP"]]
+        so_far = (f"So far: {p['TOTAL_YARDS']:,.0f} yards, {p['TOTAL_TDS']:.0f} TDs, {p['TOTAL_EPA']:.1f} EPA, with "
+                  f"{int(p['TEAM_GAMES_REMAINING'])} team games left. ")
+        words = {"yards": "yards", "tds": "TDs", "epa": "EPA"}
+        rates = ", ".join(f"{held[t]:.0%} for {w}" for t, w in words.items() if t in held)
+        measured = (f"**The ranges aim to hold 80% of the time. For {named} in past seasons they held {rates}.** "
+                    if rates else "")
+        st.caption(so_far + measured + "They assume the player misses no games. "
                    "Yards, TDs and EPA combine passing, rushing and receiving.")
 
 left, right = st.columns([5, 7], gap="large")

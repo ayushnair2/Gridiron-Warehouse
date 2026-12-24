@@ -210,36 +210,31 @@ volume, and the rookie award's field is limited to verified rookies (rookie year
 the season). Labels are **winners only**: no reachable source had complete voting results
 for all three awards, so the model doesn't know how close a race was.
 
-**The MVP field is every position.** Quarterbacks won 24 of the 28 MVPs since 1999 and
-running backs 4, so the model can estimate a quarterback's edge. **No receiver has won**,
-so it can only treat receivers like running backs, and an outstanding one can get a
-sizeable estimate: 18% for Cooper Kupp in 2021 with that season held out, and 24.1% for
-Jaxon Smith-Njigba in the 2026 race. Read those with care.
-[docs/projections.md](docs/projections.md) explains why the previous version left
-non-quarterbacks out and why that changed.
+**MVP candidates are quarterbacks and running backs only**, the positions that have won since
+1999 (24 and 4 times). No receiver has, so there is nothing to base a receiver's chance on,
+and the model gives none instead of a guess. OPOY and OROY consider every position.
+[docs/projections.md](docs/projections.md) explains how the field changed.
 
 **Leave one season out**, scored on 2014–2025 (12 races per award), each by a model
 trained on the other 26 seasons. The baseline ranks candidates by total EPA.
 
 | Award | Winner ranked 1st | EPA baseline | Winner in top 3 | EPA baseline | Log loss | EPA baseline | Uniform |
 |---|---|---|---|---|---|---|---|
-| MVP | **8 / 12** | 6 / 12 | **11 / 12** | 9 / 12 | **1.308** | 1.473 | 5.038 |
-| OPOY | **4 / 12** | 2 / 12 | **11 / 12** | 2 / 12 | **1.303** | 4.097 | 5.038 |
-| OROY | 6 / 12 | 6 / 12 | **10 / 12** | 8 / 12 | **1.367** | 2.192 | 3.225 |
+| MVP | **8 / 12** | 6 / 12 | **11 / 12** | 9 / 12 | **1.258** | 1.420 | 4.332 |
+| OPOY | **4 / 12** | 2 / 12 | **11 / 12** | 2 / 12 | **1.288** | 4.097 | 5.038 |
+| OROY | 6 / 12 | 6 / 12 | **10 / 12** | 8 / 12 | **1.366** | 2.192 | 3.225 |
 
 The model ties the EPA ranking for Offensive Rookie top-1 and beats it everywhere else.
 OPOY is where it helps most: EPA alone undervalues running backs, who won 5 of the 12
 races, and receivers, who won 4.
 
-**Against the previous version**, on the same 12 races, mean log loss is lower on all
-three awards (MVP 1.327 to 1.308, OPOY 1.489 to 1.303, OROY 1.487 to 1.367). For MVP and
-OPOY **that gain is one race each**: without 2023 the new MVP model is worse (1.07
-against 0.97), and without 2016 so is the new OPOY model (1.23 against 1.13), which also
-ranks the winner first in 4 races instead of 7. Only OROY improves more broadly: better
-in 7 of 12 races, with the winner first in 6 instead of 2. The new model is used because
-every position belongs in the MVP field, not because it is proven better. Its
-specification was committed before the comparison was run, once:
-[docs/model-spec-v3.md](docs/model-spec-v3.md).
+**Against the older model** (`award-logit-v2`) on the same 12 races, mean log loss is lower on
+all three awards (MVP 1.327 to 1.258, OPOY 1.489 to 1.288, OROY 1.487 to 1.366). For MVP and
+OPOY **that gain is one race each**: without 2023 the new MVP model is worse (1.02 against
+0.97), and without 2016 so is the new OPOY model (1.22 against 1.13), whose top pick was right
+in 4 races instead of 7. Only OROY improves more broadly. Each specification was committed
+before its comparison was run, once: [v3](docs/model-spec-v3.md),
+[v4](docs/model-spec-v4.md).
 
 **From week-*k* snapshots**, which is the accuracy that applies to a race in progress:
 each 2016–2025 race scored from projected totals that never saw that season, using the
@@ -247,19 +242,20 @@ award model that never saw its winner (10 races per award).
 
 | Award | Week 6 top-1 / top-3 | Week 9 | Week 12 | Week 15 | EPA ranking, week 15 |
 |---|---|---|---|---|---|
-| MVP | 3 / 5 | 3 / 7 | 5 / 9 | 7 / 9 | 7 / 8 |
-| OPOY | 1 / 3 | 1 / 8 | 2 / 8 | 6 / 9 | 2 / 2 |
-| OROY | 3 / 6 | 3 / 7 | 3 / 8 | 4 / 10 | 6 / 8 |
+| MVP | 2 / 5 | 3 / 6 | 5 / 8 | 6 / 9 | 7 / 8 |
+| OPOY | 1 / 3 | 1 / 8 | 3 / 8 | 6 / 9 | 2 / 2 |
+| OROY | 3 / 6 | 2 / 7 | 3 / 8 | 4 / 9 | 6 / 8 |
 
-For the rookie award a plain EPA ranking still picks the winner more often from week 15.
+From week 15, a plain EPA ranking still picks the winner more often for MVP and the rookie
+award.
 
-The 2026 races as of week 15 (`award-logit-v3`):
+The 2026 races as of week 15 (`award-logit-v4`):
 
 | Award | 1st | 2nd | 3rd |
 |---|---|---|---|
-| MVP | Brock Purdy 39.2% | Jaxon Smith-Njigba 24.1% | Josh Allen 15.9% |
-| OPOY | Jahmyr Gibbs 37.7% | Jaxon Smith-Njigba 36.6% | Christian McCaffrey 6.7% |
-| OROY | Carnell Tate 36.5% | Jonah Coleman 24.5% | Emmett Johnson 16.7% |
+| MVP | Brock Purdy 44.4% | Josh Allen 19.3% | Christian McCaffrey 10.3% |
+| OPOY | Jahmyr Gibbs 38.4% | Jaxon Smith-Njigba 37.0% | Christian McCaffrey 6.3% |
+| OROY | Carnell Tate 36.7% | Jonah Coleman 24.6% | Emmett Johnson 16.7% |
 
 ## Testing
 
@@ -299,7 +295,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-459 pytest tests cover the modeling code, the ingest, the dashboard and the public
+463 pytest tests cover the modeling code, the ingest, the dashboard and the public
 snapshot, with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
@@ -558,8 +554,7 @@ per-game numbers describe players who kept playing.
 
 **Award models rest on 27 seasons, scored on 12, and on winners only.** One race moves
 the accuracy figures a lot, and without vote shares the model can't tell a landslide from
-a near miss. No receiver has won MVP, so a receiver's MVP estimate rests on treating
-receivers like running backs. The second source for each 2014–2025 winner is a different
+a near miss. Receivers get no MVP estimate, because none has won since 1999. The second source for each 2014–2025 winner is a different
 Wikipedia article, because Pro-Football-Reference and FootballDB refused automated
 access; 1999–2013 winners were checked against ESPN, Yahoo Sports or Fox Sports lists.
 

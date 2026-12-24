@@ -22,7 +22,7 @@ PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py"
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
-                     "queries", "snapshot", "passingmap", "situations", "gamepage"]
+                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
@@ -229,7 +229,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     } for i, (pid, grp) in enumerate([(ALLEN, "QB"), ("P1", "RB"), ("P2", "WRTE"), ("P3", "WRTE")])])
     awards = pd.DataFrame([{
         **SNAP, "AWARD": aw, "PLAYER_ID": f"P{i}", "PLAYER_NAME": f"Player {i}", "POSITION": "QB",
-        "POSITION_GROUP": ["QB", "WRTE", "QB"][i], "TEAM": "A", "GAMES": 17, "EPA": 100.0 - i, "YARDS": 4000.0,
+        "POSITION_GROUP": ["QB", "RB", "QB"][i], "TEAM": "A", "GAMES": 17, "EPA": 100.0 - i, "YARDS": 4000.0,
         "TDS": 30.0, "WIN_PCT": 0.7, "IS_ROOKIE": 0, "PROB": [0.6, 0.3, 0.1][i],
         "RACE_RANK": i + 1, "CONTRIB_EPA_Z": 1.2 - i, "CONTRIB_WIN_PCT": 0.4, "CONTRIB_IS_QB": 0.8,
     } for aw in ["MVP", "OPOY", "OROY"] for i in range(3)])
@@ -239,7 +239,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     totals_bt = pd.DataFrame([{**SNAP, "POSITION_GROUP": g, "TARGET": t, "COVERAGE_80": c, "N": 100,
                                "MAE_PRED": 50.0, "MAE_PACE": 60.0, "MAE_SHRUNK": 55.0,
                                "MISSED_GAMES_SHARE": 0.5}
-                              for g, t, c in [("QB", "yards", 0.647), ("QB", "epa", 0.884), ("RB", "tds", 0.774)]])
+                              for g, t, c in [("QB", "yards", 0.647), ("QB", "epa", 0.884), ("QB", "tds", 0.711), ("RB", "tds", 0.774)]])
     award_bt = pd.DataFrame([{**SNAP, "AWARD": aw, "SEASONS": 12, "TOP1_MODEL": 6, "TOP3_MODEL": 11,
                               "TOP1_EPA": 6, "TOP3_EPA": 9, "LOGLOSS_MODEL": 1.4,
                               "LOGLOSS_EPA": 1.5} for aw in ["MVP", "OPOY", "OROY"]])
@@ -421,7 +421,9 @@ def test_player_page_header_percentiles_projection_and_coverage(run_app):
     assert "3,400" in html  # pass yards tile from the season totals
     captions = " ".join(c.value for c in at.caption)
     assert "qualified QBs" in captions and "14 attempts per team game" in captions
-    assert "misses no games" in captions and "only 65%–88% of the time" in captions
+    assert "misses no games" in captions
+    # the measured coverage for this position, not a range over all of them
+    assert "held 65% for yards, 71% for TDs, 88% for EPA" in captions and "held 65%" in html
     assert at.query_params["player"] == [ALLEN]  # shareable URL keyed on player_id
 
 
@@ -498,7 +500,7 @@ def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_
 def test_mvp_race_warns_about_non_quarterback_estimates(run_app):
     at = run_app("views/awards.py")
     at.segmented_control(key="award").set_value("MVP").run()
-    assert any("no receiver has won" in i.value for i in at.info)
+    assert any("quarterbacks and running backs only" in i.value for i in at.info)
     assert any("Lamar Jackson, 2023" in c.value for c in at.caption)
 
 
@@ -599,6 +601,14 @@ def test_award_races_label_estimates_and_show_factors(run_app):
     assert any("Small sample" in w.value for w in at.warning)
 
 
+def test_opoy_says_its_top_pick_is_right_less_often_than_the_older_model(run_app):
+    at = run_app("views/awards.py")
+    at.segmented_control(key="award").set_value("OPOY").run()
+    assert any("6 of 12 test seasons" in w.value and "managed 7" in w.value for w in at.warning)
+    assert any("managed 7" in c.value for c in run_app("views/methods.py").caption)
+    assert "quarterbacks and running backs only" in _html(run_app("views/methods.py"))
+
+
 def test_award_races_flag_a_snapshot_with_only_quarterbacks(run_app, monkeypatch):
     real = _warehouse
     def qbs_only():
@@ -608,7 +618,7 @@ def test_award_races_flag_a_snapshot_with_only_quarterbacks(run_app, monkeypatch
     monkeypatch.setattr(sys.modules[__name__], "_warehouse", qbs_only)
     at = run_app("views/awards.py")
     assert any("considered only quarterbacks" in i.value for i in at.info)
-    assert not any("no receiver has won" in i.value for i in at.info)
+    assert not any("running backs only" in i.value for i in at.info)
 
 
 def test_methods_has_backtests_and_the_regression(run_app):

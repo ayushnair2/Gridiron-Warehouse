@@ -6,10 +6,10 @@ are retrained on every weekly run, and publish to `NFL_ANALYTICS.PREDICTIONS`. A
 numbers below are measured held-out results on the data as of December 24, 2026, from
 1999 through week 15 of 2026.
 
-The current versions are `proj-ridge-v2` and `award-logit-v3`. Both came with the
+The current versions are `proj-ridge-v2` and `award-logit-v4`. Both came with the
 extension of the data from 2014 back to 1999. Their specification was committed before
 either was run, and the comparison with the previous versions was run once:
-[model-spec-v3.md](model-spec-v3.md).
+[model-spec-v3.md](model-spec-v3.md) and [model-spec-v4.md](model-spec-v4.md).
 
 ## 1. Rest-of-season player projections
 
@@ -130,25 +130,14 @@ loss is the mean over the two, and its rank the better one.
 from the roster or, where that is missing (as in every 1999–2001 roster), from nflverse's
 players table. Every past winner clears these bars.
 
-**The MVP field is every position.** The previous version (`award-logit-v2`) scored only
-quarterbacks. Every MVP from 2014 to 2025 was one, so the data held no example of anyone
-else winning, and the size of a quarterback flag would have been set by the penalty
-strength instead of evidence. Leaving the others out made that assumption explicit, at
-the cost of giving them exactly 0%. The seasons back to 1999 include four running backs
-who won (Marshall Faulk 2000, Shaun Alexander 2005, LaDainian Tomlinson 2006, Adrian
-Peterson 2012) against 24 quarterbacks, so the flag can now be estimated.
-
-What the data still can't say is how voters treat a receiver, because none has won. The
-model has one flag, quarterback or not, so it treats receivers like running backs. And
-because production is standardized *within* position, a receiver far ahead of other
-receivers scores like a quarterback far ahead of other quarterbacks, less the flag. With
-each season held out, the best receiver got as much as 18% (Cooper Kupp, 2021) and 17%
-(Puka Nacua, 2025), and non-quarterbacks together averaged 14% of a race that a
-quarterback won every time. In 2026, Jaxon Smith-Njigba's projected EPA, yards and TDs
-are 3.95, 3.49 and 3.98 standard deviations above the average receiver in the field,
-which gives Smith-Njigba 24.1%, second to Brock Purdy's 39.2%. Read that as "a season
-this far ahead would win about this often if voters treated receivers like running
-backs".
+**MVP candidates are quarterbacks and running backs.** They are the only positions that
+have won since 1999: 24 and 4 winner rows (Marshall Faulk 2000, Shaun Alexander 2005,
+LaDainian Tomlinson 2006, Adrian Peterson 2012). The field has changed twice. v2 had only
+2014–2025, when every MVP was a quarterback, and scored quarterbacks alone. v3 added the
+seasons back to 1999 and let every position in, but no receiver has won, so it treated
+receivers like running backs and gave Jaxon Smith-Njigba 24% of the 2026 race. v4 leaves
+out the positions with no winner to learn from. The cost is that a receiver gets no
+estimate, though one could win. OPOY and the rookie award keep every position.
 
 **Inputs.** Kept to at most seven, because there is only one winner a season:
 - EPA, yards and TDs, each standardized within its season and position group
@@ -182,46 +171,45 @@ candidates by total EPA.
 
 | Award | Winner ranked 1st | EPA ranking | Winner in top 3 | EPA ranking | Log loss | EPA baseline |
 |---|---|---|---|---|---|---|
-| MVP | 8 / 12 | 6 / 12 | 11 / 12 | 9 / 12 | 1.308 | 1.473 |
-| OPOY | 4 / 12 | 2 / 12 | 11 / 12 | 2 / 12 | 1.303 | 4.097 |
-| OROY | 6 / 12 | 6 / 12 | 10 / 12 | 8 / 12 | 1.367 | 2.192 |
+| MVP | 8 / 12 | 6 / 12 | 11 / 12 | 9 / 12 | 1.258 | 1.420 |
+| OPOY | 4 / 12 | 2 / 12 | 11 / 12 | 2 / 12 | 1.288 | 4.097 |
+| OROY | 6 / 12 | 6 / 12 | 10 / 12 | 8 / 12 | 1.366 | 2.192 |
 
 Log loss is the average of −log(probability given to the actual winner); guessing
-uniformly across the field would score 5.04 for MVP and OPOY (about 154 candidates) and
-3.23 for the rookie award (about 25).
+uniformly across the field would score 4.33 for MVP (about 76 candidates), 5.04 for OPOY
+(154) and 3.23 for the rookie award (25).
 
-Against the previous version on the same 12 races:
+Every version on the same 12 races:
 
-| Award | Log loss v2 | v3 | Ranked 1st v2 | v3 | Top 3 v2 | v3 | Races v3 is better |
+| Award | Log loss v2 | v3 | v4 | Ranked 1st v2 | v3 | v4 | Races v4 beats v2 |
 |---|---|---|---|---|---|---|---|
-| MVP | 1.327 | **1.308** | 6 | 8 | 11 | 11 | 4 of 12 |
-| OPOY | 1.489 | **1.303** | 7 | 4 | 12 | 11 | 6 of 12 |
-| OROY | 1.487 | **1.367** | 2 | 6 | 11 | 10 | 7 of 12 |
+| MVP | 1.327 | 1.308 | **1.258** | 6 | 8 | 8 | 4 of 12 |
+| OPOY | 1.489 | 1.303 | **1.288** | 7 | 4 | 4 | 6 of 12 |
+| OROY | 1.487 | 1.367 | **1.366** | 2 | 6 | 6 | 7 of 12 |
 
-The mean is lower on all three awards, but for two of them that is one race:
-- **MVP:** 2023 (Lamar Jackson) goes from 5.23 to 3.98. Without it v3 averages 1.07
-  against v2's 0.97, because an open field takes probability from the quarterbacks who won
-  every one of these races.
-- **OPOY:** 2016 (Matt Ryan) goes from 5.38 to 2.11. Without it v3 averages 1.23 against
-  1.13, and it ranks the winner first less often.
-- **OROY** is the clearest improvement, better in 7 races.
+v4 has the lowest mean on all three, but against v2 two of the gains are one race:
+- **MVP:** without 2023 (Lamar Jackson), v4 averages 1.02 against v2's 0.97.
+- **OPOY:** without 2016 (Matt Ryan), v4 averages 1.22 against 1.13, and it ranks the winner
+  first in 4 races instead of 7.
+- **OROY** still wins without its best race, 1.40 against 1.45.
 
-Twelve races can't separate the two versions with confidence. v3 is used because every
-position belongs in the MVP field, not because it is proven better.
+Against v3, v4's MVP model is better in 8 of 12 races with no single race behind it, though
+part of that is having half as many candidates to spread probability over. Twelve races
+can't separate the versions with confidence.
 
 From week-*k* snapshots (2016–2025, 10 races per award), winner ranked 1st / in the
 top 3:
 
 | Award | Week 6 | Week 9 | Week 12 | Week 15 | EPA ranking, week 15 |
 |---|---|---|---|---|---|
-| MVP | 3 / 5 | 3 / 7 | 5 / 9 | 7 / 9 | 7 / 8 |
-| OPOY | 1 / 3 | 1 / 8 | 2 / 8 | 6 / 9 | 2 / 2 |
-| OROY | 3 / 6 | 3 / 7 | 3 / 8 | 4 / 10 | 6 / 8 |
+| MVP | 2 / 5 | 3 / 6 | 5 / 8 | 6 / 9 | 7 / 8 |
+| OPOY | 1 / 3 | 1 / 8 | 3 / 8 | 6 / 9 | 2 / 2 |
+| OROY | 3 / 6 | 2 / 7 | 3 / 8 | 4 / 9 | 6 / 8 |
 
 **Weaknesses.**
 - **Tiny sample.** 27 winners per award to learn from, 28 for MVP, and 12 races to score;
   one race changes every percentage.
-- **A receiver's MVP estimate has no precedent behind it**, as above.
+- **Receivers get no MVP estimate**, as above, though one could win.
 - **It doesn't beat a plain EPA ranking for the rookie race's top spot**: 6 of 12 each on
   final stats, and 4 of 10 against 6 from week 15. It puts the winner in its top 3 more
   often (10 of 12 against 8).
@@ -237,9 +225,10 @@ top 3:
   and Josh Allen (z 1.90 / 1.37 / 2.25), Dak Prescott and Brock Purdy all had more EPA and
   touchdowns.
 - **Winners only, no vote shares**, as above.
-- **The penalty choice hit the top of its search grid in 24 of 36 folds**, every OPOY and
-  rookie fold, so a weaker penalty might fit better. The grid was fixed in the
-  specification and wasn't widened after seeing held-out results, to avoid tuning to them.
+- **OPOY and OROY want almost no penalty.** v3's search stopped at C = 10 and every fold
+  chose it. v4 searched up to 1000, and 17 of those 24 folds chose 1000. The scores barely
+  moved, so searching further wouldn't matter; these two models are close to plain,
+  unpenalized logistic regressions.
 
 ## 3. Interview questions
 
