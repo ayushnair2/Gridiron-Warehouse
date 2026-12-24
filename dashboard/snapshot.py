@@ -1,12 +1,15 @@
 """Download and verify the weekly data snapshot published to a GitHub Release.
 
 The release holds versioned parquet files and a manifest naming each file with its
-row count and sha256. A refresh downloads the manifest, then every file it names,
+row count and sha256. A refresh downloads the manifest, then every file a page always needs,
 and checks each hash. Only when all of them verify does `current.json` (a copy of
 that manifest) get replaced, in one rename. So the app reads either the old set or
 the new set, never a mix, and a failed download leaves the last good copy in place.
 
-Standard library and pandas only: no Snowflake, no secrets.
+Files marked `lazy` (one season of plays, say) are downloaded by fetch() when a page
+first needs them, checked against the same manifest, so they can't mix sets either.
+
+Standard library only: no Snowflake, no secrets.
 """
 
 import hashlib
@@ -15,8 +18,6 @@ import os
 import tempfile
 import urllib.request
 from pathlib import Path
-
-import pandas as pd
 
 MANIFEST = "manifest.json"
 CURRENT = "current.json"
@@ -55,18 +56,25 @@ def check_manifest(m: dict) -> dict:
     return m
 
 
+def fetch(base_url: str, cache_dir: Path, entry: dict) -> Path:
+    """The local path of one manifest entry, downloading and verifying it if needed."""
+    path = cache_dir / entry["file"]
+    if path.exists() and sha256(path) == entry["sha256"]:
+        return path
+    data = _get(f"{base_url.rstrip('/')}/{entry['file']}")
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        raise ValueError(f"{entry['file']} does not match the manifest's hash")
+    _write_atomic(path, data)
+    return path
+
+
 def refresh(base_url: str, cache_dir: Path) -> dict:
     """Download the published snapshot into cache_dir and make it current. Raises on any failure."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     m = check_manifest(json.loads(_get(f"{base_url.rstrip('/')}/{MANIFEST}")))
     for f in m["files"].values():
-        path = cache_dir / f["file"]
-        if path.exists() and sha256(path) == f["sha256"]:
-            continue  # versioned names: a file already here from an earlier refresh
-        data = _get(f"{base_url.rstrip('/')}/{f['file']}")
-        if hashlib.sha256(data).hexdigest() != f["sha256"]:
-            raise ValueError(f"{f['file']} does not match the manifest's hash")
-        _write_atomic(path, data)
+        if not f.get("lazy"):
+            fetch(base_url, cache_dir, f)
     previous = current(cache_dir)
     _write_atomic(cache_dir / CURRENT, json.dumps(m).encode())
     # keep the previous set too, for a session still reading it; anything older goes
@@ -83,12 +91,6 @@ def current(cache_dir: Path) -> dict | None:
         m = check_manifest(json.loads((cache_dir / CURRENT).read_text()))
     except (OSError, ValueError):
         return None
-    if all((cache_dir / f["file"]).exists() for f in m["files"].values()):
+    if all((cache_dir / f["file"]).exists() for f in m["files"].values() if not f.get("lazy")):
         return m
     return None
-
-
-def read(cache_dir: Path, m: dict, name: str) -> pd.DataFrame | None:
-    """A dataset from the snapshot, or None if the export had nothing for it."""
-    f = m["files"].get(name)
-    return None if f is None else pd.read_parquet(cache_dir / f["file"])

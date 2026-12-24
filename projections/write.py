@@ -10,12 +10,23 @@ them, so a new model version supersedes the old one instead of sitting beside it
      new ones; any failure rolls all of it back, so the old snapshot stays whole
 """
 
+import os
+import re
 from datetime import datetime, timezone
 
 import pandas as pd
 from snowflake.connector.pandas_tools import write_pandas
 
-DATABASE, SCHEMA = "NFL_ANALYTICS", "PREDICTIONS"
+
+def _schema() -> str:
+    """PREDICTIONS in production; PREDICTIONS_SCHEMA points a dev run at its own schema."""
+    schema = os.environ.get("PREDICTIONS_SCHEMA", "PREDICTIONS")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", schema):
+        raise ValueError(f"PREDICTIONS_SCHEMA must be an unquoted Snowflake identifier, got {schema!r}")
+    return schema
+
+
+DATABASE, SCHEMA = "NFL_ANALYTICS", _schema()
 KEYS = ["season", "as_of_week"]
 
 # SQL reserved words can't be unquoted column names (write_pandas runs unquoted)

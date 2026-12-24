@@ -107,7 +107,8 @@ def _team_games() -> pd.DataFrame:
                                  "SEASON_TYPE": "REG", "OPPONENT": opp, "HOME_TEAM": home,
                                  "PLAYS": 60, "TOTAL_EPA": rng.normal(2, 6), "SUCCESS_RATE": 0.45,
                                  "PASS_EPA": 1.0, "RUSH_EPA": 1.0, "PASS_ATTEMPTS": 35,
-                                 "RUSH_ATTEMPTS": 25, "TOTAL_YARDS": 330, "TOUCHDOWNS": 3,
+                                 "RUSH_ATTEMPTS": 25, "COMPLETIONS": 22, "PASSING_YARDS": 230,
+                                 "RUSHING_YARDS": 100, "FIRST_DOWNS": 20, "TOTAL_YARDS": 330, "TOUCHDOWNS": 3,
                                  "TURNOVERS": 1})
     return pd.DataFrame(rows)
 
@@ -116,10 +117,90 @@ def _player_games(totals: pd.DataFrame) -> pd.DataFrame:
     """Every player-game. The 2026 comparison passers have flat weeks, except that
     Passer 0 gets much better in the last four, which the risers table must catch."""
     g = pd.concat([log.assign(PLAYER_ID=pid) for pid, log in _game_logs(totals).items()], ignore_index=True)
+    who = totals.drop_duplicates("PLAYER_ID").set_index("PLAYER_ID")
+    g["PLAYER_NAME"], g["POSITION"] = g["PLAYER_ID"].map(who["PLAYER_NAME"]), g["PLAYER_ID"].map(who["POSITION"])
     flat = g["PLAYER_ID"].str.fullmatch(r"QB\d") & (g["SEASON"] == 2026)
     g.loc[flat, ["DROPBACKS", "CARRIES", "TARGETS"]] = [38, 0, 0]
     g.loc[flat, "EPA"] = 2.0 + 20.0 * ((g["PLAYER_ID"] == "QB0") & (g["WEEK"] > 10))
     return g
+
+
+def _games(team_games: pd.DataFrame) -> pd.DataFrame:
+    home = team_games[team_games["TEAM"] == team_games["HOME_TEAM"]]
+    return pd.DataFrame({
+        "GAME_ID": home["GAME_ID"], "SEASON": home["SEASON"], "WEEK": home["WEEK"], "SEASON_TYPE": "REG",
+        "GAME_TYPE": "REG", "GAMEDAY": pd.Timestamp("2026-09-13"), "HOME_TEAM": home["TEAM"],
+        "AWAY_TEAM": home["OPPONENT"], "HOME_SCORE": 24, "AWAY_SCORE": 20, "OVERTIME": False,
+        "HAS_PLAYS": True}).reset_index(drop=True)
+
+
+def _game_plays(games: pd.DataFrame) -> pd.DataFrame:
+    """Forty plays a game drifting from even to a home win, with ten labelled swings."""
+    rows = []
+    for _, g in games.iterrows():
+        for i in range(40):
+            swing = 0.05 + 0.001 * i if i % 4 == 0 else 0.004
+            rows.append({"SEASON": g["SEASON"], "GAME_ID": g["GAME_ID"], "PLAY_ID": 10 * i, "QTR": i // 10 + 1,
+                         "QUARTER_SECONDS_REMAINING": 900 - 90 * (i % 10), "ELAPSED_SECONDS": 90 * i,
+                         "POSTEAM": g["HOME_TEAM"] if i % 2 else g["AWAY_TEAM"],
+                         "HOME_WP": 0.5 + 0.012 * i, "SWING": swing, "HOME_SCORE": 24 * i // 39,
+                         "AWAY_SCORE": 20 * i // 39, "SWING_RANK": 0, "DESCRIPTION": None})
+    p = pd.DataFrame(rows)
+    p["SWING_RANK"] = p.groupby("GAME_ID")["SWING"].rank(ascending=False, method="first").astype(int)
+    p.loc[p["SWING_RANK"] <= 10, "DESCRIPTION"] = "(8:21) (Shotgun) 17-J.Allen pass deep left to 14-S.Moves for 32 yards"
+    return p
+
+
+def _passing_zones(totals: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for _, t in totals[totals["POSITION"].isin(["QB", "WR"])].iterrows():
+        role, n = ("passer", 24) if t["POSITION"] == "QB" else ("receiver", 6)
+        for depth in ["behind", "short", "medium", "deep"]:
+            for direction in ["left", "middle", "right"]:
+                rows.append({"SEASON": t["SEASON"], "ROLE": role, "PLAYER_ID": t["PLAYER_ID"], "DEPTH": depth,
+                             "DIRECTION": direction, "ATTEMPTS": n, "COMPLETIONS": n // 2, "YARDS": n * 7.0,
+                             "TOUCHDOWNS": 1, "INTERCEPTIONS": 0, "EPA": n * 0.1})
+        rows.append({**rows[-1], "DEPTH": "unknown", "DIRECTION": "unknown", "ATTEMPTS": 2, "COMPLETIONS": 0})
+    z = pd.DataFrame(rows)
+    keys = ["SEASON", "ROLE", "DEPTH", "DIRECTION"]
+    league = z.groupby(keys, as_index=False).sum(numeric_only=True).assign(PLAYER_ID="LEAGUE")
+    return pd.concat([z, league], ignore_index=True)
+
+
+SPLIT_VALUES = {"down": ["1", "2", "3", "4"], "distance": ["short", "medium", "long"],
+                "red_zone": ["inside 20", "outside 20"], "quarter": ["1", "2", "3", "4", "OT"],
+                "score": ["within 8", "ahead by 9+", "behind by 9+"]}
+
+
+def _splits(totals: pd.DataFrame) -> pd.DataFrame:
+    who = [("player", {"QB": "passing", "RB": "rushing", "WR": "receiving"}[t["POSITION"]], t["PLAYER_ID"], t["SEASON"])
+           for _, t in totals.iterrows()]
+    who += [("team", role, code, y) for code in TEAM_CODES for role in ("offence", "defence") for y in (2025, 2026)]
+    return pd.DataFrame([
+        {"SEASON": y, "ENTITY": e, "ROLE": role, "ENTITY_ID": i, "SPLIT": sp, "VALUE": v, "PLAYS": 40, "EPA": 4.0,
+         "SUCCESSES": 18, "YARDS": 230, "TOUCHDOWNS": 2, "FIRST_DOWNS": 12, "PASS_ATTEMPTS": 30,
+         "COMPLETIONS": 20, "INTERCEPTIONS": 1, "SACKS": 2}
+        for e, role, i, y in who for sp, vals in SPLIT_VALUES.items() for v in vals])
+
+
+def _receiver_usage(totals: pd.DataFrame) -> pd.DataFrame:
+    w = totals[totals["TARGETS"] > 0]
+    return pd.DataFrame({
+        "PLAYER_ID": w["PLAYER_ID"], "SEASON": w["SEASON"], "GAMES_WITH_TARGET": w["GAMES"], "TARGETS": w["TARGETS"],
+        "RECEPTIONS": w["RECEPTIONS"], "RECEIVING_YARDS": w["RECEIVING_YARDS"], "AIR_YARDS": w["TARGETS"] * 9.0,
+        "TEAM_TARGETS": 500.0, "TEAM_AIR_YARDS": 4200.0, "TARGET_SHARE": w["TARGETS"] / 500,
+        "AIR_YARDS_SHARE": w["TARGETS"] * 9.0 / 4200, "DEPTH_OF_TARGET": 9.0}).reset_index(drop=True)
+
+
+def _similar(totals: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for (pos, _), g in totals.groupby(["POSITION", "SEASON"]):
+        for _, a in g.iterrows():
+            others = [b for _, b in g.iterrows() if b["PLAYER_ID"] != a["PLAYER_ID"]][:10]
+            rows += [{"PLAYER_ID": a["PLAYER_ID"], "SEASON": a["SEASON"], "SIMILARITY_RANK": k + 1,
+                      "SIMILAR_PLAYER_ID": b["PLAYER_ID"], "SIMILAR_SEASON": b["SEASON"],
+                      "DISTANCE": 0.3 + 0.1 * k} for k, b in enumerate(others)]
+    return pd.DataFrame(rows)
 
 
 def _warehouse() -> dict[str, pd.DataFrame]:
@@ -164,10 +245,15 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     team_colors = pd.read_csv(Path(__file__).resolve().parents[2] / "dbt/gridiron/seeds/teams.csv")
     team_colors.columns = [c.upper() for c in team_colors.columns]
     totals = _season_totals()
-    return {"team_games": _team_games(), "player_games": _player_games(totals),
+    team_games = _team_games()
+    games = _games(team_games)
+    return {"team_games": team_games, "player_games": _player_games(totals), "games": games,
+            "game_plays": _game_plays(games), "passing_zones": _passing_zones(totals),
+            "splits": _splits(totals), "receiver_usage": _receiver_usage(totals),
+            "similar_seasons": _similar(totals),
             "last_updated": pd.DataFrame({"TABLE_NAME": ["FCT_PLAYER_GAME"],
                                           "LAST_ALTERED": [pd.Timestamp("2026-12-23 08:54")]}),
-            "teams": teams, "qbs": qbs, "splits": splits,
+            "teams": teams, "qbs": qbs, "team_halves": splits,
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
             "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
             "AWARD_BACKTEST": award_bt, "AWARD_IN_PROGRESS_BACKTEST": award_ip,
@@ -188,10 +274,10 @@ def _route(sql: str, params, data: dict, predictions_exist: bool,
                 return data[table]
     marker = re.search(r"-- q:(\w+)", sql)
     if marker:
-        return {"season_totals": data["season_totals"], "teams": data["team_colors"],
-                "team_games": data["team_games"], "player_games": data["player_games"],
-                "qb_seasons": data["qbs"], "team_splits": data["splits"],
-                "last_updated": data["last_updated"]}[marker.group(1)]
+        name = marker.group(1)
+        df = data[{"teams": "team_colors", "qb_seasons": "qbs", "team_splits": "team_halves"}.get(name, name)]
+        season = re.search(r"where season = (\d+) order by [^)]*$", sql)  # one season of a large dataset
+        return df[df["SEASON"] == int(season.group(1))].reset_index(drop=True) if season else df
     raise AssertionError(f"the fake warehouse has no route for this query:\n{sql}")
 
 
@@ -199,7 +285,8 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
              empty: bool = False) -> types.ModuleType:
     data = _warehouse()
     if empty:  # a fresh warehouse: tables exist, no rows
-        for name in ["season_totals", "team_games", "player_games", "qbs", "splits"]:
+        for name in ["season_totals", "team_games", "player_games", "qbs", "splits", "team_halves", "games",
+                     "game_plays", "passing_zones", "receiver_usage", "similar_seasons"]:
             data[name] = data[name].iloc[0:0]
 
     class Cursor:

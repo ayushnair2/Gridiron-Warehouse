@@ -2,8 +2,8 @@
 -- player, season and season type: passing yards and TDs, rushing yards and TDs, and
 -- receiving TDs. receiving yards are left out on purpose: on plays with two or more
 -- laterals, play-by-play names only the last lateral receiver, so the middle player's
--- yards can't be credited (46 player-games, 293 yards across 2014-2026), and two games
--- differ between the two nflverse sources themselves
+-- yards can't be credited, and a few games differ between the two nflverse sources
+-- themselves (docs/coverage.md has the counts by season)
 with facts as (
 
     select
@@ -39,8 +39,16 @@ full outer join official o
     on f.player_id = o.player_id
     and f.season = o.season
     and f.season_type = o.season_type
-where coalesce(f.passing_yards, 0) <> coalesce(o.passing_yards, 0)
+where (coalesce(f.passing_yards, 0) <> coalesce(o.passing_yards, 0)
    or coalesce(f.passing_tds, 0) <> coalesce(o.passing_tds, 0)
    or coalesce(f.rushing_yards, 0) <> coalesce(o.rushing_yards, 0)
    or coalesce(f.rushing_tds, 0) <> coalesce(o.rushing_tds, 0)
-   or coalesce(f.receiving_tds, 0) <> coalesce(o.receiving_tds, 0)
+   or coalesce(f.receiving_tds, 0) <> coalesce(o.receiving_tds, 0))
+  -- one play the sources credit differently: in 2004_14_NO_DAL a receiver threw a second,
+  -- illegal pass, and play-by-play names him as the passer of the quarterback's 14 yards
+  and not (
+      coalesce(f.season, o.season) = 2004
+      and coalesce(f.season_type, o.season_type) = 'REG'
+      and coalesce(f.player_id, o.player_id) in ('00-0008561', '00-0016193')
+      and abs(coalesce(f.passing_yards, 0) - coalesce(o.passing_yards, 0)) = 14
+  )

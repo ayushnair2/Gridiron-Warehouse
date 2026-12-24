@@ -109,8 +109,9 @@ ui.percentile_legend()
 ui.section("EPA trend", f"{ROLLING}-game rolling average of EPA per game, by game number in the regular season")
 frames = []
 for k in sel:
-    g = game_log(rows.at[k, "player_id"])
-    g = g[(g["season"] == rows.at[k, "season"]) & (g["season_type"] == "REG")].sort_values("week").reset_index(drop=True)
+    g = game_log(rows.at[k, "player_id"], int(rows.at[k, "season"]))
+    if not g.empty:
+        g = g[g["season_type"] == "REG"].reset_index(drop=True)
     if g.empty:
         continue
     g["game_no"] = range(1, len(g) + 1)

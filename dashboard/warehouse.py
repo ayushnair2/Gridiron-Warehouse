@@ -115,10 +115,11 @@ def snapshot_status() -> SnapshotStatus:
     return status
 
 
-@st.cache_data(show_spinner=False, max_entries=64)
-def _read_file(name: str) -> pd.DataFrame:
-    # keyed by the versioned file name, so a new snapshot is a new cache entry
-    return pd.read_parquet(SNAPSHOT_DIR / name)
+@st.cache_data(show_spinner=False, max_entries=12)
+def _read_file(name: str, _entry: dict) -> pd.DataFrame:
+    # keyed by the content-hashed file name, so new data is a new cache entry. few
+    # entries: a season of plays is the largest frame, and parquet re-reads in milliseconds
+    return pd.read_parquet(snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, _entry))
 
 
 # --- both --------------------------------------------------------------------------
@@ -131,11 +132,16 @@ def _version() -> str:
     return m["exported_at"] if m else ""
 
 
-def dataset(name: str) -> pd.DataFrame | None:
-    """One dataset from queries.DATASETS; None for a predictions table never written."""
+def dataset(name: str, season: int | None = None) -> pd.DataFrame | None:
+    """One dataset from queries.py (one season of it, for SEASON_DATASETS).
+
+    None means "not published": a predictions table never written, or a dataset newer
+    than the snapshot being served. Pages say so rather than failing.
+    """
     if SOURCE == "snowflake":
+        sql = queries.DATASETS[name] if season is None else queries.season_sql(name, season)
         try:
-            return query(queries.DATASETS[name])
+            return query(sql)
         except Exception as e:
             # a fresh warehouse has no PREDICTIONS tables yet; only that reads as no data,
             # so a permissions or network failure still surfaces
@@ -145,8 +151,18 @@ def dataset(name: str) -> pd.DataFrame | None:
     m = snapshot_status().manifest
     if m is None:
         raise RuntimeError("No data snapshot is available.")
+    if season is None:
+        f = m["files"].get(name)
+        return None if f is None else _read_file(f["file"], f)
+    f = m["files"].get(f"{name}/{int(season)}")
+    if f is not None:
+        return _read_file(f["file"], f)
+    # snapshots published before the season split hold the dataset in one file
     f = m["files"].get(name)
-    return None if f is None else _read_file(f["file"])
+    if f is None:
+        return None
+    df = _read_file(f["file"], f)
+    return df[df["SEASON"] == int(season)].reset_index(drop=True)
 
 
 def _lower(df: pd.DataFrame) -> pd.DataFrame:
@@ -183,24 +199,57 @@ def teams() -> pd.DataFrame:
     return _teams(_version())
 
 
-@st.cache_data(ttl=TTL, show_spinner=False)
-def _player_games(version: str) -> pd.DataFrame:
-    return _lower(dataset("player_games"))
+def _optional(name: str, season: int | None = None) -> pd.DataFrame:
+    df = dataset(name, season)
+    return pd.DataFrame() if df is None else _lower(df)
 
 
-def game_log(player_id: str) -> pd.DataFrame:
-    g = _player_games(_version())
-    return (g[g["player_id"] == player_id].drop(columns="player_id")
-            .sort_values(["season", "week"]).reset_index(drop=True))
+def player_games(season: int) -> pd.DataFrame:
+    """Every player-game of one season, playoffs included."""
+    return _optional("player_games", season)
+
+
+def game_log(player_id: str, season: int) -> pd.DataFrame:
+    g = player_games(season)
+    return g[g["player_id"] == player_id].drop(columns="player_id").sort_values("week").reset_index(drop=True)
 
 
 def player_weeks(season: int) -> pd.DataFrame:
     """Regular-season weeks of one season: plays (dropbacks + carries + targets) and EPA."""
-    g = _player_games(_version())
-    g = g[(g["season"] == int(season)) & (g["season_type"] == "REG")]
+    g = player_games(season)
+    g = g[g["season_type"] == "REG"]
     return pd.DataFrame({"player_id": g["player_id"], "week": g["week"], "team": g["team"],
                          "plays": g["dropbacks"] + g["carries"] + g["targets"],
                          "epa": g["epa"]}).reset_index(drop=True)
+
+
+def games() -> pd.DataFrame:
+    """Every played game since 1999. Empty if the snapshot predates game pages."""
+    return _optional("games")
+
+
+def game_plays(season: int, game_id: str) -> pd.DataFrame:
+    """Win probability by play for one game, in order."""
+    p = _optional("game_plays", season)
+    return p if p.empty else p[p["game_id"] == game_id].sort_values("play_id").reset_index(drop=True)
+
+
+def passing_zones(season: int) -> pd.DataFrame:
+    """Throws by depth and direction (2006 on), for every passer, receiver and 'LEAGUE'."""
+    return _optional("passing_zones", season)
+
+
+def splits(season: int) -> pd.DataFrame:
+    """Plays by situation for players and teams."""
+    return _optional("splits", season)
+
+
+def receiver_usage() -> pd.DataFrame:
+    return _optional("receiver_usage")
+
+
+def similar_seasons() -> pd.DataFrame:
+    return _optional("similar_seasons")
 
 
 @st.cache_data(ttl=TTL, show_spinner=False)
@@ -218,7 +267,8 @@ def team_games() -> pd.DataFrame:
 
 
 def qb_seasons() -> pd.DataFrame:
-    return dataset("qb_seasons")
+    df = dataset("qb_seasons")
+    return pd.DataFrame(columns=["SEASON", "TEAM_GAMES"]) if df is None else df
 
 
 def team_splits() -> pd.DataFrame:

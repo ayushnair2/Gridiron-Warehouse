@@ -3,8 +3,9 @@
     python snapshot/export.py --out <dir>
 
 Runs each query in dashboard/queries.py (the app's own SQL, not a copy) and writes
-its result to <name>.<export time>.parquet. Versioned names mean a new export never
-overwrites a file the published manifest still points at. manifest.json is written
+its result to <name>[.<season>].<hash>.parquet. The hash is of the content, so a new
+export never overwrites a file the published manifest still points at, and a season
+that hasn't changed keeps its name and isn't uploaded again. manifest.json is written
 last, listing each file's rows, bytes and sha256, the season and week the data runs
 through, and the model versions in the PREDICTIONS tables.
 """
@@ -31,9 +32,17 @@ def export(conn, out: Path, now: datetime | None = None) -> dict:
     for old in [*out.glob("*.parquet"), out / snapshot.MANIFEST]:
         old.unlink(missing_ok=True)
     now = now or datetime.now(timezone.utc).replace(microsecond=0)
-    token = now.strftime("%Y%m%dT%H%M%SZ")
     cur = conn.cursor()
     files, frames = {}, {}
+
+    def write(key: str, df, **extra) -> None:
+        tmp = out / "writing.parquet"
+        df.to_parquet(tmp, index=False)
+        digest = snapshot.sha256(tmp)
+        path = tmp.rename(out / f"{key.replace('/', '.')}.{digest[:16]}.parquet")
+        files[key] = {"file": path.name, "rows": len(df), "bytes": path.stat().st_size,
+                      "sha256": digest, **extra}
+
     for name, sql in queries.DATASETS.items():
         try:
             df = cur.execute(sql).fetch_pandas_all()
@@ -42,11 +51,13 @@ def export(conn, out: Path, now: datetime | None = None) -> dict:
             if name in queries.PREDICTION_TABLES and "does not exist" in str(e):
                 continue
             raise
-        path = out / f"{name}.{token}.parquet"
-        df.to_parquet(path, index=False)
-        files[name] = {"file": path.name, "rows": len(df), "bytes": path.stat().st_size,
-                       "sha256": snapshot.sha256(path)}
+        write(name, df, **({"lazy": True} if name in queries.LAZY else {}))
         frames[name] = df
+    for season in sorted(frames["team_games"]["SEASON"].unique()):
+        for name in queries.SEASON_DATASETS:
+            df = cur.execute(queries.season_sql(name, season)).fetch_pandas_all()
+            if len(df):  # passing zones start in 2006
+                write(f"{name}/{int(season)}", df, lazy=True)
     season, week = teamstats.current_week(frames["team_games"].rename(columns=str.lower))
     manifest = {
         "format": snapshot.FORMAT,
@@ -73,9 +84,15 @@ def main() -> None:
         m = export(conn, args.out)
     finally:
         conn.close()
-    print(f"exported {len(m['files'])} datasets through week {m['week']} of {m['season']}")
-    for name, f in m["files"].items():
-        print(f"  {name}: {f['rows']} rows, {f['bytes']:,} bytes -> {f['file']}")
+    print(f"exported {len(m['files'])} files through week {m['week']} of {m['season']}")
+    groups = {}
+    for key, f in m["files"].items():
+        g = groups.setdefault(key.split("/")[0], [0, 0, 0])
+        g[0], g[1], g[2] = g[0] + 1, g[1] + f["rows"], g[2] + f["bytes"]
+    for name, (n, rows, size) in groups.items():
+        print(f"  {name}: {n} file(s), {rows} rows, {size:,} bytes")
+    startup = sum(f["bytes"] for f in m["files"].values() if not f.get("lazy"))
+    print(f"total {sum(f['bytes'] for f in m['files'].values()):,} bytes, {startup:,} at app startup")
     print(f"model versions: {m['model_versions']}")
 
 

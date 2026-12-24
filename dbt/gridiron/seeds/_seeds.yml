@@ -4,10 +4,12 @@ seeds:
   - name: award_winners
     description: >
       AP MVP, Offensive Player of the Year and Offensive Rookie of the Year winners,
-      2014-2025. Winners only: no reachable source had complete voting results for
-      all three awards, so vote share is not recorded. Each winner was read from the
-      per-award Wikipedia list (source_url) and checked against that season's
-      Wikipedia article (verify_url). player_id comes from the season's roster.
+      1999-2025. Winners only: no reachable source had complete voting results for
+      all three awards, so vote share is not recorded. A shared award has one row per
+      winner (only the 2003 MVP: Manning and McNair). Each winner was read from the
+      per-award Wikipedia list (source_url) and checked against a second page
+      (verify_url): ESPN, AP or Fox for 1999-2013, the season's Wikipedia article for
+      2014-2025. player_id comes from the season's roster; teams use current codes.
     config:
       column_types:
         season: integer
@@ -18,13 +20,14 @@ seeds:
             combination_of_columns:
               - season
               - award
+              - player_id
     columns:
       - name: season
         tests:
           - not_null
           - dbt_utils.accepted_range:
               arguments:
-                min_value: 2014
+                min_value: 1999
                 max_value: 2025
       - name: award
         tests:

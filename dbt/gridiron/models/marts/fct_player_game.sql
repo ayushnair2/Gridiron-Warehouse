@@ -56,7 +56,10 @@ rush_credits as (
         game_id, season, week, season_type, posteam, defteam,
         0,
         lateral_rushing_yards,
-        iff(rush_touchdown = 1 and td_player_id = lateral_rusher_player_id, 1, 0),
+        -- a player can be their own lateral (an aborted snap picked back up): the touchdown is
+        -- already counted above
+        iff(rush_touchdown = 1 and td_player_id = lateral_rusher_player_id
+            and lateral_rusher_player_id is distinct from rusher_player_id, 1, 0),
         null,
         null
     from {{ ref('stg_pbp') }}
@@ -100,6 +103,7 @@ receive_credits as (
         complete_pass,
         receiving_yards as yards,
         iff(pass_touchdown = 1 and coalesce(td_player_id, receiver_player_id) = receiver_player_id, 1, 0) as tds,
+        air_yards,
         epa,
         success
     from {{ ref('stg_pbp') }}
@@ -115,7 +119,9 @@ receive_credits as (
         0,
         0,
         lateral_receiving_yards,
-        iff(pass_touchdown = 1 and td_player_id = lateral_receiver_player_id, 1, 0),
+        iff(pass_touchdown = 1 and td_player_id = lateral_receiver_player_id
+            and lateral_receiver_player_id is distinct from receiver_player_id, 1, 0),
+        null,
         null,
         null
     from {{ ref('stg_pbp') }}
@@ -139,6 +145,8 @@ receiving as (
         sum(complete_pass) as receptions,
         sum(yards) as receiving_yards,
         sum(tds) as receiving_tds,
+        -- null, not zero, before 2006: the source has no air yards for those seasons
+        sum(air_yards) as receiving_air_yards,
         sum(epa) as receiving_epa,
         avg(epa) as receiving_epa_per_play,
         avg(success) as receiving_success_rate
@@ -180,6 +188,7 @@ select
     receiving.receptions,
     receiving.receiving_yards,
     receiving.receiving_tds,
+    receiving.receiving_air_yards,
     receiving.receiving_epa,
     receiving.receiving_epa_per_play,
     receiving.receiving_success_rate

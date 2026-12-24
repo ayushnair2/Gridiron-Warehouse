@@ -155,8 +155,7 @@ with left:
 
 with right:
     ui.section("EPA by game", f"bars = game · line = {ROLLING}-game average")
-    g = game_log(pid)
-    g = g[g["season"] == season].reset_index(drop=True)
+    g = game_log(pid, season)
     if g.empty:
         st.info("No games for this season.")
     else:
