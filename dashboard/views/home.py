@@ -24,7 +24,10 @@ st.markdown(
     f'<b>{updated:%b %-d, %Y %H:%M} UTC</b></div>' if updated is not None else
     f'<div class="gw-kicker">Regular season through week <b>{week}</b></div>', unsafe_allow_html=True)
 
-slot = st.container()  # the question box goes here once search exists
+question = st.text_input("Ask a question", key="home_q", max_chars=160,
+                         placeholder="most passing yards 2024 · Allen vs Mahomes 2025 · best offense 2023")
+if question.strip():
+    st.switch_page("views/search.py", query_params={"q": question})
 seasons = season_table()
 index = metrics.player_index(seasons)
 pid = st.selectbox("Find a player", index.index.tolist(), index=None,

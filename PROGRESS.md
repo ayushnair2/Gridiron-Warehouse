@@ -520,3 +520,28 @@ margin), duplicate end labels on the trend chart (concatenated frames shared ind
 values) and colliding end labels (now pushed apart), a duplicate chart legend,
 team title under its season picker. Gendered pronouns removed from UI copy, docs and
 comments. 112 pytest pass.
+
+## Part 4: search — done
+
+dashboard/search.py parses a question into one of: leaders, player_seasons,
+player_season, compare, team_rank, team_season, or ambiguous / unknown_name /
+unsupported. Answers are pandas over the cached season and team tables: no SQL is
+built from user text, and search runs no queries. Rules:
+- season: a 4-digit year (refused outside the loaded range), "this season", or the
+  current season with a note; "top N" capped at 25.
+- stats: a closed vocabulary of 36 phrases; a misspelling within 0.86 similarity of a
+  phrase of 6+ characters is corrected and the correction shown. Rates and "fewest"
+  lists use qualified players.
+- names: exact full name (punctuation, case and Jr./II suffixes ignored), or a last
+  name narrowed by the stated season, then the position in play, then qualification,
+  each step reported ("'allen' → Josh Allen (the only one with 2025 games, at QB,
+  qualified)"). Still more than one → options. A last name after a non-matching first
+  name ("patrik mahomes", "kyle mahomes") → "did you mean", never an answer.
+- out of scope (kickers, tackles, playoffs, defensive sacks, weather...) → says why
+  and suggests examples. Defensive sacks get a pointer to "sacks taken".
+Tests: 61 unit tests over 62 questions (tests/dashboard/test_search.py), plus 7
+page tests: answer + interpretation + table, options for an ambiguous name, examples
+with no question, the Home box routing to Search, and three injection strings that
+render escaped and never appear in any SQL the fake database received. Found by the
+tests and fixed: a wrong first name was silently ignored when the last name was unique,
+and "...; delete from teams" was read as a team ranking. 182 pytest pass.

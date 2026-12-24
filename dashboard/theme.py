@@ -175,6 +175,11 @@ table.gw-table {{ border-collapse: separate; border-spacing: 0; width: 100%; fon
 .gw-sw {{ display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px;
   vertical-align: 0; }}
 .gw-dim {{ color: var(--text-2); }}
+.gw-answer {{ font-size: {FS['lg']}px; font-weight: 600; color: var(--text); line-height: 1.4;
+  margin: 4px 0 10px; max-width: 70ch; }}
+.gw-options {{ margin: 0 0 8px 1.1em; padding: 0; }}
+.gw-options li {{ margin: 2px 0; }}
+.gw-options a, .gw-legend a, .gw-kicker a {{ color: var(--accent); }}
 
 @media (max-width: 640px) {{
   .block-container {{ padding-left: 16px; padding-right: 16px; padding-top: 3.6rem; }}

@@ -14,6 +14,7 @@ ui.apply_theme()
 pages = {
     "Gridiron": [
         st.Page("views/home.py", title="Home", url_path="home", default=True),
+        st.Page("views/search.py", title="Search", url_path="search"),
         st.Page("views/teams.py", title="Teams", url_path="teams"),
     ],
     "Players": [

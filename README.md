@@ -167,7 +167,7 @@ This was checked with a deliberately failing test attached to `stg_pbp`.
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
-84 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
+182 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
 with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
@@ -178,7 +178,11 @@ with no Snowflake needed:
 - **Ingest publish:** a row-count mismatch, an empty table, a dropped column or a
   retyped column all stop the run before any swap; existing tables are swapped and the
   old copy dropped, and a first-ever load renames instead.
-- **Dashboard:** Streamlit's AppTest renders all seven pages against a fake database
+- **Search:** 61 tests over 62 questions: leaders, player seasons, compares, team
+  rankings, stat typos, misspelled and ambiguous names, out-of-scope questions and
+  injection attempts. Page tests check that answers are escaped and that no executed
+  SQL contains the user's text.
+- **Dashboard:** Streamlit's AppTest renders all ten pages against a fake database
   (which the tests prove is the only one reached: they pass with Snowflake credentials
   set to an unreachable account). Cases: no predictions yet, any other database error
   surfacing instead of reading as "no data", an empty explorer result, a player with one
@@ -280,23 +284,35 @@ counts for those teams came out as zero.
 
 ## Dashboard
 
-`uv run streamlit run dashboard/app.py`. Seven pages under one theme
-([dashboard/theme.py](dashboard/theme.py)): dark background, one accent colour, a fixed
-type scale and tabular numerals.
+`uv run streamlit run dashboard/app.py` (set `DBT_SCHEMA` to preview another dbt build).
+Ten pages under one theme ([dashboard/theme.py](dashboard/theme.py)): dark background,
+one accent colour, a fixed type scale and tabular numerals. Tables, tiles, percentile
+bars and charts are shared components, so pages don't style themselves.
 
-- **Explorer:** pick a season, position, teams and a minimum volume per team game.
-  A scatter of any two metrics (median lines, team-coloured dots, names on standouts
-  only) sits above a sortable leaderboard. Each metric cell shows `value · percentile`,
-  shaded against the NFL-qualified players at that position and season, so a cell's
-  colour doesn't change when the team filter does. A row or a dot opens the player.
-- **Player:** search by name (position, team and season shown, so duplicate names are
-  clear), keyed on `player_id`, with a shareable `?player=<id>&season=<year>` URL.
-  Header with a jersey-number badge in team colours, stat tiles, percentile bars against
-  qualified players at the position (qualifier and group size stated), game-by-game EPA
-  with a 4-game rolling average, career table, and the rest-of-season projection with
-  its coverage warning.
-- **Projections, Award Races, Team EPA, QB Efficiency, Early vs Late:** the original tabs,
-  moved unchanged.
+- **Home:** the season and last complete week, when the data last changed, a question
+  box and a player search, top-5 leaders, award favourites (model estimates), and the
+  biggest risers in EPA per play over the last four weeks.
+- **Search:** plain questions such as "most passing yards 2024", "Lamar Jackson EPA by
+  season", "Allen vs Mahomes 2025" or "best offense 2023", answered with a sentence and a
+  table or chart. Rule-based: a fixed set of query types, a closed stat vocabulary, and
+  answers computed from data already loaded, so user text never reaches SQL. The
+  interpretation is always shown; an ambiguous name lists the options and a misspelled
+  one gets suggestions rather than an answer.
+- **Player:** search keyed on `player_id`, shareable `?player=<id>&season=<year>` URL,
+  jersey-number badge in team colours, ranked stat tiles, percentile bars against
+  qualified players at the position, game-by-game EPA with a 4-game rolling average,
+  career table, and the rest-of-season projection with its coverage warning.
+- **Compare:** 2–4 player-seasons at one position, any seasons, side by side with
+  percentiles and an overlaid EPA trend; shareable URL.
+- **Explorer:** a scatter of any two metrics above a ranked leaderboard; each metric
+  cell shows the value and its percentile among qualified players.
+- **Teams:** offence against defence for all 32, rankings, and a page per team with its
+  weekly trend and top players. Defence is the opponent's offensive row in the same
+  games, so it is EPA per play allowed.
+- **Award Races, Projections, Methods, QB Efficiency:** model estimates with their
+  main factors, held-out accuracy and assumptions; projected season totals; backtests,
+  definitions and the early-vs-late regression; and the original QB table, kept because
+  CPOE appears nowhere else.
 
 Rules the components follow: team colours identify a team and never encode a value;
 percentiles use a blue–gray–red scale whose poles stay distinct under every common

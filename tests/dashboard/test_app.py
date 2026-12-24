@@ -16,11 +16,12 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
-PAGES = ["views/home.py", "views/teams.py", "views/player.py", "views/compare.py",
+PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
          "views/explorer.py", "views/qb.py", "views/awards.py", "views/projections.py",
          "views/methods.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
-DASHBOARD_MODULES = ["warehouse", "components", "metrics", "theme", "charts", "teamstats"]
+EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
+DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
@@ -58,8 +59,9 @@ def _season_totals() -> pd.DataFrame:
         # same name, same position: only team and id tell them apart
         _season_row(WILLIAMS_LAC, "Mike Williams", "WR", 2026, "LAC", 14, jersey=81, targets=90,
                     receptions=60, receiving_yards=910, receiving_tds=7, receiving_epa=25.0),
+        # both qualify (1.875 receptions per team game), so the name can't be narrowed
         _season_row(WILLIAMS_NYJ, "Mike Williams", "WR", 2026, "NYJ", 14, jersey=18, targets=40,
-                    receptions=22, receiving_yards=260, receiving_tds=1, receiving_epa=-3.0),
+                    receptions=30, receiving_yards=260, receiving_tds=1, receiving_epa=-3.0),
     ]
     for i in range(6):  # comparison groups
         rows.append(_season_row(f"QB{i}", f"Passer {i}", "QB", 2026, "KC", 14, dropbacks=450 + 10 * i,
@@ -211,6 +213,7 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
 
     class Cursor:
         def execute(self, sql, params=None):
+            EXECUTED.append(sql)
             self.result = _route(sql, params, data, predictions_exist, predictions_error)
             return self
 
@@ -246,6 +249,7 @@ def run_app(monkeypatch):
             monkeypatch.delitem(sys.modules, mod, raising=False)
         st.cache_data.clear()  # query() results would otherwise leak between tests
         st.cache_resource.clear()  # and so would the shared connection
+        EXECUTED.clear()
         at = AppTest.from_file(APP, default_timeout=60)
         for k, v in (params or {}).items():
             at.query_params[k] = v
@@ -479,3 +483,44 @@ def test_methods_has_backtests_and_the_regression(run_app):
     assert not _errors(at), _errors(at)
     html = _html(at)
     assert "Ridge MAE" in html and "Winner 1st" in html and "Slope" in html
+
+
+def test_search_without_a_question_offers_examples(run_app):
+    at = run_app("views/search.py")
+    assert not _errors(at), _errors(at)
+    assert "search?q=most%20passing%20yards%202024" in _html(at)
+
+
+def test_search_answers_with_interpretation_headline_and_table(run_app):
+    at = run_app("views/search.py", {"q": "most passing yards 2026"})
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "Interpreted as: <b>Leaders · passing yards · 2026 regular season" in html
+    assert "Josh Allen led the league in passing yards in 2026" in html
+    assert 'class="gw-table"' in html
+
+
+def test_search_lists_options_for_an_ambiguous_name(run_app):
+    at = run_app("views/search.py", {"q": "mike williams 2026"})
+    html = _html(at)
+    assert "matches 2 players" in html
+    assert f"player?player={WILLIAMS_LAC}" in html and f"player?player={WILLIAMS_NYJ}" in html
+
+
+@pytest.mark.parametrize("q", ["<script>alert(1)</script>", "'; drop table fct_player_game; --",
+                               "Robert'); DROP TABLE Students;--"])
+def test_search_escapes_input_and_never_puts_it_in_sql(run_app, q):
+    at = run_app("views/search.py", {"q": q})
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "<script>" not in html
+    assert EXECUTED, "the page should have run its fixed queries"
+    for sql in EXECUTED:
+        assert "drop table" not in sql.lower() and "script" not in sql.lower()
+
+
+def test_home_question_box_goes_to_search(run_app):
+    at = run_app("views/home.py")
+    at.text_input(key="home_q").input("best offense 2026").run()
+    assert not _errors(at), _errors(at)
+    assert at.title[0].value == "Search"
