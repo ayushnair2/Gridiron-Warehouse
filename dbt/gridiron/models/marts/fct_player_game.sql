@@ -31,7 +31,7 @@ with passing as (
 ),
 
 -- a lateral on a run credits the yards and touchdown the receiving player gained to
--- him, as nflverse's player stats do; the attempt and the play's EPA stay with the
+-- that player, as nflverse's player stats do; the attempt and the play's EPA stay with the
 -- ball carrier on the snap, and a touchdown goes to whoever scored it (td_player_id)
 rush_credits as (
 

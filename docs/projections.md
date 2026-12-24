@@ -9,7 +9,7 @@ numbers below are measured held-out results from the run on December 23, 2026.
 
 **What it predicts.** For a quarterback, running back, wide receiver or tight end,
 standing after week *k* of a season: how much EPA, how many yards and how many
-touchdowns per game he'll produce for the rest of the regular season. Yards, TDs and
+touchdowns per game the player will produce for the rest of the regular season. Yards, TDs and
 EPA add up passing, rushing and receiving, so one definition works for every position.
 
 **Inputs.** Only things known after week *k*:
@@ -61,7 +61,7 @@ plays every remaining game; there's no injury model.
 | WR/TE | yards/game | **15.1** | 16.6 | 15.9 | 0.388 | 0.804 |
 
 *Pace* is the player's per-game rate so far. *Shrunk pace* pulls that rate toward the
-position average, more strongly the fewer games he has played — a hard baseline,
+position average, more strongly the fewer games the player has played — a hard baseline,
 because it's what a careful analyst would do by hand.
 
 Ridge beats pace on all nine and shrunk pace on seven. On QB and RB EPA it loses to
@@ -105,11 +105,11 @@ season. Every past winner clears these bars.
 **MVP is a quarterback-only race.** Every MVP from 2014 to 2025 was a quarterback, so
 the data hold no example of anyone else winning and can't estimate how likely it is.
 The first version still let every position in, with a QB flag as a feature. That
-gave Jaxon Smith-Njigba 8.9% of the 2026 race: his EPA, yards and TD z-scores (3.96,
+gave Jaxon Smith-Njigba 8.9% of the 2026 race: Smith-Njigba's EPA, yards and TD z-scores (3.96,
 3.51, 3.97 against other receivers) were beyond any winner's in the training data,
 and because production is standardized *within* position, the best receiver by a wide
 margin scored like the best quarterback by a wide margin. The QB flag was the only thing
-holding him back, and with no non-QB winners to pin it down its size was set by the
+holding that score back, and with no non-QB winners to pin it down its size was set by the
 penalty strength. Limiting the field to quarterbacks makes the assumption explicit
 instead of leaving it to a coefficient. The cost: a non-QB gets exactly 0%, though one
 could win. OPOY and the rookie award keep every position.
@@ -117,8 +117,8 @@ could win. OPOY and the rookie award keep every position.
 **Inputs.** Kept to at most seven, because there are only 12 winners per award:
 - EPA, yards and TDs, each standardized within its season and position group
 - team win percentage from the schedule
-- for OPOY and the rookie award, whether he's a QB or an RB (WR/TE is the baseline)
-- for MVP and OPOY, whether he's a rookie
+- for OPOY and the rookie award, whether the player is a QB or an RB (WR/TE is the baseline)
+- for MVP and OPOY, whether the player is a rookie
 
 Standardizing within season and position group matters for two reasons: a QB's 4,500
 yards and an RB's 2,000 aren't comparable raw numbers, and the season grew from 16 to
@@ -180,12 +180,12 @@ top 3:
   of 12 — though it puts the winner in its top 3 more often (11 against 8).
 - **Voters weigh things it can't see**: narrative and team storylines. The convention
   that MVP goes to a quarterback is built in as the field definition.
-- **Known miss: Lamar Jackson, 2023.** With 2023 held out the model gave him 0.6%
-  (7th of 36 quarterbacks) and from week 15, 0.1% (8th). His feature values explain it:
+- **Known miss: Lamar Jackson, 2023.** With 2023 held out the model gave Jackson 0.6%
+  (7th of 36 quarterbacks) and from week 15, 0.1% (8th). The feature values explain it:
   45 EPA (9th, z = 0.77), 4,499 yards (6th, z = 1.08) and 29 TDs (tied 8th,
   z = 0.77), against Baltimore's 13–4 record, the best in the field (0.765). The model
   puts more weight on production than on team record, and Josh Allen (z 1.90 / 1.37 /
-  2.25), Dak Prescott and Brock Purdy all out-produced him.
+  2.25), Dak Prescott and Brock Purdy all out-produced Jackson.
 - **Winners only, no vote shares**, as above.
 - **The penalty choice hit the top of its search grid in 2 of 36 folds** (both OPOY), so a
   slightly weaker penalty might fit better. The grid wasn't widened after seeing

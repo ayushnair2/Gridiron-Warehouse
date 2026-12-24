@@ -137,7 +137,7 @@ def _fmt(v, fmt) -> str:
 def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
           links: pd.Series | None = None, swatches: pd.Series | None = None,
           highlight: pd.Series | None = None, rank: bool = False,
-          max_height: int | None = None) -> None:
+          max_height: int | None = None, bold: pd.DataFrame | None = None) -> None:
     """A dense HTML table, sorted by the caller.
 
     - the first column sticks while the table scrolls sideways on a phone
@@ -145,6 +145,7 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
     - `pct` (same index, columns named by Col.key) tints a cell by its percentile and
       prints the percentile beside the value
     - `swatches` (same index) holds pre-rendered team swatches for the first column
+    - `bold` (same index, columns named by Col.key) marks cells to emphasise
     """
     head = ('<th class="rk">#</th>' if rank else "") + "".join(
         f'<th class="{"l " if c.left else ""}{"stick" if i == 0 else ""}">{escape(c.label)}</th>'
@@ -164,6 +165,8 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
                 p = pct.at[idx, c.key]
                 style = f' style="background:{theme.tint(theme.pct_fill(p))}"'
                 extra = f'<span class="p">{int(round(p))}</span>'
+            if bold is not None and c.key in bold.columns and bool(bold.at[idx, c.key]):
+                text = f"<b>{text}</b>"
             cls = " ".join(x for x in ["l" if c.left else "", "stick" if i == 0 else ""] if x)
             cells.append(f'<td class="{cls}"{style}>{text}{extra}</td>')
         hl = ' class="hl"' if highlight is not None and bool(highlight.get(idx, False)) else ""

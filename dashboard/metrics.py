@@ -129,7 +129,7 @@ def rank_in(value: float, reference: pd.Series, higher_is_better: bool = True) -
 
 def rank_text(row: pd.Series, column: str, reference: pd.DataFrame, group: str,
               higher_is_better: bool = True) -> str:
-    """ "3rd of 29 QBs" for a qualified player; empty otherwise, since the group isn't his."""
+    """ "3rd of 29 QBs" for a qualified player; empty otherwise, since the player isn't in that group."""
     if not row.get("qualified", False) or reference.empty:
         return ""
     r = rank_in(row[column], reference[column], higher_is_better)

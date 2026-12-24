@@ -140,7 +140,7 @@ teams as (
         listagg(team, '/') within group (order by first_week) as teams,
         -- main team (qualifiers, leaderboard): most games, a tie goes to the later team
         max_by(team, games * 100 + last_week) as team,
-        -- where he finished, for the player header
+        -- where the player finished, for the header
         max_by(team, last_week) as last_team
     from stints
     group by 1, 2
@@ -181,7 +181,7 @@ select
     tm.teams,
     tm.last_team,
     tg.team_games,
-    -- the roster number only describes the team he finished with if the roster agrees
+    -- the roster number only describes the team the player finished with if the roster agrees
     iff(ps.team = tm.last_team, ps.jersey_number, null) as jersey_number
 from totals t
 join teams tm using (player_id, season)
@@ -232,3 +232,48 @@ def teams() -> pd.DataFrame:
 
 def game_log(player_id: str) -> pd.DataFrame:
     return _lower(query(GAME_LOG, (player_id,)))
+
+
+TEAM_GAMES = f"""
+-- q:team_games
+-- offence per team and game; a team's defence is its opponent's row in the same game
+select team, game_id, season, week, season_type, opponent, home_team,
+       plays, total_epa, success_rate, pass_epa, rush_epa, pass_attempts, rush_attempts,
+       total_yards, touchdowns, turnovers
+from {A}.FCT_TEAM_GAME
+"""
+
+PLAYER_WEEKS = f"""
+-- q:player_weeks
+select player_id, week, team,
+       coalesce(pass_attempts, 0) + coalesce(carries, 0) + coalesce(targets, 0) as plays,
+       coalesce(passing_epa, 0) + coalesce(rushing_epa, 0) + coalesce(receiving_epa, 0) as epa
+from {A}.FCT_PLAYER_GAME
+where season = %s and season_type = 'REG'
+"""
+
+LAST_UPDATED = """
+-- q:last_updated
+select table_name, last_altered
+from NFL_ANALYTICS.INFORMATION_SCHEMA.TABLES
+where table_schema = %s and table_name in ('FCT_PLAYER_GAME', 'FCT_TEAM_GAME')
+"""
+
+
+@st.cache_data(ttl=TTL, show_spinner=False)
+def team_games() -> pd.DataFrame:
+    """Every team-game with its defensive side attached (the opponent's offence that game)."""
+    g = _lower(query(TEAM_GAMES))
+    opp = g[["game_id", "team", "plays", "total_epa", "success_rate"]].rename(columns={
+        "team": "opponent", "plays": "def_plays", "total_epa": "def_epa",
+        "success_rate": "def_success_rate"})
+    return g.merge(opp, on=["game_id", "opponent"], how="left")
+
+
+def player_weeks(season: int) -> pd.DataFrame:
+    return _lower(query(PLAYER_WEEKS, (int(season),)))
+
+
+def last_updated() -> pd.Timestamp | None:
+    d = _lower(query(LAST_UPDATED, (SCHEMA,)))
+    return None if d.empty else pd.Timestamp(d["last_altered"].max())

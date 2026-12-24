@@ -1,6 +1,6 @@
 -- one row per player and season, from that season's roster: the position, team and
 -- jersey number to show beside a player's stats. a player who changed teams has a roster
--- row per team; the latest week's row wins, so team and number are where he finished.
+-- row per team; the latest week's row wins, so team and number are where the player finished.
 -- 2014-2015 rosters use gsis codes (ARZ, BLT, CLV, HST, SL) and pre-move codes
 -- (OAK, SD, STL); they are mapped to the codes the facts use
 with rosters as (

@@ -24,6 +24,9 @@ st.title("Explorer")
 kicker = st.empty()
 seasons = season_table()
 team_info = teams()
+if seasons.empty:
+    st.info("No games in the warehouse yet. The weekly pipeline loads them.")
+    st.stop()
 
 f1, f2, f3, f4 = st.columns([1, 1.5, 2, 2], vertical_alignment="bottom")
 season = f1.selectbox("Season", sorted(seasons["season"].unique(), reverse=True), key="ex_season")
@@ -37,7 +40,7 @@ pool = seasons[(seasons["season"] == season) & (seasons["group"] == group)]
 ref = metrics.comparison_group(seasons, season, group)
 shown = pool[pool[vol_col] >= min_rate * pool["team_games"]]
 if team_filter:
-    # a player who moved mid-season counts for every team he played for
+    # a player who moved mid-season counts for every team played for
     shown = shown[shown["teams"].str.split("/").map(lambda ts: bool(set(ts) & set(team_filter)))]
 
 names = metrics.GROUP_NAMES[group]

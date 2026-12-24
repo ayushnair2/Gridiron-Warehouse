@@ -121,7 +121,7 @@ models:
     description: >
       One row per player and season from the season roster: position, team and
       jersey number, with 2014-2015 roster team codes mapped to the facts' codes.
-      A player who changed teams keeps the row from his latest roster week.
+      A player who changed teams keeps the row from the latest roster week.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

@@ -19,6 +19,9 @@ from warehouse import game_log, latest_snapshot, season_table, snapshot_caption,
 ROLLING = 4
 
 seasons = season_table()
+if seasons.empty:
+    st.info("No games in the warehouse yet. The weekly pipeline loads them.")
+    st.stop()
 index = metrics.player_index(seasons)
 team_info = teams()
 

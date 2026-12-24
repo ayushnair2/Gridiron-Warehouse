@@ -10,6 +10,9 @@ st.title("QB Efficiency")
 SEASONS = query(
     f"select distinct season from {A}.FCT_TEAM_GAME order by season desc"
 )["SEASON"].tolist()
+if not SEASONS:
+    st.info("No games in the warehouse yet. The weekly pipeline loads them.")
+    st.stop()
 
 season = st.selectbox("Season", SEASONS, index=0, key="season_qb")
 
@@ -21,7 +24,7 @@ season = st.selectbox("Season", SEASONS, index=0, key="season_qb")
 # it is dropbacks, and epa/dropback needs no adjustment. official attempts, which
 # completion pct is measured against, are dropbacks minus sacks.
 # NFL passer qualifier: 14 official attempts per team game, measured against the
-# team a QB threw the most for, so a mid-season trade doesn't double his bar.
+# team a QB threw the most for, so a mid-season trade doesn't double the bar.
 # grouped by player_id, not name: abbreviated names collide (two J.Daniels in 2026)
 qbs = query(f"""
     with team_games as (

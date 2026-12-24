@@ -85,15 +85,23 @@ def scatter(d: pd.DataFrame, x: str, y: str, x_title: str, y_title: str, color: 
 def trend(d: pd.DataFrame, x: str, y: str, series: str, order: list[str], x_title: str,
           y_title: str, tooltip: list, height: int = 280) -> alt.LayerChart:
     """One line per series in the fixed categorical order, labelled at its last point."""
+    d = d.reset_index(drop=True)  # frames concatenated per series share index values
     colors = alt.Scale(domain=order, range=SERIES[:len(order)])
     base = alt.Chart(d)
     lines = base.mark_line(point=alt.OverlayMarkDef(size=30)).encode(
         x=alt.X(f"{x}:Q", title=x_title, axis=alt.Axis(tickMinStep=1, format="d")),
         y=alt.Y(f"{y}:Q", title=y_title),
-        color=alt.Color(f"{series}:N", scale=colors, sort=order, title=None), tooltip=tooltip)
-    last = d.loc[d.groupby(series)[x].idxmax()]
+        # identity comes from the direct labels and the page's legend, not a chart legend
+        color=alt.Color(f"{series}:N", scale=colors, sort=order, legend=None), tooltip=tooltip)
+    last = d.loc[d.groupby(series)[x].idxmax()].sort_values(y, ascending=False).copy()
+    # end labels that would overlap are pushed apart vertically, keeping their order
+    gap = 0.07 * ((d[y].max() - d[y].min()) or 1)
+    ys = last[y].tolist()
+    for i in range(1, len(ys)):
+        ys[i] = min(ys[i], ys[i - 1] - gap)
+    last["label_y"] = ys
     # labels in text ink; the line beside each carries the colour
     labels = alt.Chart(last).mark_text(align="left", dx=8, fontSize=11, color=theme.TEXT).encode(
-        x=f"{x}:Q", y=f"{y}:Q", text=f"{series}:N")
+        x=f"{x}:Q", y="label_y:Q", text=f"{series}:N")
     zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=theme.AXIS).encode(y="y:Q")
     return (zero + lines + labels).properties(height=height)

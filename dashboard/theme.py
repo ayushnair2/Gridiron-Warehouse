@@ -149,6 +149,10 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; letter-s
 .gw-legend i {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px;
   margin-right: 4px; vertical-align: -1px; }}
 
+/* Streamlit pulls the next element up under markdown blocks; keep captions clear */
+.gw-table-wrap, .gw-bars {{ margin-bottom: 1rem; }}
+.gw-tiles {{ margin-bottom: 0.9rem !important; }}
+.gw-legend {{ margin-bottom: 0.8rem; }}
 .gw-table-wrap {{ overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }}
 table.gw-table {{ border-collapse: separate; border-spacing: 0; width: 100%; font-size: {FS['sm']}px;
   color: var(--text); margin: 0; }}

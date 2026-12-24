@@ -483,3 +483,40 @@ Load times, fresh server each trial, 3 trials (explorer cold, then player):
 |---|---|---|---|---|
 | before | 5.11-5.61 s | 0.90-1.57 s | 0.86-2.02 s | 0.85-0.88 s |
 | after | 3.98-4.65 s | 0.31-0.40 s | 0.84-0.87 s | 0.29-0.30 s |
+
+## Part 3: new pages — done
+
+Navigation (top): Gridiron [Home, Teams] · Players [Player, Compare, Explorer, QB
+Efficiency] · Models [Award Races, Projections, Methods].
+- Home: season and last complete week (from fct_team_game), "data updated" from
+  INFORMATION_SCHEMA.TABLES.last_altered (schema bound as a parameter), player search,
+  top-5 leaders (pass / rush / rec yards, total EPA), award favourites labelled model
+  estimates, risers (EPA per play last 4 weeks vs earlier, totals over totals, 25+ and
+  50+ plays).
+- Compare: 2-4 player-seasons at one position, any seasons; side-by-side table with
+  the best cell per row bolded and percentile tints per player's own season; percentile
+  bars; overlaid 4-game rolling EPA by game number. URL ?pos=QB&p=<id>:<season>,...
+  Players from another position in a link are dropped with a warning.
+- Teams: offence vs defence scatter for all 32 (defence axis flipped so up = better),
+  rankings by net EPA/play, ?team=KC page with ranked tiles, week-by-week offence vs
+  defence-allowed lines, and top players. Defence is labelled everywhere as the
+  opponent's offensive row in the same games.
+- Award Races rebuilt: ranked bar per candidate (top 10), "percentages are model
+  estimates" in the kicker and axis, main factors per candidate, held-out accuracy
+  tiles (with the latest week-k line), assumptions box; the QB-only line only appears
+  when the published field is QB-only.
+- Methods: definitions, projection backtest (per game and season totals), award
+  backtests, early-vs-late regression.
+- Retired: Team EPA (all of it is on Teams) and Early vs Late (on Methods). Kept:
+  QB Efficiency, because CPOE exists nowhere else and the marts only hold a per-game
+  average of it (see decisions to review). Projections lost its backtest table to
+  Methods and became a linked leaderboard.
+
+Empty and error states: every page shows a message on an empty warehouse (new
+parametrized AppTest); unrouted fake queries now fail the test instead of falling
+back to a default table. Review fixes from screenshots: captions overlapping tables
+(Streamlit pulls the next element up under markdown blocks; wrappers now carry
+margin), duplicate end labels on the trend chart (concatenated frames shared index
+values) and colliding end labels (now pushed apart), a duplicate chart legend,
+team title under its season picker. Gendered pronouns removed from UI copy, docs and
+comments. 112 pytest pass.

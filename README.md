@@ -268,7 +268,7 @@ already contained. `dbt build` tests each model before its dependents, so a fail
 stops the bad data before it reaches the marts.
 
 **Model results depended on row order.** A player's team for the award model was the
-most common team in his games. For a traded player with equal games for two teams
+most common team in the player's games. For a traded player with equal games for two teams
 that's a tie, broken by whatever order Snowflake returned rows in — and Snowflake
 doesn't guarantee one. 22 of the 26 tied player-seasons got a different team between
 two loads of identical data, which moved OPOY log loss from 1.498 to 1.468. Ties now

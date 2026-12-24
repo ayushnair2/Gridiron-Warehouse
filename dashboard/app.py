@@ -12,18 +12,20 @@ st.set_page_config(page_title="Gridiron Warehouse", layout="wide")
 ui.apply_theme()
 
 pages = {
+    "Gridiron": [
+        st.Page("views/home.py", title="Home", url_path="home", default=True),
+        st.Page("views/teams.py", title="Teams", url_path="teams"),
+    ],
     "Players": [
-        st.Page("views/explorer.py", title="Explorer", url_path="explorer", default=True),
         st.Page("views/player.py", title="Player", url_path="player"),
+        st.Page("views/compare.py", title="Compare", url_path="compare"),
+        st.Page("views/explorer.py", title="Explorer", url_path="explorer"),
+        st.Page("views/qb.py", title="QB Efficiency", url_path="qb-efficiency"),
     ],
     "Models": [
-        st.Page("views/projections.py", title="Projections", url_path="projections"),
         st.Page("views/awards.py", title="Award Races", url_path="awards"),
-    ],
-    "Teams": [
-        st.Page("views/team_epa.py", title="Team EPA", url_path="team-epa"),
-        st.Page("views/qb.py", title="QB Efficiency", url_path="qb-efficiency"),
-        st.Page("views/early_late.py", title="Early vs Late", url_path="early-vs-late"),
+        st.Page("views/projections.py", title="Projections", url_path="projections"),
+        st.Page("views/methods.py", title="Methods", url_path="methods"),
     ],
 }
 st.navigation(pages, position="top").run()
