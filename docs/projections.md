@@ -250,10 +250,15 @@ which moved OPOY log loss from 1.498 to 1.468. Ties now go to the team the playe
 finished with, and a test shuffles the input to prove the result doesn't change.
 
 **9. How does a rerun avoid duplicating predictions?**
-Each write is a snapshot keyed by season, as-of week and model version. Rows go to a
-temporary table first — `write_pandas` issues DDL, and DDL in Snowflake commits any
-open transaction — then one transaction deletes that snapshot's old rows and inserts
-the new ones. I verified it by writing the same snapshot twice and finding one copy.
+Each run replaces the snapshot for its season and as-of week, whatever model version
+wrote the old rows. Rows go to temporary tables first — `write_pandas` issues DDL, and
+DDL in Snowflake commits any open transaction — then one transaction deletes the week's
+old rows from all six tables and inserts the new ones, so a failure keeps the old
+snapshot whole. The key used to include the model version; when the award model moved
+to v2, the next run added v2 rows beside v1's for the same week instead of replacing
+them (347 v1 and 223 v2 award rows for 2026 week 15). Tests on a SQLite-backed fake
+check both cases: a new version replaces the week and leaves other weeks alone, and a
+failure on the second table's insert leaves every table's old rows in place.
 
 **10. What would you improve first?**
 An availability model, since the every-game assumption is the biggest source of error

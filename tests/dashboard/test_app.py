@@ -429,6 +429,17 @@ def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
     assert re.search(r'player\?player=[^"]+"[^>]*>([^<]+)</a>', risers).group(1) == "Passer 0"
 
 
+def test_freshness_is_converted_to_utc(run_app, monkeypatch):
+    # Snowflake returns LAST_ALTERED in the session time zone (Pacific here)
+    pacific = pd.DataFrame({"TABLE_NAME": ["FCT_PLAYER_GAME"],
+                            "LAST_ALTERED": [pd.Timestamp("2026-12-23 19:06", tz="America/Los_Angeles")]})
+    real = _warehouse
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", lambda: {**real(), "last_updated": pacific})
+    at = run_app("views/home.py")
+    assert "Dec 24, 2026 03:06 UTC" in _html(at)
+    assert "Data updated 2026-12-24 03:06 UTC" in _footer(at)
+
+
 def test_home_search_box_is_there(run_app):
     at = run_app("views/home.py")
     assert at.selectbox(key="home_player") is not None

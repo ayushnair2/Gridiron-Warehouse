@@ -227,7 +227,11 @@ def team_splits() -> pd.DataFrame:
 
 def last_updated() -> pd.Timestamp | None:
     d = _lower(dataset("last_updated"))
-    return None if d.empty else pd.Timestamp(d["last_altered"].max())
+    if d.empty:
+        return None
+    ts = pd.Timestamp(d["last_altered"].max())
+    # LAST_ALTERED arrives in the Snowflake session's time zone; the pages print UTC
+    return ts.tz_convert("UTC") if ts.tzinfo else ts
 
 
 def data_date() -> str:
