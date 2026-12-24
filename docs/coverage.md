@@ -13,7 +13,7 @@ documentation. The warehouse holds 1999 onward: 1,318,610 play-by-play rows.
 | Win probability | 1999 | Biggest swings are less reliable in 1999-2000: 19 of the 42 plays that moved it more than 60 points are in those two seasons | Shown, labelled a model estimate |
 | Air yards, depth of target, air-yards share | 2006 | Null in play-by-play; nflverse's player stats have **0 instead of null** | Null, and shown as "not recorded" |
 | Pass direction | 2006 | 93% recorded in 2006 (seven Kansas City home games have almost none), 97% in 2007 | Unrecorded throws are counted as "unknown" |
-| CPOE | 2006 | 93% recorded in 2006 | Null before 2006 |
+| CPOE | 2006 | 92% recorded in 2006 | Null before 2006 |
 | QB hits, no-huddle | about 2006 | Zeros that mean "not recorded" | Not used |
 
 Other things that differ in old seasons:
@@ -29,15 +29,15 @@ Other things that differ in old seasons:
 - **Rosters.** 1999-2001 rosters have no rookie year or week. Rookie year comes from
   nflverse's players table; for the 50-54 players a season on two rosters in those years,
   position and jersey number come from the first team alphabetically.
-- **Unnamed targets.** From 2018, 7-13% of incompletions name no receiver (2-4% in
-  2009-2017), which lifts catch rates a little.
+- **Unnamed targets.** From 2018, 9-14% of incompletions name no receiver (3-5% in
+  2009-2017; throwaways and spikes are part of both), which lifts catch rates a little.
 
 ## Rows that can't be matched to a player
 
 - One player in the facts is in no roster and not in the players table: P. Franklin of the
   1999 Saints (3 player-games). The name comes from play-by-play; position is unknown.
 - One 2000 run carries the placeholder id `0`. It counts for the team, not for a player.
-- 2 completions of the ~300,000 since 1999 name no receiver.
+- 2 completions of the 312,173 since 1999 name no receiver.
 - Two placeholder ids in nflverse's player stats (`0`, 42 rows; `XX-0000001`, 1 row) are
   shared by different people and left out of the comparison below.
 
@@ -45,7 +45,8 @@ Other things that differ in old seasons:
 
 Parity compares each player's season totals built from play-by-play with nflverse's official
 player stats: passing yards and TDs, rushing yards and TDs, receptions, receiving yards and
-TDs, regular season and playoffs separately. "Exact" means all seven agree.
+TDs. A player with regular-season and playoff totals counts twice. "Exact" means all seven
+agree.
 
 | Season | Teams | Games | Plays | Air yards | Direction | CPOE | Target named on incompletions, source | after the fix | Player totals | Exact | | Receiving yards off |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
