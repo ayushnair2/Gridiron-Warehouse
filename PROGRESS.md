@@ -608,8 +608,24 @@ and "...; delete from teams" was read as a team ranking. 182 pytest pass.
    QB 20 / RB 8 / WR 4 / TE 3 and let a TE in on 17 recent plays; raised before commit.
    2026 leaders: Justin Herbert 6 -> 74 (123 recent plays, 24/29 QBs), Cam Ward,
    Bryce Young, Chase Brown.
-4. Tests: search 70 (Allen cases with the real pattern, stated position narrows, stat
+4. Tests: search 68 (Allen cases with the real pattern, stated position narrows, stat
    doesn't, 5 per-game cases), new test_teamstats.py (4: within-position percentiles,
    sample and group sizes, floor in both spans, no second span). 167 dashboard tests
    pass. Screenshots retaken (Home, Search: Allen vs Mahomes, Allen vs Kelce, per game)
    and copied to ~/Desktop/gridiron-shots.
+
+## Part 2: README — done
+
+Numbers taken from real output: projection and award backtests and 2026 races from the
+corrected-data run (ANALYTICS_DEV, same code that the pipeline runs), parity from the
+full player-season comparison, row counts from INFORMATION_SCHEMA, the regression
+recomputed (2014-2025: n 384, slope 0.556, CI 0.465-0.646, R² 0.277, p 9.1e-29 —
+unchanged), dbt test count from `dbt ls` (40), pytest from collection (193).
+Updated: screenshots table near the top (docs/images/home.jpg 78 KB, player.jpg 78 KB,
+teams.jpg 74 KB: top 1,000 px at 1440, resized to 1,200 wide, JPEG q78); data model
+(fct_player_game 69,707, lateral crediting, 99.5% match); projection table (R², RB
+shrunk-pace yards 20.9, coverage); award log loss (MVP 1.327, OPOY 1.489, OROY 1.487)
+and award-logit-v2; 2026 races; dashboard and search sections (risers, per game, name
+rules); limitations (99.5%, the 48 remaining). docs/projections.md tables updated the
+same way; the v1/v2 MVP comparison stays on its original (pre-fix) data and says so.
+These figures will be checked against PREDICTIONS after the first production run.

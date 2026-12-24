@@ -3,7 +3,9 @@
 Two models sit on top of the warehouse: one projects each skill player's rest of
 season, the other estimates who wins the AP awards. Both read the `ANALYTICS` marts,
 are retrained on every weekly run, and publish to `NFL_ANALYTICS.PREDICTIONS`. All
-numbers below are measured held-out results from the run on December 23, 2026.
+numbers below are measured held-out results on the data as of December 23, 2026, with
+lateral yards and touchdowns credited to the player who gained them, except the v1/v2
+MVP comparison, which was run before that fix (on identical data for both versions).
 
 ## 1. Rest-of-season player projections
 
@@ -51,14 +53,14 @@ plays every remaining game; there's no injury model.
 | Group | Target | Ridge MAE | Pace | Shrunk pace | Ridge R² | 80% interval coverage |
 |---|---|---|---|---|---|---|
 | QB | EPA/game | 3.628 | 4.223 | **3.624** | 0.189 | 0.821 |
-| QB | TDs/game | **0.561** | 0.633 | 0.572 | 0.194 | 0.787 |
-| QB | yards/game | **48.0** | 54.4 | 49.2 | 0.207 | 0.798 |
-| RB | EPA/game | 1.280 | 1.554 | **1.274** | 0.024 | 0.789 |
-| RB | TDs/game | **0.287** | 0.328 | 0.298 | 0.154 | 0.758 |
-| RB | yards/game | **20.5** | 21.3 | 20.8 | 0.391 | 0.794 |
+| QB | TDs/game | **0.561** | 0.633 | 0.572 | 0.193 | 0.787 |
+| QB | yards/game | **48.0** | 54.4 | 49.2 | 0.208 | 0.798 |
+| RB | EPA/game | 1.280 | 1.554 | **1.274** | 0.025 | 0.789 |
+| RB | TDs/game | **0.287** | 0.328 | 0.298 | 0.155 | 0.760 |
+| RB | yards/game | **20.5** | 21.3 | 20.9 | 0.391 | 0.793 |
 | WR/TE | EPA/game | **1.343** | 1.672 | 1.381 | 0.102 | 0.806 |
-| WR/TE | TDs/game | **0.213** | 0.255 | 0.224 | 0.108 | 0.795 |
-| WR/TE | yards/game | **15.1** | 16.6 | 15.9 | 0.388 | 0.804 |
+| WR/TE | TDs/game | **0.213** | 0.255 | 0.224 | 0.107 | 0.795 |
+| WR/TE | yards/game | **15.1** | 16.6 | 15.9 | 0.388 | 0.803 |
 
 *Pace* is the player's per-game rate so far. *Shrunk pace* pulls that rate toward the
 position average, more strongly the fewer games the player has played — a hard baseline,
@@ -73,7 +75,7 @@ seasons, separately for players with 1–3, 4–7 and 8+ team games left. They c
 76–82% of held-out outcomes, close to the 80% they promise.
 
 **Weaknesses.**
-- **EPA per game is mostly unpredictable.** R² is 0.02 for RBs and 0.19 at best. A
+- **EPA per game is mostly unpredictable.** R² is 0.025 for RBs and 0.189 at best. A
   lot of EPA is down-and-distance luck the features can't see.
 - **The every-game assumption fails half the time.** In about half of all past
   snapshots the player missed at least one remaining team game. Season totals
@@ -143,16 +145,16 @@ candidates by total EPA.
 
 | Award | Winner ranked 1st | EPA ranking | Winner in top 3 | EPA ranking | Log loss | EPA baseline |
 |---|---|---|---|---|---|---|
-| MVP | 6 / 12 | 6 / 12 | 11 / 12 | 9 / 12 | 1.334 | 1.428 |
-| OPOY | 7 / 12 | 2 / 12 | 12 / 12 | 2 / 12 | 1.497 | 4.108 |
-| OROY | 2 / 12 | 6 / 12 | 11 / 12 | 8 / 12 | 1.488 | 2.243 |
+| MVP | 6 / 12 | 6 / 12 | 11 / 12 | 9 / 12 | 1.327 | 1.428 |
+| OPOY | 7 / 12 | 2 / 12 | 12 / 12 | 2 / 12 | 1.489 | 4.108 |
+| OROY | 2 / 12 | 6 / 12 | 11 / 12 | 8 / 12 | 1.487 | 2.243 |
 
 Log loss is the average of −log(probability given to the actual winner); guessing
 uniformly across the field would score 3.57 for MVP (about 36 quarterbacks), 5.04 for
 OPOY and 3.23 for the rookie award.
 
-The quarterback-only MVP field was rerun once against the same data; the old field's
-results are kept here for comparison:
+The quarterback-only MVP field was rerun once against the same data (before the lateral
+fix); the old field's results are kept here for comparison:
 
 | MVP, leave one season out | Winner ranked 1st | Top 3 | Log loss | EPA baseline | Non-QB share |
 |---|---|---|---|---|---|
