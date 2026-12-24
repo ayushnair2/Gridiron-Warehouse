@@ -8,6 +8,13 @@ DAG runs the chain on a weekly GitHub Actions schedule, and a Streamlit dashboar
 the results. As of December 23, 2026 the warehouse holds about 894K raw rows;
 play-by-play alone is 619K. Counts grow each week as the current season is played.
 
+| Home | Player | Teams |
+|---|---|---|
+| [![Home: the week's leaders, award favourites and risers](docs/images/home.jpg)](docs/images/home.jpg) | [![Player page: stat tiles, percentiles and EPA by game](docs/images/player.jpg)](docs/images/player.jpg) | [![Teams: offence against defence for all 32](docs/images/teams.jpg)](docs/images/teams.jpg) |
+
+The dashboard has ten pages (Home, Search, Player, Compare, Explorer, Teams, Award
+Races, Projections, Methods, QB Efficiency); see [Dashboard](#dashboard).
+
 ## Architecture
 
 ```mermaid
@@ -39,21 +46,28 @@ test passed, so the models never train on marts that failed a test.
 ## Data model
 
 Staging is a thin pass over each source: light casting only, no business logic.
-`stg_pbp` prunes play-by-play from 372 columns to the 51 used downstream; the other
+`stg_pbp` prunes play-by-play from 372 columns to the 58 used downstream; the other
 three staging models pass their source through whole.
 
 Row counts as of December 23, 2026:
 
 | Model | Grain | Scope |
 |---|---|---|
-| `fct_player_game` | one row per player per game (69,695) | offensive skill positions only — the grain comes from the passer/rusher/receiver ids on each play, so linemen and defenders have no row |
+| `fct_player_game` | one row per player per game (69,707) | offensive skill positions only — the grain comes from the passer, rusher, receiver and lateral ids on each play, so linemen and defenders have no row; yards and TDs gained after a lateral go to the player who gained them |
 | `fct_team_game` | one row per team per game (7,038) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
 | `dim_player` | one row per player (10,598) | descriptive attributes from the player's most recent roster season; team excluded because it changes per season |
 | `dim_team` | one row per team code (32) | codes as they appear in the facts; nflverse back-applies current codes to relocated franchises |
+| `dim_player_season` | one row per player per season (38,217) | that season's roster position, team and jersey number; 2014–2015 roster team codes (`ARZ`, `BLT`, `CLV`, `HST`, `SL`) and pre-move codes mapped to the facts' codes |
 | `award_winners` (seed) | one row per award per season (36) | AP MVP, Offensive Player and Offensive Rookie of the Year, 2014–2025 |
+| `teams` (seed) | one row per team (32) | names and colours from nflverse `load_teams()`; colours are for identity on the dashboard, never to encode a value |
 
-Two-point conversions are excluded from both facts, which is what makes counting
-stats match official NFL totals.
+Two-point conversions are excluded from both facts, and lateral yards and touchdowns are
+credited to the player who gained them; attempts, targets, receptions and the play's EPA
+stay with the player on the snap. Season yards and TDs then match nflverse's player
+stats for **9,454 of 9,502 player-season-types (99.5%)**, up from 9,290 of 9,500
+(97.8%) before laterals were credited. Every remaining difference is receiving yards
+(see [Known limitations](#known-limitations)); passing yards and TDs, rushing yards and
+TDs, and receiving TDs match exactly, and a dbt test holds them to it.
 
 ## Player projections
 
@@ -76,19 +90,19 @@ so far) and *shrunk pace* (pace pulled toward the position average).
 | Group | Target | Snapshots | Ridge MAE | Pace MAE | Shrunk-pace MAE | Ridge R² | 80% interval coverage |
 |---|---|---|---|---|---|---|---|
 | QB | EPA / game | 5,151 | 3.628 | 4.223 | **3.624** | 0.189 | 0.821 |
-| QB | TDs / game | 5,151 | **0.561** | 0.633 | 0.572 | 0.194 | 0.787 |
-| QB | yards / game | 5,151 | **48.0** | 54.4 | 49.2 | 0.207 | 0.798 |
-| RB | EPA / game | 9,153 | 1.280 | 1.554 | **1.274** | 0.024 | 0.789 |
-| RB | TDs / game | 9,153 | **0.287** | 0.328 | 0.298 | 0.154 | 0.758 |
-| RB | yards / game | 9,153 | **20.5** | 21.3 | 20.8 | 0.391 | 0.794 |
+| QB | TDs / game | 5,151 | **0.561** | 0.633 | 0.572 | 0.193 | 0.787 |
+| QB | yards / game | 5,151 | **48.0** | 54.4 | 49.2 | 0.208 | 0.798 |
+| RB | EPA / game | 9,153 | 1.280 | 1.554 | **1.274** | 0.025 | 0.789 |
+| RB | TDs / game | 9,153 | **0.287** | 0.328 | 0.298 | 0.155 | 0.760 |
+| RB | yards / game | 9,153 | **20.5** | 21.3 | 20.9 | 0.391 | 0.793 |
 | WR/TE | EPA / game | 19,538 | **1.343** | 1.672 | 1.381 | 0.102 | 0.806 |
-| WR/TE | TDs / game | 19,538 | **0.213** | 0.255 | 0.224 | 0.108 | 0.795 |
-| WR/TE | yards / game | 19,538 | **15.1** | 16.6 | 15.9 | 0.388 | 0.804 |
+| WR/TE | TDs / game | 19,538 | **0.213** | 0.255 | 0.224 | 0.107 | 0.795 |
+| WR/TE | yards / game | 19,538 | **15.1** | 16.6 | 15.9 | 0.388 | 0.803 |
 
 Ridge beats pace on all 9 and shrunk pace on 7 of 9. **It loses to shrunk pace on QB
 and RB EPA**, by 0.004 and 0.006 — effectively a tie. Season by season it beats pace in
 89 of 90 comparisons and shrunk pace in 68 of 90. Per-game EPA is hard to predict for
-everyone (R² 0.02–0.19); yards are easier (up to 0.39).
+everyone (R² 0.025–0.189); yards are easier (up to 0.391).
 
 The 80% intervals cover 76–82% of held-out per-game outcomes. Converted to season
 totals they cover only 65–88%, because in about half of all snapshots the player missed
@@ -100,7 +114,10 @@ is what fails there.
 One logistic regression per award (MVP, OPOY, OROY) scores every candidate, and the
 scores are normalized to sum to 1 within each race. With only 12 winners per award the
 features are kept few: EPA, yards and TDs standardized within season and position group,
-team win percentage, position, and rookie status. Candidates need a real season's
+team win percentage, position, and rookie status. **The MVP field is quarterbacks
+only**: every 2014–2025 MVP was a quarterback, so the data can't estimate anyone else's
+chance (see [docs/projections.md](docs/projections.md) for why the position flag
+wasn't enough). Candidates need a real season's
 volume, and the rookie award's field is limited to verified rookies (roster
 `rookie_year` equals the season). Labels are **winners only**: no reachable source had
 complete voting results for all three awards, so the model doesn't know how close a
@@ -111,9 +128,9 @@ candidates by total EPA.
 
 | Award | Winner ranked 1st | EPA baseline | Winner in top 3 | EPA baseline | Log loss | EPA baseline | Uniform |
 |---|---|---|---|---|---|---|---|
-| MVP | 6 / 12 | 6 / 12 | **11 / 12** | 9 / 12 | **1.405** | 1.510 | 5.038 |
-| OPOY | **7 / 12** | 2 / 12 | **12 / 12** | 2 / 12 | **1.497** | 4.108 | 5.038 |
-| OROY | 2 / 12 | **6 / 12** | **11 / 12** | 8 / 12 | **1.488** | 2.243 | 3.225 |
+| MVP | 6 / 12 | 6 / 12 | **11 / 12** | 9 / 12 | **1.327** | 1.428 | 3.573 |
+| OPOY | **7 / 12** | 2 / 12 | **12 / 12** | 2 / 12 | **1.489** | 4.108 | 5.038 |
+| OROY | 2 / 12 | **6 / 12** | **11 / 12** | 8 / 12 | **1.487** | 2.243 | 3.225 |
 
 The model ties the EPA ranking for MVP top-1, **loses to it for Offensive Rookie top-1**,
 and wins on top-3 and log loss for all three. OPOY is where it helps most: EPA alone
@@ -125,31 +142,32 @@ award model that never saw its winner (10 races per award).
 
 | Award | Week 6 top-1 / top-3 | Week 9 | Week 12 | Week 15 | EPA ranking, week 15 |
 |---|---|---|---|---|---|
-| MVP | 2 / 5 | 3 / 7 | 4 / 9 | 7 / 9 | 7 / 8 |
+| MVP | 3 / 5 | 3 / 7 | 4 / 9 | 7 / 9 | 7 / 8 |
 | OPOY | 1 / 6 | 3 / 9 | 3 / 8 | 6 / 9 | 2 / 2 |
 | OROY | 1 / 6 | 2 / 7 | 3 / 9 | 4 / 10 | 6 / 8 |
 
-The 2026 races as of week 15:
+The award model is `award-logit-v2`: the same logistic regressions, with the MVP field
+limited to quarterbacks. The 2026 races as of week 15:
 
 | Award | 1st | 2nd | 3rd |
 |---|---|---|---|
-| MVP | Brock Purdy 51.2% | Josh Allen 25.4% | Jaxon Smith-Njigba 8.9% |
-| OPOY | Jahmyr Gibbs 37.2% | Jaxon Smith-Njigba 35.4% | Brock Purdy 8.8% |
-| OROY | Carnell Tate 68.3% | Fernando Mendoza 12.1% | KC Concepcion 6.6% |
+| MVP | Brock Purdy 52.2% | Josh Allen 26.6% | Joe Burrow 8.3% |
+| OPOY | Jahmyr Gibbs 38.1% | Jaxon Smith-Njigba 35.1% | Brock Purdy 8.7% |
+| OROY | Carnell Tate 68.3% | Fernando Mendoza 12.0% | KC Concepcion 6.6% |
 
 ## Testing
 
-30 dbt tests run on every pipeline run:
+40 dbt tests run on every pipeline run:
 
 | Category | Count | What it covers |
 |---|---|---|
-| Grain uniqueness | 3 | `(player_id, game_id)`, `(team, game_id)`, and `(season, award)` in the award seed |
-| `unique` | 2 | `dim_player.player_id`, `dim_team.team` |
-| `not_null` | 11 | fact and dim keys; the seed's season, award, player and source URLs |
-| `relationships` | 4 | facts' `player_id` and `team`, and the seed's `player_id`, resolve to their dims |
+| Grain uniqueness | 4 | `(player_id, game_id)`, `(team, game_id)`, `(player_id, season)` in `dim_player_season`, and `(season, award)` in the award seed |
+| `unique` | 3 | `dim_player.player_id`, `dim_team.team`, `teams.team` |
+| `not_null` | 16 | fact and dim keys; the award seed's season, award, player and source URLs; both team colours |
+| `relationships` | 6 | facts' `player_id` and `team`, the award seed's `player_id` and `dim_player_season.team` resolve to their dims; every `dim_team` code has a row in `teams` |
 | `accepted_values` | 3 | `stg_pbp.season_type`, `stg_schedules.game_type`, the seed's award names |
 | Value ranges | 5 | success rates in 0–1; seed seasons in 2014–2025 |
-| Singular | 2 | `completions <= pass_attempts`, `receptions <= targets` |
+| Singular | 3 | `completions <= pass_attempts`, `receptions <= targets`, and season passing yards and TDs, rushing yards and TDs, and receiving TDs equal to nflverse's player stats for every player, season and season type |
 
 The DAG runs `dbt build`, which tests each model before building its dependents. A
 failed test skips everything downstream of it, so those marts keep their last good
@@ -161,7 +179,7 @@ This was checked with a deliberately failing test attached to `stg_pbp`.
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
-30 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
+193 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
 with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
@@ -172,9 +190,19 @@ with no Snowflake needed:
 - **Ingest publish:** a row-count mismatch, an empty table, a dropped column or a
   retyped column all stop the run before any swap; existing tables are swapped and the
   old copy dropped, and a first-ever load renames instead.
-- **Dashboard:** Streamlit's AppTest renders all five tabs against a fake database,
-  including the case where no predictions exist yet, and checks that any other database
-  error still surfaces instead of reading as "no data".
+- **Search:** 68 tests: leaders, per-game stats, player seasons, compares, team
+  rankings, stat typos, misspelled and ambiguous names (including the real 2023 and
+  2025 Allens), out-of-scope questions and injection attempts. Page tests check that answers are escaped and that no executed
+  SQL contains the user's text.
+- **Dashboard:** Streamlit's AppTest renders all ten pages against a fake database
+  (which the tests prove is the only one reached: they pass with Snowflake credentials
+  set to an unreachable account). Cases: no predictions yet, any other database error
+  surfacing instead of reading as "no data", an empty explorer result, a player with one
+  game, a traded player, two players with the same name, and an unknown id in the URL.
+- **Design rules:** every team's jersey number clears 4.5:1 on its badge and every team's
+  identity colour clears 3:1 on the page; percentile fills clear 4.5:1 under white text;
+  season rates are totals over totals (a two-game case where the average of game rates
+  would give a different answer).
 
 `.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
 and no Snowflake connection.
@@ -256,7 +284,7 @@ already contained. `dbt build` tests each model before its dependents, so a fail
 stops the bad data before it reaches the marts.
 
 **Model results depended on row order.** A player's team for the award model was the
-most common team in his games. For a traded player with equal games for two teams
+most common team in the player's games. For a traded player with equal games for two teams
 that's a tie, broken by whatever order Snowflake returned rows in — and Snowflake
 doesn't guarantee one. 22 of the 26 tied player-seasons got a different team between
 two loads of identical data, which moved OPOY log loss from 1.498 to 1.468. Ties now
@@ -266,7 +294,70 @@ go to the team the player finished with, and a test shuffles the input to check 
 while the facts back-apply the current code. Without mapping them, remaining-games
 counts for those teams came out as zero.
 
+## Dashboard
+
+`uv run streamlit run dashboard/app.py` (set `DBT_SCHEMA` to preview another dbt build).
+Ten pages under one theme ([dashboard/theme.py](dashboard/theme.py)): dark background,
+one accent colour, a fixed type scale and tabular numerals. Tables, tiles, percentile
+bars and charts are shared components, so pages don't style themselves.
+
+- **Home:** the season and last complete week, when the data last changed, a question
+  box and a player search, top-5 leaders, award favourites (model estimates), and
+  risers: the biggest change in EPA-per-play percentile over the last four weeks,
+  ranked among players at the same position who cleared a volume floor in both spans
+  (plays per week: QB 25, RB 10, WR 6, TE 5), with both sample sizes shown.
+- **Search:** plain questions such as "most passing yards 2024", "Lamar Jackson EPA by
+  season", "Allen vs Mahomes 2025" or "best offense 2023", answered with a sentence and a
+  table or chart. Rule-based: a fixed set of query types, a closed stat vocabulary, and
+  answers computed from data already loaded, so user text never reaches SQL. The
+  interpretation is always shown. "Per game" divides the season total by games played,
+  and a rate asked per game is refused. A name shared by several players narrows only
+  by what the question states (season, position word); in a compare, it resolves only
+  if exactly one of them qualified at the compared position that season, so "Allen vs
+  Mahomes 2025" answers Josh Allen and "Allen vs Kelce 2023" lists the options. A
+  misspelled name gets suggestions rather than an answer.
+- **Player:** search keyed on `player_id`, shareable `?player=<id>&season=<year>` URL,
+  jersey-number badge in team colours, ranked stat tiles, percentile bars against
+  qualified players at the position, game-by-game EPA with a 4-game rolling average,
+  career table, and the rest-of-season projection with its coverage warning.
+- **Compare:** 2–4 player-seasons at one position, any seasons, side by side with
+  percentiles and an overlaid EPA trend; shareable URL.
+- **Explorer:** a scatter of any two metrics above a ranked leaderboard; each metric
+  cell shows the value and its percentile among qualified players.
+- **Teams:** offence against defence for all 32, rankings, and a page per team with its
+  weekly trend and top players. Defence is the opponent's offensive row in the same
+  games, so it is EPA per play allowed.
+- **Award Races, Projections, Methods, QB Efficiency:** model estimates with their
+  main factors, held-out accuracy and assumptions; projected season totals; backtests,
+  definitions and the early-vs-late regression; and the original QB table, kept because
+  CPOE appears nowhere else.
+
+Rules the components follow: team colours identify a team and never encode a value;
+percentiles use a blue–gray–red scale whose poles stay distinct under every common
+colour-vision deficiency, and the number is always printed beside the colour; every rate
+is a season total divided by a season total. Qualifiers are the NFL record-book
+minimums: 14 attempts, 6.25 carries or 1.875 receptions per team game.
+
 ## Known limitations
+
+**Receiving yards on multi-lateral plays.** Yards and touchdowns gained after a lateral
+are credited to the player who gained them (`lateral_receiver_player_id`,
+`lateral_rusher_player_id`, `td_player_id`); attempts, targets, receptions and the
+play's EPA stay with the player on the snap. Play-by-play names only the last lateral
+receiver, though, so on plays with two or more laterals the middle player's yards
+can't be credited. After the fix, season yards and TDs match nflverse's player stats
+for 9,454 of 9,502 player-season-types, 99.5% (before: 9,290 of 9,500, 97.8%). Every
+remaining difference is receiving yards, in 48 player-games: 46 are in games with a
+multi-lateral play, where the middle player's yards appear only in the play description
+(for example Landry to Mayfield to Hunt, 2021 week 1: Mayfield's 11 yards), 293 yards in
+absolute terms; the other 2 are games where nflverse's player stats and its own
+play-by-play disagree (20 yards, e.g. Ezekiel Elliott, 2017 week 5). The other five
+stats match exactly and a dbt test holds them to it.
+
+**Jersey numbers come from the season roster, which can disagree with the games.** In
+143 player-seasons the roster's final team isn't the team the player last played for
+(released and signed elsewhere without appearing). The player header then shows no
+number rather than the other team's.
 
 **The four RAW tables are each replaced atomically, but not together.** Every source
 loads into a `__LOADING` table first; only after all four have loaded, their row counts

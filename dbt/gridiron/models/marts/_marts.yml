@@ -111,3 +111,31 @@ models:
         tests:
           - unique
           - not_null
+          # every team in the facts needs a name and colours for the dashboard
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+
+  - name: dim_player_season
+    description: >
+      One row per player and season from the season roster: position, team and
+      jersey number, with 2014-2015 roster team codes mapped to the facts' codes.
+      A player who changed teams keeps the row from the latest roster week.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - player_id
+              - season
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_team')
+                field: team

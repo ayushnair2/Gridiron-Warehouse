@@ -45,3 +45,21 @@ seeds:
       - name: verify_url
         tests:
           - not_null
+
+  - name: teams
+    description: >
+      Team names and colours from nflverse `load_teams()` (team_color, team_color2),
+      limited to the 32 codes the facts use. nflverse back-applies current codes to
+      relocated franchises, so LV, LAC and LA cover their earlier cities. The colours
+      are for identity in the dashboard only, never to encode a value.
+    columns:
+      - name: team
+        tests:
+          - unique
+          - not_null
+      - name: color
+        tests:
+          - not_null
+      - name: color2
+        tests:
+          - not_null

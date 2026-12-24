@@ -8,8 +8,14 @@ Only 12 seasons and 12 winners per award exist, so the feature set is kept small
   epa_z, yards_z, tds_z   season production, standardized within season and
                           position group (raw yards aren't comparable QB vs RB)
   win_pct                 team regular-season record
-  is_qb, is_rb            position (WR/TE is the reference)
+  is_qb, is_rb            position (WR/TE is the reference); OPOY and OROY only
   is_rookie               MVP and OPOY only; constant inside the rookie award
+
+The MVP field is quarterbacks only. Every 2014-2025 MVP was a QB, so the data can't
+estimate a non-QB's chance: with position as a feature, that chance was set by the
+penalty strength and by extrapolating within-position z-scores (a receiver far ahead
+of other receivers scored like a QB far ahead of other QBs). Excluding non-QBs states
+the assumption instead of hiding it in a coefficient.
 """
 
 import numpy as np
@@ -31,9 +37,17 @@ C_GRID = [0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0]
 EPS = 1e-12
 
 
+# positions eligible for each award's field; see the module docstring for MVP
+FIELD_GROUPS = {"MVP": {"QB"}, "OPOY": {"QB", "RB", "WRTE"}, "OROY": {"QB", "RB", "WRTE"}}
+
+
 def features_for(award: str) -> list[str]:
-    base = ["epa_z", "yards_z", "tds_z", "win_pct", "is_qb", "is_rb"]
-    return base if award == "OROY" else base + ["is_rookie"]
+    cols = ["epa_z", "yards_z", "tds_z", "win_pct"]
+    if award != "MVP":
+        cols += ["is_qb", "is_rb"]
+    if award != "OROY":
+        cols += ["is_rookie"]
+    return cols
 
 
 def team_records(schedules: pd.DataFrame, through_week: dict | None = None) -> pd.DataFrame:
@@ -63,7 +77,7 @@ def season_stats(player_games: pd.DataFrame) -> pd.DataFrame:
         targets=("targets", "sum"), games=("week", "nunique"),
     ).reset_index()
     # main team = most games; a traded player with equal games for two teams goes to
-    # the one he finished with. A plain mode broke that tie by input row order, which
+    # the one the player finished with. A plain mode broke that tie by input row order, which
     # changed 22 players' win percentage depending on how Snowflake returned rows.
     per_team = g.groupby(["player_id", "season", "team"]).agg(n=("week", "size"), last=("week", "max")).reset_index()
     team = per_team.sort_values(["player_id", "season", "n", "last", "team"],
@@ -93,7 +107,8 @@ def candidates(players: pd.DataFrame, award: str) -> pd.DataFrame:
     floors = POOL_FLOORS["rookie" if award == "OROY" else "veteran"]
     keep = pd.Series(False, index=p.index)
     for grp, (col, floor) in floors.items():
-        keep |= (p["group"] == grp) & (p[col] >= floor)
+        if grp in FIELD_GROUPS[award]:
+            keep |= (p["group"] == grp) & (p[col] >= floor)
     p = p[keep].copy()
     for c in ["epa", "yards", "tds"]:
         grouped = p.groupby(["season", "group"])[c]

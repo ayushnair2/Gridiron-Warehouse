@@ -1,9 +1,10 @@
-"""Render every dashboard tab with Streamlit's AppTest, against canned data.
+"""Render every dashboard page with Streamlit's AppTest, against canned data.
 
 The app imports `connect` from ingest/db.py. A fake `db` module is put in
 sys.modules first, so these tests need no Snowflake and no secrets.
 """
 
+import re
 import sys
 import types
 from pathlib import Path
@@ -15,8 +16,110 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
+PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
+         "views/explorer.py", "views/qb.py", "views/awards.py", "views/projections.py",
+         "views/methods.py"]
+TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
+EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
+DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
+ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
+                         "SACKS", "CARRIES", "RUSHING_YARDS", "RUSHING_TDS", "TARGETS", "RECEPTIONS",
+                         "RECEIVING_YARDS", "RECEIVING_TDS", "PASSING_EPA", "RUSHING_EPA", "RECEIVING_EPA"]}
+
+# ids the tests address directly
+ALLEN, ONE_GAME, TRADED, WILLIAMS_LAC, WILLIAMS_NYJ = "QB-ALLEN", "RB-ONE", "WR-TRADED", "WR-W1", "WR-W2"
+
+
+def _season_row(pid, name, pos, season, team, games, team_games=14, teams=None, last=None,
+                jersey=None, **stats):
+    return {**ZERO, "PLAYER_ID": pid, "PLAYER_NAME": name, "POSITION": pos, "SEASON": season,
+            "TEAM": team, "TEAMS": teams or team, "LAST_TEAM": last or team, "GAMES": games,
+            "TEAM_GAMES": team_games, "JERSEY_NUMBER": jersey, **{k.upper(): v for k, v in stats.items()}}
+
+
+def _season_totals() -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    rows = [
+        _season_row(ALLEN, "Josh Allen", "QB", 2025, "BUF", 17, 17, jersey=17, dropbacks=600,
+                    sacks=30, completions=380, passing_yards=4300, passing_tds=30, interceptions=10,
+                    passing_epa=90.0, carries=100, rushing_yards=550, rushing_tds=12, rushing_epa=20.0),
+        _season_row(ALLEN, "Josh Allen", "QB", 2026, "BUF", 14, jersey=17, dropbacks=480, sacks=20,
+                    completions=300, passing_yards=3400, passing_tds=26, interceptions=8,
+                    passing_epa=70.0, carries=80, rushing_yards=420, rushing_tds=9, rushing_epa=15.0),
+        # one regular-season game: below every qualifier, rolling average of one point
+        _season_row(ONE_GAME, "Solo Back", "RB", 2026, "NYG", 1, jersey=33, carries=9,
+                    rushing_yards=41, rushing_tds=1, rushing_epa=1.5, targets=2, receptions=1,
+                    receiving_yards=8, receiving_epa=0.2),
+        # traded mid-season: more games for GB, finished in BAL
+        _season_row(TRADED, "Sammy Moves", "WR", 2026, "GB", 12, teams="GB/BAL", last="BAL",
+                    jersey=82, targets=70, receptions=45, receiving_yards=600, receiving_tds=4,
+                    receiving_epa=12.0),
+        # same name, same position: only team and id tell them apart
+        _season_row(WILLIAMS_LAC, "Mike Williams", "WR", 2026, "LAC", 14, jersey=81, targets=90,
+                    receptions=60, receiving_yards=910, receiving_tds=7, receiving_epa=25.0),
+        # both qualify (1.875 receptions per team game), so the name can't be narrowed
+        _season_row(WILLIAMS_NYJ, "Mike Williams", "WR", 2026, "NYJ", 14, jersey=18, targets=40,
+                    receptions=30, receiving_yards=260, receiving_tds=1, receiving_epa=-3.0),
+    ]
+    for i in range(6):  # comparison groups
+        rows.append(_season_row(f"QB{i}", f"Passer {i}", "QB", 2026, "KC", 14, dropbacks=450 + 10 * i,
+                                sacks=25, completions=280 + i, passing_yards=3100 + 50 * i,
+                                passing_tds=20 + i, interceptions=9 - i, passing_epa=rng.normal(40, 20)))
+        rows.append(_season_row(f"WR{i}", f"Catcher {i}", "WR", 2026, "KC", 14, targets=80 + 5 * i,
+                                receptions=50 + 3 * i, receiving_yards=700 + 40 * i,
+                                receiving_tds=4 + i, receiving_epa=rng.normal(10, 8)))
+        rows.append(_season_row(f"RB{i}", f"Runner {i}", "RB", 2026, "KC", 14, carries=150 + 10 * i,
+                                rushing_yards=600 + 50 * i, rushing_tds=5 + i, rushing_epa=rng.normal(0, 5)))
+    return pd.DataFrame(rows)
+
+
+def _game_logs(totals: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    logs = {}
+    for pid, rows in totals.groupby("PLAYER_ID"):
+        out = []
+        for _, r in rows.iterrows():
+            teams = r["TEAMS"].split("/")
+            for w in range(1, int(r["GAMES"]) + 1):
+                team = teams[0] if w <= r["GAMES"] - 2 or len(teams) == 1 else teams[-1]
+                out.append({**{k: r[k] / r["GAMES"] for k in ZERO if k not in ("PASSING_EPA", "RUSHING_EPA", "RECEIVING_EPA")},
+                            "SEASON": r["SEASON"], "WEEK": w, "SEASON_TYPE": "REG",
+                            "GAME_ID": f"{r['SEASON']}_{w:02d}", "TEAM": team, "OPPONENT": "DAL",
+                            "VENUE": "@" if w % 2 else "vs",
+                            "EPA": (r["PASSING_EPA"] + r["RUSHING_EPA"] + r["RECEIVING_EPA"]) / r["GAMES"]})
+        logs[pid] = pd.DataFrame(out)
+    return logs
+
+
+def _team_games() -> pd.DataFrame:
+    """Each pair of teams plays once a week (rotating pairs); one row per team per game."""
+    rng = np.random.default_rng(1)
+    rows = []
+    for season, weeks in [(2025, 17), (2026, 14)]:
+        for w in range(1, weeks + 1):
+            order = TEAM_CODES[:1] + TEAM_CODES[1:][w % 7:] + TEAM_CODES[1:][:w % 7]
+            for home, away in zip(order[::2], order[1::2]):
+                gid = f"{season}_{w:02d}_{away}_{home}"
+                for team, opp in [(home, away), (away, home)]:
+                    rows.append({"TEAM": team, "GAME_ID": gid, "SEASON": season, "WEEK": w,
+                                 "SEASON_TYPE": "REG", "OPPONENT": opp, "HOME_TEAM": home,
+                                 "PLAYS": 60, "TOTAL_EPA": rng.normal(2, 6), "SUCCESS_RATE": 0.45,
+                                 "PASS_EPA": 1.0, "RUSH_EPA": 1.0, "PASS_ATTEMPTS": 35,
+                                 "RUSH_ATTEMPTS": 25, "TOTAL_YARDS": 330, "TOUCHDOWNS": 3,
+                                 "TURNOVERS": 1})
+    return pd.DataFrame(rows)
+
+
+def _player_weeks(totals: pd.DataFrame) -> pd.DataFrame:
+    """2026 passers by week; Passer 0 gets much better in the last four weeks."""
+    rows = []
+    for _, r in totals[(totals["SEASON"] == 2026) & (totals["POSITION"] == "QB")].iterrows():
+        for w in range(1, 15):
+            jump = 20.0 if r["PLAYER_ID"] == "QB0" and w > 10 else 0.0
+            rows.append({"PLAYER_ID": r["PLAYER_ID"], "WEEK": w, "TEAM": r["TEAM"], "PLAYS": 38,
+                         "EPA": 2.0 + jump})
+    return pd.DataFrame(rows)
 
 
 def _warehouse() -> dict[str, pd.DataFrame]:
@@ -24,7 +127,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     seasons = pd.DataFrame({"SEASON": [2026, 2025, 2024]})
     teams = pd.DataFrame({"TEAM": ["A", "B"], "EPA_PER_PLAY": [0.1, -0.05],
                           "SUCCESS_RATE": [0.48, 0.42], "GAMES": [15, 15]})
-    qbs = pd.DataFrame({"PLAYER_NAME": ["Q.One"], "TEAM": ["A"], "EPA_PER_DROPBACK": [0.2],
+    qbs = pd.DataFrame({"PLAYER_ID": [ALLEN], "PLAYER_NAME": ["J.Allen"], "TEAM": ["A"], "EPA_PER_DROPBACK": [0.2],
                         "CPOE": [3.0], "COMPLETION_PCT": [68.0], "ATTEMPTS": [450],
                         "DROPBACKS": [480], "GAMES": [15], "TEAM_GAMES": [15]})
     splits = pd.DataFrame({
@@ -33,13 +136,13 @@ def _warehouse() -> dict[str, pd.DataFrame]:
         "EARLY_GAMES": 9, "LATE_GAMES": 8,
     })
     proj = pd.DataFrame([{
-        **SNAP, "PLAYER_ID": f"P{i}", "PLAYER_NAME": f"Player {i}", "POSITION_GROUP": grp,
+        **SNAP, "PLAYER_ID": pid, "PLAYER_NAME": f"Player {i}", "POSITION_GROUP": grp,
         "POSITION": grp[:2], "TEAM": "A", "GAMES_TO_DATE": 14, "TOTAL_EPA": 50.0,
         "TOTAL_YARDS": 1200.0 + i, "TOTAL_TDS": 8.0, "EPA_PG": 3.5, "YARDS_PG": 85.0,
         "TDS_PG": 0.6, "TEAM_GAMES_REMAINING": 3,
         **{f"PROJ_{t}_{k}{s}": v for t in ["EPA", "YARDS", "TDS"] for k in ["PG", "TOTAL"]
            for s, v in [("", 10.0), ("_LO", 8.0), ("_HI", 12.0)]},
-    } for i, grp in enumerate(["QB", "RB", "WRTE", "WRTE"])])
+    } for i, (pid, grp) in enumerate([(ALLEN, "QB"), ("P1", "RB"), ("P2", "WRTE"), ("P3", "WRTE")])])
     awards = pd.DataFrame([{
         **SNAP, "AWARD": aw, "PLAYER_ID": f"P{i}", "PLAYER_NAME": f"Player {i}", "POSITION": "QB",
         "POSITION_GROUP": "QB", "TEAM": "A", "GAMES": 17, "EPA": 100.0 - i, "YARDS": 4000.0,
@@ -49,7 +152,9 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     bt = pd.DataFrame([{**SNAP, "POSITION_GROUP": g, "TARGET": t, "N": 100, "SEASONS": "2016-2025",
                         "MAE_PRED": 1.0, "MAE_PACE": 1.2, "MAE_SHRUNK": 1.05, "R2_PRED": 0.2,
                         "COVERAGE_80": 0.8} for g in ["QB", "RB", "WRTE"] for t in ["epa", "yards", "tds"]])
-    totals_bt = pd.DataFrame([{**SNAP, "POSITION_GROUP": g, "TARGET": t, "COVERAGE_80": c}
+    totals_bt = pd.DataFrame([{**SNAP, "POSITION_GROUP": g, "TARGET": t, "COVERAGE_80": c, "N": 100,
+                               "MAE_PRED": 50.0, "MAE_PACE": 60.0, "MAE_SHRUNK": 55.0,
+                               "MISSED_GAMES_SHARE": 0.5}
                               for g, t, c in [("QB", "yards", 0.647), ("QB", "epa", 0.884), ("RB", "tds", 0.774)]])
     award_bt = pd.DataFrame([{**SNAP, "AWARD": aw, "SEASONS": 12, "TOP1_MODEL": 6, "TOP3_MODEL": 11,
                               "TOP1_EPA": 6, "TOP3_EPA": 9, "LOGLOSS_MODEL": 1.4,
@@ -57,14 +162,21 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     award_ip = pd.DataFrame([{**SNAP, "AWARD": aw, "WEEK": w, "SEASONS": 10, "TOP1_MODEL": 5,
                               "TOP3_MODEL": 8, "TOP1_EPA": 4, "TOP3_EPA": 7}
                              for aw in ["MVP", "OPOY", "OROY"] for w in [6, 9, 12, 15]])
-    return {"seasons": seasons, "teams": teams, "qbs": qbs, "splits": splits,
+    team_colors = pd.read_csv(Path(__file__).resolve().parents[2] / "dbt/gridiron/seeds/teams.csv")
+    team_colors.columns = [c.upper() for c in team_colors.columns]
+    totals = _season_totals()
+    return {"team_games": _team_games(), "player_weeks": _player_weeks(totals),
+            "last_updated": pd.DataFrame({"TABLE_NAME": ["FCT_PLAYER_GAME"],
+                                          "LAST_ALTERED": [pd.Timestamp("2026-12-23 08:54")]}),
+            "seasons": seasons, "teams": teams, "qbs": qbs, "splits": splits,
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
             "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
-            "AWARD_BACKTEST": award_bt,
-            "AWARD_IN_PROGRESS_BACKTEST": award_ip}
+            "AWARD_BACKTEST": award_bt, "AWARD_IN_PROGRESS_BACKTEST": award_ip,
+            "season_totals": totals, "game_logs": _game_logs(totals), "team_colors": team_colors}
 
 
-def _route(sql: str, data: dict, predictions_exist: bool, predictions_error: str | None = None) -> pd.DataFrame:
+def _route(sql: str, params, data: dict, predictions_exist: bool,
+           predictions_error: str | None = None) -> pd.DataFrame:
     if "PREDICTIONS." in sql and predictions_error:
         raise RuntimeError(predictions_error)
     if "PREDICTIONS." in sql:
@@ -75,29 +187,48 @@ def _route(sql: str, data: dict, predictions_exist: bool, predictions_error: str
                 if not predictions_exist:
                     raise RuntimeError(f"Object 'NFL_ANALYTICS.PREDICTIONS.{table}' does not exist")
                 return data[table]
+    marker = re.search(r"-- q:(\w+)", sql)
+    if marker:
+        name = marker.group(1)
+        if name == "game_log":
+            return data["game_logs"].get(params[0], pd.DataFrame(columns=["SEASON"]))
+        return {"season_totals": data["season_totals"], "teams": data["team_colors"],
+                "team_games": data["team_games"], "player_weeks": data["player_weeks"],
+                "last_updated": data["last_updated"]}[name]
     if "distinct season" in sql:
         return data["seasons"]
     if "early_epa" in sql:
         return data["splits"]
     if "primary_team" in sql:
         return data["qbs"]
-    return data["teams"]
+    raise AssertionError(f"the fake warehouse has no route for this query:\n{sql}")
 
 
-def _fake_db(predictions_exist: bool, predictions_error: str | None = None) -> types.ModuleType:
+def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
+             empty: bool = False) -> types.ModuleType:
     data = _warehouse()
+    if empty:  # a fresh warehouse: tables exist, no rows
+        for name in ["season_totals", "team_games", "player_weeks", "seasons", "qbs", "splits"]:
+            data[name] = data[name].iloc[0:0]
 
     class Cursor:
-        def execute(self, sql, *args):
-            self.result = _route(sql, data, predictions_exist, predictions_error)
+        def execute(self, sql, params=None):
+            EXECUTED.append(sql)
+            self.result = _route(sql, params, data, predictions_exist, predictions_error)
             return self
 
         def fetch_pandas_all(self):
             return self.result.copy()
 
+        def close(self):
+            pass
+
     class Conn:
         def cursor(self):
             return Cursor()
+
+        def is_closed(self):
+            return False
 
         def close(self):
             pass
@@ -109,50 +240,287 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None) -> t
 
 @pytest.fixture
 def run_app(monkeypatch):
-    def _run(predictions_exist: bool = True, predictions_error: str | None = None) -> AppTest:
-        monkeypatch.setitem(sys.modules, "db", _fake_db(predictions_exist, predictions_error))
+    def _run(page: str | None = None, params: dict | None = None, predictions_exist: bool = True,
+             predictions_error: str | None = None, empty: bool = False) -> AppTest:
+        monkeypatch.setitem(sys.modules, "db", _fake_db(predictions_exist, predictions_error, empty))
+        # pages import these modules once per process; evict them so each test's fake db
+        # is the one bound, and nothing reaches a real warehouse
+        for mod in DASHBOARD_MODULES:
+            monkeypatch.delitem(sys.modules, mod, raising=False)
         st.cache_data.clear()  # query() results would otherwise leak between tests
+        st.cache_resource.clear()  # and so would the shared connection
+        EXECUTED.clear()
         at = AppTest.from_file(APP, default_timeout=60)
+        for k, v in (params or {}).items():
+            at.query_params[k] = v
         at.run()
+        if page:
+            at.switch_page(page).run()
         return at
     return _run
 
 
-def test_every_tab_renders(run_app):
-    at = run_app()
-    assert not at.exception, [e.value for e in at.exception]
-    assert [t.label for t in at.tabs] == ["Team EPA Rankings", "QB Efficiency", "Early vs Late EPA",
-                                          "Player Projections", "Award Races"]
-    # team, QB, projections, projection backtest, award race
-    assert len(at.dataframe) >= 5
-    assert any("Small sample" in w.value for w in at.warning)
+def _errors(at):
+    return [e.value for e in at.exception]
+
+
+def _html(at) -> str:
+    return " ".join(m.value for m in at.markdown)
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders(run_app, page):
+    at = run_app(page, params={"player": ALLEN})
+    assert not _errors(at), _errors(at)
+
+
+def test_explorer_shades_against_the_qualified_group_and_states_it(run_app):
+    at = run_app("views/explorer.py")
+    assert [t.value for t in at.title] == ["Explorer"]
+    html = _html(at)
+    assert 'class="gw-table"' in html
+    # the kicker states the comparison group and its qualifier above the data
+    assert "qualified (14 attempts per team game)" in html
+
+
+def test_explorer_empty_result_shows_a_message(run_app):
+    at = run_app("views/explorer.py")
+    at.multiselect(key="ex_team").set_value(["ARI"]).run()  # no fake player is on ARI
+    assert not _errors(at), _errors(at)
+    assert any("No players match" in i.value for i in at.info)
+    assert 'class="gw-table"' not in _html(at)
+
+
+def test_explorer_team_filter_counts_a_traded_player_for_both_teams(run_app):
+    for team in ["GB", "BAL"]:
+        at = run_app("views/explorer.py")
+        at.segmented_control(key="ex_group").set_value("WR").run()
+        at.slider(key="ex_min_WR").set_value(0.0).run()
+        at.multiselect(key="ex_team").set_value([team]).run()
+        assert not _errors(at), _errors(at)
+        assert ">Sammy Moves</a>" in _html(at)
+
+
+def test_player_page_header_percentiles_projection_and_coverage(run_app):
+    at = run_app("views/player.py", {"player": ALLEN, "season": "2026"})
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "Josh Allen" in html and "Buffalo Bills" in html and ">17<" in html  # jersey badge
+    assert "3,400" in html  # pass yards tile from the season totals
+    captions = " ".join(c.value for c in at.caption)
+    assert "qualified QBs" in captions and "14 attempts per team game" in captions
+    assert "misses no games" in captions and "only 65%–88% of the time" in captions
+    assert at.query_params["player"] == [ALLEN]  # shareable URL keyed on player_id
+
+
+def test_player_with_one_game(run_app):
+    at = run_app("views/player.py", {"player": ONE_GAME})
+    assert not _errors(at), _errors(at)
+    assert "1 game" in _html(at) and "1 games" not in _html(at)
+    captions = " ".join(c.value for c in at.caption)
+    assert "Below the qualifier" in captions
+    career = _html(at).split('class="gw-table"')[1]
+    assert career.count("<tr") == 2  # header + the one season
+
+
+def test_traded_player_shows_both_teams_and_finishing_team(run_app):
+    at = run_app("views/player.py", {"player": TRADED})
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "Baltimore Ravens" in html  # header: where he finished
+    assert "played for GB, then BAL" in html
+    assert "<td class=\"l\">GB/BAL</td>" in _html(at)
+
+
+def test_players_with_the_same_name_stay_separate(run_app):
+    at = run_app("views/player.py", {"player": WILLIAMS_NYJ})
+    # AppTest exposes the formatted labels the search box shows
+    williams = [o for o in at.selectbox(key="player_search").options if o.startswith("Mike Williams")]
+    assert len(williams) == 2 and len(set(williams)) == 2
+    assert any("LAC" in w for w in williams) and any("NYJ" in w for w in williams)
+    assert "New York Jets" in _html(at) and "260" in _html(at)
+    at = run_app("views/player.py", {"player": WILLIAMS_LAC})
+    assert "Los Angeles Chargers" in _html(at) and "910" in _html(at)
+
+
+def test_unknown_player_id_warns_instead_of_failing(run_app):
+    at = run_app("views/player.py", {"player": "00-9999999"})
+    assert not _errors(at), _errors(at)
+    assert any("No player with id 00-9999999" in w.value for w in at.warning)
 
 
 def test_projection_and_award_filters_rerender(run_app):
-    at = run_app()
-    at.selectbox(key="proj_group").set_value("RB").run()
-    at.selectbox(key="award").set_value("OROY").run()
-    assert not at.exception, [e.value for e in at.exception]
+    at = run_app("views/projections.py")
+    at.segmented_control(key="proj_group").set_value("RB").run()
+    assert not _errors(at), _errors(at)
+    at = run_app("views/awards.py")
+    at.segmented_control(key="award").set_value("OROY").run()
+    assert not _errors(at), _errors(at)
 
 
 def test_missing_prediction_tables_show_a_message_not_an_error(run_app):
-    at = run_app(predictions_exist=False)
-    assert not at.exception, [e.value for e in at.exception]
-    infos = [i.value for i in at.info]
-    assert any("No projections published yet" in i for i in infos)
-    assert any("No award probabilities published yet" in i for i in infos)
-    # the warehouse tabs still work without predictions
-    assert [t.label for t in at.tabs][:3] == ["Team EPA Rankings", "QB Efficiency", "Early vs Late EPA"]
+    at = run_app("views/projections.py", predictions_exist=False)
+    assert not _errors(at), _errors(at)
+    assert any("No projections published yet" in i.value for i in at.info)
+    at = run_app("views/awards.py", predictions_exist=False)
+    assert any("No award probabilities published yet" in i.value for i in at.info)
+    # the player page still works without predictions
+    at = run_app("views/player.py", {"player": ALLEN}, predictions_exist=False)
+    assert not _errors(at), _errors(at)
 
 
 def test_other_prediction_errors_are_not_disguised_as_missing_data(run_app):
-    at = run_app(predictions_error="Insufficient privileges to operate on schema 'PREDICTIONS'")
+    at = run_app("views/projections.py",
+                 predictions_error="Insufficient privileges to operate on schema 'PREDICTIONS'")
     assert at.exception, "a permissions error must surface, not read as 'no projections yet'"
     assert not any("No projections published yet" in i.value for i in at.info)
 
 
 def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_app):
-    at = run_app()
+    at = run_app("views/projections.py")
     captions = " ".join(c.value for c in at.caption)
     assert "misses no games" in captions
     assert "only 65%–88% of the time" in captions
+
+
+def test_mvp_race_states_the_quarterback_only_assumption(run_app):
+    at = run_app("views/awards.py")
+    at.segmented_control(key="award").set_value("MVP").run()
+    assert any("quarterbacks only" in i.value for i in at.info)
+    assert any("Lamar Jackson, 2023" in c.value for c in at.caption)
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_handles_an_empty_warehouse(run_app, page):
+    at = run_app(page, empty=True, predictions_exist=False)
+    assert not _errors(at), _errors(at)
+    assert at.info, "an empty warehouse should explain itself, not render blank"
+
+
+def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
+    at = run_app("views/home.py")
+    assert not _errors(at), _errors(at)
+    assert at.title[0].value == "2026 season · week 14"
+    html = _html(at)
+    assert "data updated" in html and "Dec 23, 2026 08:54 UTC" in html
+    assert "Passing yards" in html and "Josh Allen" in html
+    assert "Model est." in html and "model estimates" in html
+    # Passer 0 jumps in the last four weeks and must lead the risers
+    risers = html.split("Rising")[1]
+    assert risers.index("Passer 0") < risers.index("Passer 1")
+
+
+def test_home_search_box_is_there(run_app):
+    at = run_app("views/home.py")
+    assert at.selectbox(key="home_player") is not None
+
+
+def test_teams_overview_labels_defence_as_allowed(run_app):
+    at = run_app("views/teams.py")
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "opponent's offensive EPA per play" in html
+    assert html.count('href="teams?team=') == len(TEAM_CODES)
+
+
+def test_team_page_has_tiles_trend_and_top_players(run_app):
+    at = run_app("views/teams.py", {"team": "KC", "season": "2026"})
+    assert not _errors(at), _errors(at)
+    assert at.title[0].value == "Kansas City Chiefs"
+    html = _html(at)
+    assert "Defence EPA / play allowed" in html and "of 8" in html
+    assert "Passer 0" in html  # KC players listed under their main team
+    assert any("allowed" in c.value for c in at.caption)
+
+
+def test_unknown_team_warns_and_falls_back_to_the_overview(run_app):
+    at = run_app("views/teams.py", {"team": "ZZZ"})
+    assert not _errors(at), _errors(at)
+    assert any("No team with that code" in w.value for w in at.warning)
+    assert at.title[0].value == "Teams"
+
+
+def test_compare_needs_two_players(run_app):
+    at = run_app("views/compare.py", {"pos": "QB", "p": f"{ALLEN}:2026"})
+    assert not _errors(at), _errors(at)
+    assert any("Pick 2 to 4" in i.value for i in at.info)
+
+
+def test_compare_side_by_side_from_a_shared_link(run_app):
+    at = run_app("views/compare.py", {"pos": "QB", "p": f"{ALLEN}:2026,{ALLEN}:2025,QB1:2026"})
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "Josh Allen 2026" in html and "Josh Allen 2025" in html and "Passer 1 2026" in html
+    assert "<b>4,300</b>" in html  # best pass-yards cell in the row is bolded
+    assert at.query_params["p"] == [f"{ALLEN}:2026,{ALLEN}:2025,QB1:2026"]
+
+
+def test_compare_drops_players_from_another_position(run_app):
+    at = run_app("views/compare.py", {"pos": "QB", "p": f"{ALLEN}:2026,{WILLIAMS_LAC}:2026,QB1:2026"})
+    assert not _errors(at), _errors(at)
+    assert any("left out" in w.value for w in at.warning)
+    assert at.query_params["p"] == [f"{ALLEN}:2026,QB1:2026"]
+
+
+def test_award_races_label_estimates_and_show_factors(run_app):
+    at = run_app("views/awards.py")
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "percentages are model estimates" in html and "Model estimate" in html
+    assert "EPA vs position" in html  # main factors column
+    assert any("Small sample" in w.value for w in at.warning)
+
+
+def test_award_races_flag_a_snapshot_from_before_the_mvp_change(run_app, monkeypatch):
+    at = run_app("views/awards.py")
+    # the canned MVP field is all QBs; a published v1 snapshot would include others
+    assert any("quarterbacks only" in i.value for i in at.info)
+    assert any("quarterback-only field" in w.value for w in at.warning)
+
+
+def test_methods_has_backtests_and_the_regression(run_app):
+    at = run_app("views/methods.py")
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "Ridge MAE" in html and "Winner 1st" in html and "Slope" in html
+
+
+def test_search_without_a_question_offers_examples(run_app):
+    at = run_app("views/search.py")
+    assert not _errors(at), _errors(at)
+    assert "search?q=most%20passing%20yards%202024" in _html(at)
+
+
+def test_search_answers_with_interpretation_headline_and_table(run_app):
+    at = run_app("views/search.py", {"q": "most passing yards 2026"})
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "Interpreted as: <b>Leaders · passing yards · 2026 regular season" in html
+    assert "Josh Allen led the league in passing yards in 2026" in html
+    assert 'class="gw-table"' in html
+
+
+def test_search_lists_options_for_an_ambiguous_name(run_app):
+    at = run_app("views/search.py", {"q": "mike williams 2026"})
+    html = _html(at)
+    assert "matches 2 players" in html
+    assert f"player?player={WILLIAMS_LAC}" in html and f"player?player={WILLIAMS_NYJ}" in html
+
+
+@pytest.mark.parametrize("q", ["<script>alert(1)</script>", "'; drop table fct_player_game; --",
+                               "Robert'); DROP TABLE Students;--"])
+def test_search_escapes_input_and_never_puts_it_in_sql(run_app, q):
+    at = run_app("views/search.py", {"q": q})
+    assert not _errors(at), _errors(at)
+    html = _html(at)
+    assert "<script>" not in html
+    assert EXECUTED, "the page should have run its fixed queries"
+    for sql in EXECUTED:
+        assert "drop table" not in sql.lower() and "script" not in sql.lower()
+
+
+def test_home_question_box_goes_to_search(run_app):
+    at = run_app("views/home.py")
+    at.text_input(key="home_q").input("best offense 2026").run()
+    assert not _errors(at), _errors(at)
+    assert at.title[0].value == "Search"

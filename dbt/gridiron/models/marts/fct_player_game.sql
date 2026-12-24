@@ -30,51 +30,119 @@ with passing as (
 
 ),
 
-rushing as (
+-- a lateral on a run credits the yards and touchdown the receiving player gained to
+-- that player, as nflverse's player stats do; the attempt and the play's EPA stay with the
+-- ball carrier on the snap, and a touchdown goes to whoever scored it (td_player_id)
+rush_credits as (
 
     select
         rusher_player_id as player_id,
+        rusher_player_name as player_name,
+        game_id, season, week, season_type, posteam, defteam,
+        rush_attempt as attempts,
+        rushing_yards as yards,
+        iff(rush_touchdown = 1 and coalesce(td_player_id, rusher_player_id) = rusher_player_id, 1, 0) as tds,
+        epa,
+        success
+    from {{ ref('stg_pbp') }}
+    where rusher_player_id is not null
+      and coalesce(two_point_attempt, 0) = 0
+
+    union all
+
+    select
+        lateral_rusher_player_id,
+        lateral_rusher_player_name,
+        game_id, season, week, season_type, posteam, defteam,
+        0,
+        lateral_rushing_yards,
+        iff(rush_touchdown = 1 and td_player_id = lateral_rusher_player_id, 1, 0),
+        null,
+        null
+    from {{ ref('stg_pbp') }}
+    where lateral_rusher_player_id is not null
+      and coalesce(two_point_attempt, 0) = 0
+
+),
+
+rushing as (
+
+    select
+        player_id,
         game_id,
-        max(rusher_player_name) as player_name,
+        max(player_name) as player_name,
         max(season) as season,
         max(week) as week,
         max(season_type) as season_type,
         max(posteam) as team,
         max(defteam) as opponent,
-        sum(rush_attempt) as carries,
-        sum(rushing_yards) as rushing_yards,
-        sum(rush_touchdown) as rushing_tds,
+        sum(attempts) as carries,
+        sum(yards) as rushing_yards,
+        sum(tds) as rushing_tds,
+        -- lateral rows carry null EPA and success, so these stay per carry
         sum(epa) as rushing_epa,
         avg(epa) as rushing_epa_per_play,
         avg(success) as rushing_success_rate
-    from {{ ref('stg_pbp') }}
-    where rusher_player_id is not null
-      and coalesce(two_point_attempt, 0) = 0
+    from rush_credits
     group by 1, 2
+
+),
+
+-- laterals after a catch: same rule as on runs. targets and receptions come only from
+-- the targeted receiver's rows, so they don't change
+receive_credits as (
+
+    select
+        receiver_player_id as player_id,
+        receiver_player_name as player_name,
+        game_id, season, week, season_type, posteam, defteam,
+        1 as is_target,
+        complete_pass,
+        receiving_yards as yards,
+        iff(pass_touchdown = 1 and coalesce(td_player_id, receiver_player_id) = receiver_player_id, 1, 0) as tds,
+        epa,
+        success
+    from {{ ref('stg_pbp') }}
+    where receiver_player_id is not null
+      and coalesce(two_point_attempt, 0) = 0
+
+    union all
+
+    select
+        lateral_receiver_player_id,
+        lateral_receiver_player_name,
+        game_id, season, week, season_type, posteam, defteam,
+        0,
+        0,
+        lateral_receiving_yards,
+        iff(pass_touchdown = 1 and td_player_id = lateral_receiver_player_id, 1, 0),
+        null,
+        null
+    from {{ ref('stg_pbp') }}
+    where lateral_receiver_player_id is not null
+      and coalesce(two_point_attempt, 0) = 0
 
 ),
 
 receiving as (
 
     select
-        receiver_player_id as player_id,
+        player_id,
         game_id,
-        max(receiver_player_name) as player_name,
+        max(player_name) as player_name,
         max(season) as season,
         max(week) as week,
         max(season_type) as season_type,
         max(posteam) as team,
         max(defteam) as opponent,
-        count(*) as targets,
+        sum(is_target) as targets,
         sum(complete_pass) as receptions,
-        sum(receiving_yards) as receiving_yards,
-        sum(pass_touchdown) as receiving_tds,
+        sum(yards) as receiving_yards,
+        sum(tds) as receiving_tds,
         sum(epa) as receiving_epa,
         avg(epa) as receiving_epa_per_play,
         avg(success) as receiving_success_rate
-    from {{ ref('stg_pbp') }}
-    where receiver_player_id is not null
-      and coalesce(two_point_attempt, 0) = 0
+    from receive_credits
     group by 1, 2
 
 )

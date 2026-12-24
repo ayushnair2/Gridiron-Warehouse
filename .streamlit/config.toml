@@ -1,0 +1,13 @@
+# base theme for the dashboard; component styles and the chart theme are in dashboard/theme.py
+[theme]
+base = "dark"
+primaryColor = "#3CC8B4"
+backgroundColor = "#12151B"
+secondaryBackgroundColor = "#1A1E26"
+textColor = "#E8EAED"
+borderColor = "#2A303B"
+font = "sans-serif"
+baseRadius = "8px"
+
+[client]
+toolbarMode = "minimal"

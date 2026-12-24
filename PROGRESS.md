@@ -312,3 +312,320 @@ ingest · 766b81a CI · fb3c2d7 CI tag pin · e0a46f7 progress · 051c313 covera
 
 Done and merged. Watch the 2026-12-29 scheduled run; push something before ~2027-02-21
 or re-enable the workflow next season.
+
+---
+
+# feature/dashboard-v2 (started 2026-12-23)
+
+Branch from main at 4267fa1. Don't merge; nothing is published to PREDICTIONS from
+this branch (the first pipeline run on main after the merge does that).
+
+## Part 1: MVP field limited to quarterbacks — done
+
+Diagnosis (read-only, before the change): `is_qb` was the largest MVP coefficient
+(+2.37 per SD at C=3), but z-scores are within position, so Jaxon Smith-Njigba's
+3.96 / 3.51 / 3.97 (beyond any winner's) cancelled 85% of the QB gap and gave him
+8.9%. All 12 winners are QBs, so the QB effect isn't identified (it plateaus near
+4.0 as the penalty weakens); its size was set by C. Held out, non-QBs got 3.5% of
+MVP probability on average (LOSO) and 5.1% at week 15, all of it wasted.
+
+Change: `FIELD_GROUPS["MVP"] = {"QB"}`; MVP features are epa_z, yards_z, tds_z,
+win_pct, is_rookie. OPOY/OROY features and column order unchanged.
+AWARD_MODEL_VERSION -> award-logit-v2. One rerun on the cached inputs (same cache
+that reproduces the published v1 numbers), no variants tried:
+
+| MVP | v1 (all positions) | v2 (QB only) |
+|---|---|---|
+| LOSO top-1 / top-3 | 6 / 11 | 6 / 11 |
+| LOSO log loss (EPA baseline) | 1.405 (1.510) | 1.334 (1.428) |
+| C chosen | 3.0 in 10 folds, 1.0 and 10.0 once | 1.0 in 11 folds, 3.0 once |
+| Week 6/9/12/15 top-1 | 2/3/4/7 | 3/3/4/7 |
+| Week 6/9/12/15 top-3 | 5/7/9/9 | 5/7/9/9 |
+| Week-15 log loss | 1.660 | 1.549 |
+| 2026 top 3 | Purdy 51.2, Allen 25.4, Smith-Njigba 8.9 | Purdy 52.3, Allen 26.4, Burrow 8.3 |
+
+Per-season LOSO winner ranks are identical except 2023 (8 -> 7). Winner probability
+went up in 5 seasons and down in 7. OPOY and OROY results are bit-identical
+(asserted). Known miss documented: Lamar Jackson 2023, 0.6% LOSO (7th of 36),
+0.1% at week 15 (8th); 9th in EPA, 6th yards, tied-8th TDs, best record (0.765).
+Award Races tab states the QB-only assumption (falls back to a "predates" note if the
+published snapshot still has non-QBs) and the known miss. 32 pytest pass.
+
+## Parts 2-4: design system, player page, explorer — done
+
+Warehouse inputs (verified before use): nflverse `load_teams()` has `team_color` and
+`team_color2` (36 rows incl. OAK/SD/STL/LAR); season rosters carry `jersey_number`
+(Int32) with one row per player, season and team. Neither was in the marts, so:
+- seed `teams` (32 fact codes, names + both colours) and mart `dim_player_season`
+  (player, season -> roster position, team, jersey; latest roster week wins).
+- 2014-2015 rosters use gsis codes ARZ/BLT/CLV/HST/SL plus pre-move OAK/SD; mapped in
+  the mart. Every fact player-season has a roster row; the roster's team equals the
+  last team played for in 7,655 / 7,804, and 143 single-team seasons differ (player
+  moved without playing), so the header shows a number only when they agree.
+- Built from this branch with `dbt seed --select teams` and `dbt build --select
+  dim_player_season teams` plus `dbt test --select dim_team`: new objects only, no
+  existing table rebuilt. 17/17 tests pass. dbt now has 39 tests.
+
+App: `st.navigation` (top), pages in dashboard/views/. The five old tabs were moved by
+script (block cut + dedent), so their bodies are unchanged; the projections caption now
+calls the shared `coverage_note()`. Theme tokens, contrast helpers, percentile scale and
+Altair theme in theme.py; header / tiles / percentile bars / legend / leaderboard
+shading in components.py; season metrics, qualifiers, percentiles and search index in
+metrics.py (pure pandas); queries in warehouse.py (cached, bound parameters, 6 h TTL).
+
+Colour checks (tests/dashboard/test_design.py): jersey text >= 4.5:1 on all 32 badges
+(tightest LAC 4.51); identity colour >= 3:1 on the page for all 32 (primary, else
+secondary, else primary lightened: NYJ, JAX, ATL, TB, ARI, NYG, HOU); white on every
+percentile fill 5.4-7.5:1. Percentile poles (blue/red) validated with the dataviz
+validator: CVD dE 22.3 protan, 32.2 tritan.
+
+Checks:
+- pytest: 84 pass (32 before). Run with SNOWFLAKE_ACCOUNT=blocked.invalid to prove the
+  dashboard tests never reach Snowflake. They did at first: test_design imported
+  warehouse, binding the real `connect` before the fake; fixed by evicting dashboard
+  modules per test and moving player_index to metrics.
+- Totals vs RAW.PLAYER_STATS (REG, 14 columns each): Lamar Jackson 2023, Sammy Watkins
+  2022 (GB/BAL), Saquon Barkley 2024, Travis Kelce 2023 all match. Josh Allen 2024 is
+  short 7 receiving yards and 1 receiving TD: a lateral (2024_13_SF_BUF, play 2394),
+  which the facts don't credit. 162 lateral plays / 1,011 yards in all. Mart limitation,
+  documented in README, not fixed (would rebuild an existing ANALYTICS table).
+- Playwright at 1440 and 390, inspected and fixed: icon font overridden by my CSS
+  (the menu icon rendered as "keyboard_double_arrow_right" text), projection tile labels
+  truncated, default-page URL 404 dialog, faint median lines, no thousands separators,
+  phone leaderboard showing no metric before scrolling.
+- Load times (fresh server, Snowflake, measured to the last element rendering):
+  explorer cold 4.5-5.8 s, cached 0.35-0.95 s; player cold 3.1-4.2 s (season table
+  already cached), cached 0.4-0.7 s (one 1.8 s outlier at 390 / 2x scale).
+  Cold time is mostly key-pair connection setup: each uncached query opens its own
+  connection (~1 s each).
+
+Not done: commits per part. Parts 2-4 share the data layer and app entry point, so
+they went in as one commit after all checks passed.
+
+---
+
+# Dashboard round 2 (2026-12-23, same branch)
+
+## Part 1: design review — done
+
+Critique of the round-1 screenshots (as a databallr / StatMuse user):
+Explorer — (1) four labelled filters plus two full-width axis pickers before any
+data; (2) the leaderboard was a wall of saturated colour, every metric cell filled,
+"value · pct" text noise; (3) default Streamlit grid: checkbox column, 35 px rows, no
+rank, sort hidden in header clicks; (4) no line saying what's shown (season, group
+size, sort) until captions under the data; (5) scatter with x and y grid, unlabelled
+medians. Player — (1) six identical outlined tiles, uppercase labels, no context for
+whether a number is good, dead space at 1440; (2) qualifier and coverage text as grey
+paragraphs; (3) EPA chart with 55°-rotated labels and a detached legend; (4) default
+grid for the career table, current season not marked; (5) default h3 weights, so
+sections ran together.
+
+Fixes, all in theme.py / components.py / new charts.py: kicker line under every
+title; compact widget labels; section headers with a rule and a one-line note; tiles
+as one ruled strip (auto-fit, sentence-case labels, rank "23rd of 33 QBs" as the sub
+when the player qualifies, via metrics.rank_in); percentile bars reordered to
+label · value · bar · number with a 50th tick; a dense HTML table component (rank
+column, sticky first column for phones, team swatch, links to the player page, cells
+tinted by percentile at 50 % into the page with the number printed, current row
+marked with an accent rule); chart theme with y-grid only, no ticks or domain,
+two-line week/opponent labels at 0°, "median" tags on the dashed lines. The
+leaderboard sort is an explicit "Sort by" control. Contrast on tints: text 9.0-10.3:1,
+secondary text 4.7-5.4:1.
+
+Rounds: v2 fixed the hierarchy but showed the kicker overlapping the title, section
+titles rendering tiny (Streamlit's markdown h4 styles won), and the table's max-height
+leaking rows under the legend; v3 fixed all three (div titles, kicker margin, no inner
+scroll cap). 84 pytest pass.
+
+## Part 2: data and speed fixes — done
+
+Laterals. Verified RAW.PBP first: lateral_receiver_player_id / lateral_receiving_yards
+(162 plays), lateral_rusher_player_id / lateral_rushing_yards (30), td_player_id. On a
+lateral play the target's receiving_yards is only his own part; every pass TD whose
+td_player_id isn't the target is a lateral TD by the lateral receiver (6 plays; 2 on
+runs). stg_pbp now carries those 7 columns; fct_player_game unions a lateral-credit row
+(yards + TD, no attempt/target/reception, null EPA and success) into the rushing and
+receiving CTEs, and credits a TD to td_player_id when it names someone else.
+
+Built and tested only in ANALYTICS_DEV (DBT_SCHEMA=ANALYTICS_DEV dbt build: PASS=50).
+fct_player_game 69,707 rows vs 69,695 in ANALYTICS: 12 player-games where a lateral was
+the player's only touch. Carries, targets and receptions: 0 changed of 69,707.
+EPA: 6 player-games differ by at most 4.4e-16 (summation order).
+
+Parity, season yards and TDs per player / season / season type vs RAW.PLAYER_STATS:
+| | all six match | rushing yds | rushing TD | receiving yds | receiving TD |
+|---|---|---|---|---|---|
+| ANALYTICS (before) | 9,290 / 9,500 (97.79%) | 30 off (net -214) | 4 off | 174 off (net -960) | 11 off |
+| ANALYTICS_DEV (after) | 9,454 / 9,502 (99.49%) | 0 | 0 | 48 off (net +51) | 0 |
+Passing matched before and after. The 48 left: 46 player-games in games with
+multi-lateral plays (pbp names only the last lateral receiver; e.g. Landry -> Mayfield
+-> Hunt, Mayfield's 11 yards exist only in the description), 293 abs yards; 2 games
+where nflverse player stats and pbp disagree (20 yards, e.g. E.Elliott 2017 wk 5).
+Not exact, so no test on receiving yards; added
+tests/assert_season_stats_match_player_stats.sql for the five exact stats. PASS on
+ANALYTICS_DEV; the same SQL against ANALYTICS (read-only) returns 42 failing rows.
+
+Backtests, once, same code, ANALYTICS vs ANALYTICS_DEV (projections/load.py now reads
+DBT_SCHEMA, default ANALYTICS, as the pipeline sets): no top-1/top-3 count changed.
+Projection held-out MAE moved in the 3rd decimal (RB yards 20.454 -> 20.487, QB yards
+48.011 -> 48.019, WR/TE yards 15.120 -> 15.128); coverage within 0.0014. Award log
+loss MVP 1.334 -> 1.327, OPOY 1.497 -> 1.489, OROY 1.488 -> 1.487; week-k log losses
+moved by at most 0.023. 2026: MVP Purdy 52.3 -> 52.2, Allen 26.4 -> 26.6; OPOY Gibbs
+37.2 -> 38.1, Smith-Njigba 35.4 -> 35.1; OROY unchanged. 21 current projections moved
+>0.5, all from lateral yards they gained (largest: Deebo Samuel +80 to date, +88.7
+projected).
+
+Connection: one cached key-pair connection (st.cache_resource); an expired session or
+token or a dropped connection (errno 390111/390112/390114/250001/250002, or
+is_closed()) clears it and retries once; anything else raises. 6 new tests.
+Load times, fresh server each trial, 3 trials (explorer cold, then player):
+| | explorer cold | player (after explorer) | explorer cached | player cached |
+|---|---|---|---|---|
+| before | 5.11-5.61 s | 0.90-1.57 s | 0.86-2.02 s | 0.85-0.88 s |
+| after | 3.98-4.65 s | 0.31-0.40 s | 0.84-0.87 s | 0.29-0.30 s |
+
+## Part 3: new pages — done
+
+Navigation (top): Gridiron [Home, Teams] · Players [Player, Compare, Explorer, QB
+Efficiency] · Models [Award Races, Projections, Methods].
+- Home: season and last complete week (from fct_team_game), "data updated" from
+  INFORMATION_SCHEMA.TABLES.last_altered (schema bound as a parameter), player search,
+  top-5 leaders (pass / rush / rec yards, total EPA), award favourites labelled model
+  estimates, risers (EPA per play last 4 weeks vs earlier, totals over totals, 25+ and
+  50+ plays).
+- Compare: 2-4 player-seasons at one position, any seasons; side-by-side table with
+  the best cell per row bolded and percentile tints per player's own season; percentile
+  bars; overlaid 4-game rolling EPA by game number. URL ?pos=QB&p=<id>:<season>,...
+  Players from another position in a link are dropped with a warning.
+- Teams: offence vs defence scatter for all 32 (defence axis flipped so up = better),
+  rankings by net EPA/play, ?team=KC page with ranked tiles, week-by-week offence vs
+  defence-allowed lines, and top players. Defence is labelled everywhere as the
+  opponent's offensive row in the same games.
+- Award Races rebuilt: ranked bar per candidate (top 10), "percentages are model
+  estimates" in the kicker and axis, main factors per candidate, held-out accuracy
+  tiles (with the latest week-k line), assumptions box; the QB-only line only appears
+  when the published field is QB-only.
+- Methods: definitions, projection backtest (per game and season totals), award
+  backtests, early-vs-late regression.
+- Retired: Team EPA (all of it is on Teams) and Early vs Late (on Methods). Kept:
+  QB Efficiency, because CPOE exists nowhere else and the marts only hold a per-game
+  average of it (see decisions to review). Projections lost its backtest table to
+  Methods and became a linked leaderboard.
+
+Empty and error states: every page shows a message on an empty warehouse (new
+parametrized AppTest); unrouted fake queries now fail the test instead of falling
+back to a default table. Review fixes from screenshots: captions overlapping tables
+(Streamlit pulls the next element up under markdown blocks; wrappers now carry
+margin), duplicate end labels on the trend chart (concatenated frames shared index
+values) and colliding end labels (now pushed apart), a duplicate chart legend,
+team title under its season picker. Gendered pronouns removed from UI copy, docs and
+comments. 112 pytest pass.
+
+## Part 4: search — done
+
+dashboard/search.py parses a question into one of: leaders, player_seasons,
+player_season, compare, team_rank, team_season, or ambiguous / unknown_name /
+unsupported. Answers are pandas over the cached season and team tables: no SQL is
+built from user text, and search runs no queries. Rules:
+- season: a 4-digit year (refused outside the loaded range), "this season", or the
+  current season with a note; "top N" capped at 25.
+- stats: a closed vocabulary of 36 phrases; a misspelling within 0.86 similarity of a
+  phrase of 6+ characters is corrected and the correction shown. Rates and "fewest"
+  lists use qualified players.
+- names: exact full name (punctuation, case and Jr./II suffixes ignored), or a last
+  name narrowed by the stated season, then the position in play, then qualification,
+  each step reported ("'allen' → Josh Allen (the only one with 2025 games, at QB,
+  qualified)"). Still more than one → options. A last name after a non-matching first
+  name ("patrik mahomes", "kyle mahomes") → "did you mean", never an answer.
+- out of scope (kickers, tackles, playoffs, defensive sacks, weather...) → says why
+  and suggests examples. Defensive sacks get a pointer to "sacks taken".
+Tests: 61 unit tests over 62 questions (tests/dashboard/test_search.py), plus 7
+page tests: answer + interpretation + table, options for an ambiguous name, examples
+with no question, the Home box routing to Search, and three injection strings that
+render escaped and never appear in any SQL the fake database received. Found by the
+tests and fixed: a wrong first name was silently ignored when the last name was unique,
+and "...; delete from teams" was read as a team ranking. 182 pytest pass.
+
+## Checks — done
+
+- pytest: 182 pass (projections 17, ingest 9, dashboard 156: AppTests for all ten pages
+  plus empty-warehouse, missing/erroring predictions, unknown ids, one-game, traded and
+  same-name players; search 61; warehouse 6; design 42).
+- dbt build against ANALYTICS_DEV: PASS=51. ANALYTICS and PREDICTIONS untouched this
+  round (the dev schema was the only one built; predictions were read, never written).
+- CI green on every commit of this round (dd53a21, 3437016, 74b8972, 4ced015, and the
+  final review commit).
+- Screenshots of every page at 1440 and 390 (24) reviewed; fixed in the final round:
+  Search compare numbers left-aligned; "Interpreted as: nothing I can answer" on an
+  ambiguous name (now "Player lookup · 'allen' · more than one player fits"); Teams
+  scatter at 390 with 32 colliding labels and the corner text over JAX (now 12
+  standouts, corner text dropped, axis labels thinned); QB Efficiency still the default
+  grid with raw column names (now the shared table with links); ranges like
+  "-100.5–-48.2" (now "-100.5 to -48.2"). Copies in ~/Desktop/gridiron-shots, not
+  committed.
+- Load times, fresh server on ANALYTICS_DEV, 1440 px: Home cold 5.6 s (it is the
+  heaviest page: season table, team games, player weeks, predictions, freshness);
+  every other page first visit after that 0.8-2.4 s, cached 0.8-1.6 s.
+
+## Decisions to review
+
+1. Search narrows a last name by the other player's position in a compare: "Allen vs
+   Kelce 2023" answers Davis Allen (TE) and says so. Alternative: refuse and list.
+2. QB Efficiency stays a page because its CPOE (an attempt-weighted average of per-game
+   CPOE) exists nowhere else and isn't a totals-over-totals rate. Adding play-level
+   CPOE to the marts would let it retire.
+3. "Fewest X" search answers and leaderboards use qualified players only.
+4. Teams scatter labels 12 standouts, not all 32.
+5. The lateral fix is in ANALYTICS_DEV only; merging and the next pipeline run put it in
+   ANALYTICS and PREDICTIONS. The 12 lateral-only player-games add a game to those
+   players' counts.
+6. Risers on Home mix positions on EPA per play; receivers dominate because a target
+   is worth more than a carry or dropback.
+
+---
+
+# Pre-merge fixes and merge (2026-12-24)
+
+## Part 1: fixes — done
+
+1. Search names. A shared name narrows only by what the question states: the season and
+   a position word. No narrowing by the stat's usual position or by qualification for a
+   single player. In a compare, a name still shared after that resolves only if exactly
+   one of its players qualified that season at the position of the players already
+   identified; otherwise the options are listed. Real data: 2025 Allens with games are
+   Josh (QB, qualified), Keenan (WR, qualified), Kyle, Brandon, Davis, Braelon, LeQuint;
+   only Josh is a qualified QB, so "Allen vs Mahomes 2025" answers. 2023: Josh and
+   Keenan qualified, Davis (the only TE) didn't, so "Allen vs Kelce 2023" lists 4.
+   "jackson 2023" and "allen passing yards 2025" now list options too.
+2. Per game: "per game / a game / each game" divides the season total by games
+   played, the interpretation says so, and per-game leaders use qualified players. 13
+   counting stats support it; a rate ("yards per attempt per game") is refused with
+   "already a rate". "passing yards per game 2024": Joe Burrow 289.3.
+3. Risers: ranked by the change in EPA-per-play percentile among players at the same
+   position who cleared a floor in that span (plays per week: QB 25, RB 10, WR 6, TE 5,
+   times the weeks in the span). The table shows position, percentile before -> recent,
+   EPA per play, plays in each span and the comparison group sizes. First try used
+   QB 20 / RB 8 / WR 4 / TE 3 and let a TE in on 17 recent plays; raised before commit.
+   2026 leaders: Justin Herbert 6 -> 74 (123 recent plays, 24/29 QBs), Cam Ward,
+   Bryce Young, Chase Brown.
+4. Tests: search 68 (Allen cases with the real pattern, stated position narrows, stat
+   doesn't, 5 per-game cases), new test_teamstats.py (4: within-position percentiles,
+   sample and group sizes, floor in both spans, no second span). 167 dashboard tests
+   pass. Screenshots retaken (Home, Search: Allen vs Mahomes, Allen vs Kelce, per game)
+   and copied to ~/Desktop/gridiron-shots.
+
+## Part 2: README — done
+
+Numbers taken from real output: projection and award backtests and 2026 races from the
+corrected-data run (ANALYTICS_DEV, same code that the pipeline runs), parity from the
+full player-season comparison, row counts from INFORMATION_SCHEMA, the regression
+recomputed (2014-2025: n 384, slope 0.556, CI 0.465-0.646, R² 0.277, p 9.1e-29 —
+unchanged), dbt test count from `dbt ls` (40), pytest from collection (193).
+Updated: screenshots table near the top (docs/images/home.jpg 78 KB, player.jpg 78 KB,
+teams.jpg 74 KB: top 1,000 px at 1440, resized to 1,200 wide, JPEG q78); data model
+(fct_player_game 69,707, lateral crediting, 99.5% match); projection table (R², RB
+shrunk-pace yards 20.9, coverage); award log loss (MVP 1.327, OPOY 1.489, OROY 1.487)
+and award-logit-v2; 2026 races; dashboard and search sections (risers, per game, name
+rules); limitations (99.5%, the 48 remaining). docs/projections.md tables updated the
+same way; the v1/v2 MVP comparison stays on its original (pre-fix) data and says so.
+These figures will be checked against PREDICTIONS after the first production run.
