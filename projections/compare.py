@@ -64,16 +64,17 @@ def compare_awards(old: dict, new: dict) -> dict[str, pd.DataFrame]:
     }
     by_season = pd.concat([r.set_index(AWARD_KEY)[["field_size", "C", "logloss_model", "rank_model", "p_winner"]]
                            .add_suffix(f"_{name}") for name, r in results.items()], axis=1).reset_index()
-    summary = pd.concat([awards.summarize(r).assign(model=name) for name, r in results.items()])
-    for name, r in results.items():
-        g = r.groupby("award")["C"]
-        for col, v in {"C_min": g.min(), "C_max": g.max()}.items():
-            summary.loc[summary["model"] == name, col] = summary["award"].map(v)
-        edge = OLD_GRID if name != "v4" else awards.C_GRID
-        at_edge = r["C"].isin([edge[0], edge[-1]]).groupby(r["award"]).sum()
-        summary.loc[summary["model"] == name, "folds_at_edge"] = summary["award"].map(at_edge)
+    summary = pd.concat([summarize_awards(name, r) for name, r in results.items()])
     return {"award_by_season": by_season, "award_summary": summary.sort_values(["award", "model"]).reset_index(drop=True),
             "award_one_race": one_race(by_season)}
+
+
+def summarize_awards(name: str, r: pd.DataFrame) -> pd.DataFrame:
+    """awards.summarize plus the penalties chosen, and how many folds chose the edge of the range."""
+    grid = awards.C_GRID if name == "v4" else OLD_GRID
+    g = r.assign(edge=r["C"].isin([grid[0], grid[-1]])).groupby("award")
+    chosen = pd.DataFrame({"C_min": g["C"].min(), "C_max": g["C"].max(), "folds_at_edge": g["edge"].sum()})
+    return awards.summarize(r).assign(model=name).join(chosen, on="award")
 
 
 def one_race(by_season: pd.DataFrame) -> pd.DataFrame:

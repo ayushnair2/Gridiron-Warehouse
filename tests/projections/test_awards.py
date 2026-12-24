@@ -125,6 +125,12 @@ def test_the_penalty_range_is_wider_than_the_one_earlier_models_searched():
     assert min(awards.C_GRID) < min(compare.OLD_GRID) and max(awards.C_GRID) > max(compare.OLD_GRID)
 
 
+def test_summary_counts_folds_at_the_edge_of_each_models_own_range(field, winners):
+    r = awards.validate(field, winners, [2021, 2022])[0].assign(C=10.0)
+    old, new = compare.summarize_awards("v3", r), compare.summarize_awards("v4", r)
+    assert len(old) == 3 and (old["folds_at_edge"] == 2).all() and (new["folds_at_edge"] == 0).all()
+
+
 def test_one_race_reports_the_season_behind_a_gain():
     d = pd.DataFrame({"award": "MVP", "season": [2014, 2015, 2016], "logloss_model_v2": [1.0, 1.0, 5.0],
                       "logloss_model_v3": [1.0, 1.0, 1.0], "logloss_model_v4": [1.1, 1.1, 2.0]})

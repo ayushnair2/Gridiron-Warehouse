@@ -173,4 +173,4 @@ def test_a_roster_cache_without_the_fallback_is_refused(tmp_path, league):
 
 
 def test_versions_name_the_1999_models():
-    assert config.SNAPSHOT_VERSION == "proj-ridge-v2+award-logit-v3"
+    assert config.SNAPSHOT_VERSION == "proj-ridge-v2+award-logit-v4"
