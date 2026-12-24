@@ -1,0 +1,10 @@
+# The public dashboard (dashboard/public_app.py) in snapshot mode, on Python 3.13.
+# Streamlit Community Cloud reads this file because it sits next to the entrypoint;
+# the root requirements.txt is the Airflow image's. No Snowflake connector: snapshot
+# mode never imports it. Pinned to the versions the test suite runs on.
+streamlit==1.64.0
+pandas==2.3.3
+pyarrow==23.0.1
+numpy==2.5.3
+altair==6.3.0
+statsmodels==0.15.0

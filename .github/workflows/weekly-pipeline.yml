@@ -6,6 +6,7 @@ on:
     - cron: "0 13 * * 2"
   workflow_dispatch:
 
+# read-only by default; only the publish job below may write (to the release)
 permissions:
   contents: read
 
@@ -35,6 +36,7 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$SNOWFLAKE_PRIVATE_KEY" > "$RUNNER_TEMP/keys/nfl_rsa_key.p8"
+          mkdir -p "$RUNNER_TEMP/export"
 
       - name: Build image
         run: docker build -t gridiron-airflow .
@@ -52,9 +54,45 @@ jobs:
             -v "$GITHUB_WORKSPACE/ingest:/usr/local/airflow/ingest" \
             -v "$GITHUB_WORKSPACE/dbt/gridiron:/usr/local/airflow/dbt_project" \
             -v "$GITHUB_WORKSPACE/projections:/usr/local/airflow/projections" \
+            -v "$GITHUB_WORKSPACE/dashboard:/usr/local/airflow/dashboard:ro" \
+            -v "$GITHUB_WORKSPACE/snapshot:/usr/local/airflow/snapshot:ro" \
+            -v "$RUNNER_TEMP/export:/usr/local/airflow/export" \
             -v "$RUNNER_TEMP/keys:/usr/local/airflow/keys:ro" \
             -e SNOWFLAKE_ACCOUNT -e SNOWFLAKE_USER -e SNOWFLAKE_ROLE -e SNOWFLAKE_WAREHOUSE \
             -e SNOWFLAKE_DATABASE -e SNOWFLAKE_SCHEMA -e DBT_SCHEMA \
             -e SNOWFLAKE_PRIVATE_KEY_PATH=/usr/local/airflow/keys/nfl_rsa_key.p8 \
             --entrypoint bash gridiron-airflow \
             -c "airflow db migrate && airflow dags test gridiron_pipeline"
+
+      # the export task only runs if every earlier task succeeded, and this step only
+      # runs if the DAG did; publish.py then refuses an export whose manifest is
+      # missing or doesn't match its files
+      - name: Keep the export for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot
+          path: ${{ runner.temp }}/export
+          if-no-files-found: error
+          retention-days: 7
+
+  # the only job that can write: it replaces the files on the data-latest release.
+  # needs: pipeline, so it is skipped unless the whole pipeline job succeeded
+  publish:
+    needs: pipeline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: snapshot
+          path: ${{ runner.temp }}/export
+
+      - name: Publish to the data-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 snapshot/publish.py "$RUNNER_TEMP/export" --tag data-latest

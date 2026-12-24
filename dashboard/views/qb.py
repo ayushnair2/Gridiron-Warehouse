@@ -5,70 +5,20 @@ import streamlit as st
 
 import components as ui
 from components import Col
-from warehouse import A, query
+from warehouse import qb_seasons, team_games
 
 st.title("QB Efficiency")
 
-SEASONS = query(
-    f"select distinct season from {A}.FCT_TEAM_GAME order by season desc"
-)["SEASON"].tolist()
+SEASONS = sorted(team_games()["season"].unique().tolist(), reverse=True)
 if not SEASONS:
     st.info("No games in the warehouse yet. The weekly pipeline loads them.")
     st.stop()
 
 season = st.selectbox("Season", SEASONS, index=0, key="season_qb")
 
-# cpoe is stored as a per-game mean, so it is reweighted by that game's attempts.
-# this is an approximation: cpoe is undefined on ~9% of dropbacks (sacks,
-# throwaways), so attempts is not exactly its denominator. measured against
-# play-level truth the error averages 0.12 cpoe points; a plain AVG is off by up to 8.
-# nflverse pass_attempt is a pass-PLAY flag, so pass_attempts already counts sacks:
-# it is dropbacks, and epa/dropback needs no adjustment. official attempts, which
-# completion pct is measured against, are dropbacks minus sacks.
-# NFL passer qualifier: 14 official attempts per team game, measured against the
-# team a QB threw the most for, so a mid-season trade doesn't double the bar.
-# grouped by player_id, not name: abbreviated names collide (two J.Daniels in 2026)
-qbs = query(f"""
-    with team_games as (
-        select team, count(*) as team_games
-        from {A}.FCT_TEAM_GAME
-        where season = {season} and season_type = 'REG'
-        group by team
-    ),
-    primary_team as (
-        select player_id, team
-        from {A}.FCT_PLAYER_GAME
-        where season = {season} and season_type = 'REG'
-        group by player_id, team
-        qualify row_number() over (
-            partition by player_id
-            order by sum(pass_attempts) - sum(sacks) desc, team
-        ) = 1
-    ),
-    passers as (
-        select
-            player_id,
-            max(player_name) as player_name,
-            sum(passing_epa) / sum(pass_attempts) as epa_per_dropback,
-            sum(cpoe * pass_attempts) / sum(pass_attempts) as cpoe,
-            sum(completions) / (sum(pass_attempts) - sum(sacks)) * 100 as completion_pct,
-            sum(pass_attempts) - sum(sacks) as attempts,
-            sum(pass_attempts) as dropbacks,
-            count(*) as games
-        from {A}.FCT_PLAYER_GAME
-        where season = {season} and season_type = 'REG'
-        group by player_id
-        having sum(pass_attempts) > 0
-    )
-    select
-        player_id, p.player_name, t.team, p.epa_per_dropback, p.cpoe, p.completion_pct,
-        p.attempts, p.dropbacks, p.games, g.team_games
-    from passers p
-    join primary_team t using (player_id)
-    join team_games g using (team)
-    where p.attempts >= 14 * g.team_games
-    order by p.epa_per_dropback desc
-""")
+# the qualifier and the CPOE approximation are explained where the query lives (queries.py)
+qbs = qb_seasons()
+qbs = qbs[qbs["SEASON"] == season].reset_index(drop=True)
 if not qbs.empty:
     q = qbs.set_index("PLAYER_ID", drop=False)
     ui.table(q, [Col("PLAYER_NAME", "Player", left=True), Col("TEAM", "Team", left=True),
