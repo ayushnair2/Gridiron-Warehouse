@@ -794,3 +794,17 @@ sections. The new code was run against that snapshot with no errors.
 - Reviewed by an agent that didn't write it. Main finding, recomputed and confirmed: v4's MVP
   gain over v3 is the smaller field, not a better fit (v3 on the same field: 1.198). The docs
   say so; the model is kept as specified.
+
+# Progress — merge to production (2026-12-24)
+
+- Merged feature/history-analytics as `2a2fc84`. Pipeline run 51684770145: success,
+  23:16:08 -> 23:28:13 UTC (12m05s). Ingest 6m32s (17 seasons, backfilling 1999-2013), dbt 27 s,
+  models 2m32s, export 53 s, publish 39 s.
+- RAW: PBP 1,318,610; PLAYER_STATS 491,133; ROSTERS 69,589; SCHEDULES 7,548; PLAYERS 26,514;
+  1,913,394 in total. All four season tables hold 28 seasons, 1999-2026.
+- Parity identical to the branch in every season (19,312 of 19,405). PREDICTIONS holds only
+  proj-ridge-v2+award-logit-v4 for 2026 week 15.
+- Release: 121 files, 32.6 MB; every hash, row count and value matches a fresh production query.
+- Clean app from main, no secrets: 20 pages, 0 errors, 382 MB peak.
+- Dropped RAW_DEV_TMP, RAW_DEV_FULL and ANALYTICS_DEV_FULL after listing them and finding no
+  reference from any view, file or setting.

@@ -10,8 +10,8 @@ the pipeline publishes so the dashboard can be hosted with no database credentia
 
 The raw tables hold 1.91M rows for 28 seasons: 1,318,610 of play-by-play, 491,133 of
 player stats, 69,589 of rosters, 7,548 of schedules and 26,514 of players. Counts and
-model results in this file come from a development build on December 24, 2026, with 2026
-through week 15. This version has not had a production run yet.
+model results in this file are from the production run on December 24, 2026, with 2026
+through week 15.
 
 | Home | Player | Teams | Game |
 |---|---|---|---|
