@@ -36,3 +36,16 @@ results are appended in "Results", and any deviation is listed there.
   longer window, since more data gives steadier intervals.
 - **Known scale issue:** EPA has a larger spread in 1999-2000 (sd 1.35-1.39 a play against
   1.11-1.25 later). It is not corrected; the window comparison will show whether it hurts.
+
+## Corrections and readings (added before the first run)
+
+- **Correction:** 4 of the 28 MVP rows are running backs, not 5 (Faulk 2000, Alexander
+  2005, Tomlinson 2006, Peterson 2012); the other 24 are quarterbacks. The model is
+  unaffected.
+- **Window score:** each position-target MAE is pooled over all 2009-2015 rows, as the
+  published summary does, not averaged over seasons.
+- **Window tie:** the longest window within 0.002 of the lowest score.
+- **"From 2014" run:** uses the new inputs, where a 2014 training row can see the player's
+  2013 season. The published v1 could not, so it is reported as a third run.
+- **Rookies in 2016:** 17% of 2016 roster rows have no rookie year either, so the fallback
+  can change v3's 2016 rookie field.

@@ -39,8 +39,8 @@ def build(data: dict[str, pd.DataFrame]) -> dict:
 
 
 def backtest(snaps: pd.DataFrame, completed: list[int]) -> dict[str, pd.DataFrame]:
-    # first test season needs two earlier seasons to tune on
-    preds = train.backtest(snaps, test_seasons=completed[2:], completed_seasons=completed)
+    test_seasons = [s for s in completed if s >= config.FIRST_TEST_SEASON]
+    preds = train.backtest(snaps, test_seasons=test_seasons, completed_seasons=completed)
     return {
         "backtest_preds": preds,
         "backtest_summary": train.summarize(preds),
@@ -49,13 +49,16 @@ def backtest(snaps: pd.DataFrame, completed: list[int]) -> dict[str, pd.DataFram
     }
 
 
-def award_races(data: dict, result: dict, backtest_preds: pd.DataFrame | None) -> dict[str, pd.DataFrame]:
-    winners = data["award_winners"]
-    labeled = sorted(set(winners["season"]) & set(result["completed"]))
+def labeled_players(data: dict, completed: list[int]) -> pd.DataFrame:
+    """Season totals for every completed season whose award winners are known."""
     records = awards.team_records(data["schedules"])
     players = awards.attach_context(awards.season_stats(data["player_games"]), data["rosters"], records)
-    players = players[players["season"].isin(labeled)]
+    return players[players["season"].isin(set(data["award_winners"]["season"]) & set(completed))]
 
+
+def award_races(data: dict, result: dict, backtest_preds: pd.DataFrame | None) -> dict[str, pd.DataFrame]:
+    winners = data["award_winners"]
+    players = labeled_players(data, result["completed"])
     validation, loso = awards.validate(players, winners)
     out = {"award_validation": validation, "award_summary": awards.summarize(validation)}
     if backtest_preds is not None:

@@ -49,17 +49,29 @@ def _folds(train: pd.DataFrame):
     return list(GroupKFold(n_splits=n).split(train, groups=seasons))
 
 
+def _training(data: pd.DataFrame, season: int, window: int | None) -> pd.DataFrame:
+    """Rows from the `window` seasons before `season`; None = every earlier season."""
+    first = -np.inf if window is None else season - window
+    return data[(data["season"] < season) & (data["season"] >= first)]
+
+
 def _tune(train: pd.DataFrame, target: str) -> dict:
     """Pick alpha and shrink strength by grouped CV; also return OOF residuals."""
     y = train[_target_col(target)].to_numpy()
     X = train[config.FEATURES].to_numpy()
     folds = _folds(train)
 
+    # scaling doesn't depend on alpha, so each fold is scaled once
+    scaled = []
+    for tr, va in folds:
+        scaler = StandardScaler().fit(X[tr])
+        scaled.append((scaler.transform(X[tr]), y[tr], scaler.transform(X[va]), va))
+
     best_alpha, best_mae, best_oof = None, np.inf, None
     for alpha in config.RIDGE_ALPHAS:
         oof = np.empty_like(y)
-        for tr, va in folds:
-            oof[va] = _ridge(alpha).fit(X[tr], y[tr]).predict(X[va])
+        for X_tr, y_tr, X_va, va in scaled:
+            oof[va] = Ridge(alpha=alpha).fit(X_tr, y_tr).predict(X_va)
         mae = mean_absolute_error(y, oof)
         if mae < best_mae:
             best_alpha, best_mae, best_oof = alpha, mae, oof
@@ -119,14 +131,15 @@ def labeled(snaps: pd.DataFrame, completed_seasons) -> pd.DataFrame:
     return snaps[keep]
 
 
-def backtest(snaps: pd.DataFrame, test_seasons, completed_seasons) -> pd.DataFrame:
-    """Train on seasons before S, test on S, for every S. One row per prediction."""
+def backtest(snaps: pd.DataFrame, test_seasons, completed_seasons,
+             window: int | None = config.TRAIN_WINDOW) -> pd.DataFrame:
+    """Train on the `window` seasons before S, test on S, for every S. One row per prediction."""
     data = labeled(snaps, completed_seasons)
     frames = []
     for group in config.POSITION_GROUPS:
         g = data[data["group"] == group]
         for season in test_seasons:
-            train, test = g[g["season"] < season], g[g["season"] == season]
+            train, test = _training(g, season, window), g[g["season"] == season]
             if train["season"].nunique() < 2 or test.empty:
                 continue
             for target in config.TARGETS:
@@ -193,9 +206,10 @@ def summarize_totals(preds: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def fit_current(snaps: pd.DataFrame, completed_seasons, season: int, week: int) -> pd.DataFrame:
+def fit_current(snaps: pd.DataFrame, completed_seasons, season: int, week: int,
+                window: int | None = config.TRAIN_WINDOW) -> pd.DataFrame:
     """Project the in-progress season from its as-of-week snapshot."""
-    data = labeled(snaps, completed_seasons)
+    data = _training(labeled(snaps, completed_seasons), season, window)
     live = snaps[(snaps["season"] == season) & (snaps["week"] == week)]
     frames = []
     for group in config.POSITION_GROUPS:

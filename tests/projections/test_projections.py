@@ -1,7 +1,10 @@
+import sqlite3
+
 import numpy as np
 import pandas as pd
+import pytest
 
-from projections import config, features, load, run, train
+from projections import awards, compare, config, features, load, run, train
 
 # must match conftest.py's synthetic league
 IN_PROGRESS, PLAYED_THROUGH = 2022, 4
@@ -94,3 +97,80 @@ def test_relocated_team_codes_are_mapped(tmp_path, monkeypatch, league):
     loaded = load.load("schedules")
     assert "OAK" not in set(loaded["home_team"])
     assert loaded.loc[0, "home_team"] == "LV"
+
+
+def _training_seasons(monkeypatch):
+    seen = []
+    real = train.fit_predict
+    monkeypatch.setattr(train, "fit_predict", lambda tr, te, target: seen.append(
+        set(tr["season"])) or real(tr, te, target))
+    return seen
+
+
+def test_window_limits_the_backtest_to_the_most_recent_seasons(league, monkeypatch):
+    seen = _training_seasons(monkeypatch)
+    # treat the partly played 2022 as a test season so three seasons come before it
+    args = (_snaps(league), [2022], [2019, 2020, 2021, 2022])
+    train.backtest(*args, window=2)
+    assert seen and set().union(*seen) == {2020, 2021}
+    seen.clear()
+    train.backtest(*args, window=None)
+    assert set().union(*seen) == {2019, 2020, 2021}
+
+
+def test_window_limits_the_live_fit(league, monkeypatch):
+    seen = _training_seasons(monkeypatch)
+    # RB1 debuted in 2021, so a two-season window leaves that position one season to tune on
+    snaps = _snaps(league)
+    snaps = snaps[snaps["group"] != "RB"]
+    args = (snaps, [2019, 2020, 2021], IN_PROGRESS, PLAYED_THROUGH)
+    train.fit_current(*args, window=2)
+    assert seen and set().union(*seen) == {2020, 2021}
+    seen.clear()
+    train.fit_current(*args, window=None)
+    assert set().union(*seen) == {2019, 2020, 2021}
+
+
+def test_run_scores_only_seasons_from_the_first_test_season(league, monkeypatch):
+    monkeypatch.setattr(config, "FIRST_TEST_SEASON", 2021)
+    out = run.backtest(_snaps(league), [2019, 2020, 2021])
+    assert set(out["backtest_preds"]["season"]) == {2021}
+
+
+def test_window_rule_takes_the_lowest_score_and_gives_ties_to_the_longer_window():
+    assert compare.pick_window({5: 0.990, 10: 0.995, None: 1.0}) == 5
+    assert compare.pick_window({5: 0.9985, 10: 0.9984, None: 1.0}) is None
+    assert compare.pick_window({5: 0.990, 10: 0.9915, None: 1.0}) == 10
+
+
+def test_rookie_year_falls_back_to_the_players_table():
+    """Runs the roster query on SQLite, without the QUALIFY clause it lacks (one position each here)."""
+    db = sqlite3.connect(":memory:")
+    pd.DataFrame([
+        ("P1", 1999, "RB", "Fallback", None, None, None, 1),
+        ("P2", 2003, "QB", "Roster wins", 2003, 2003, 0, 1),
+        ("P3", 2000, "WR", "Unknown", None, None, None, 1),
+    ], columns=["gsis_id", "season", "position", "full_name", "rookie_year", "entry_year", "years_exp", "week"],
+    ).to_sql("STG_ROSTERS", db, index=False)
+    pd.DataFrame({"gsis_id": ["P1", "P2"], "rookie_season": [1999, 2001]}).to_sql("STG_PLAYERS", db, index=False)
+    sql = load.ROSTERS_SQL.replace("NFL_ANALYTICS.ANALYTICS.", "").split("qualify")[0]
+    rosters = pd.read_sql(sql, db).set_index("player_id")
+    assert rosters.loc[["P1", "P2"], "rookie_year"].tolist() == [1999, 2003]
+    assert pd.isna(rosters.loc["P3", "rookie_year"])
+
+    stats = pd.DataFrame({"player_id": ["P1", "P2", "P3"], "season": [1999, 2003, 2000], "team": "A"})
+    records = pd.DataFrame({"season": [1999, 2003, 2000], "team": "A", "win_pct": 0.5})
+    players = awards.attach_context(stats, rosters.reset_index(), records).set_index("player_id")
+    assert players["is_rookie"].to_dict() == {"P1": 1, "P2": 1, "P3": 0}
+
+
+def test_a_roster_cache_without_the_fallback_is_refused(tmp_path, league):
+    rosters = league["rosters"]
+    rosters["rookie_year"] = rosters["rookie_year"].astype(float).mask(rosters["season"] == 2019)
+    rosters.to_parquet(tmp_path / "rosters.parquet")
+    with pytest.raises(ValueError, match="2019"):
+        load.load("rosters", str(tmp_path))
+
+
+def test_versions_name_the_1999_models():
+    assert config.SNAPSHOT_VERSION == "proj-ridge-v2+award-logit-v3"

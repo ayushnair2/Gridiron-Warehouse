@@ -36,22 +36,24 @@ PLAYER_GAMES_SQL = """
 """
 
 # rosters carry several rows per player-season (by week); keep the most common
-# position, breaking ties toward the later row
+# position, breaking ties toward the later row. 1999-2001 rosters have no rookie year,
+# so it falls back to the players table
 ROSTERS_SQL = """
     select
-        gsis_id as player_id,
-        season,
-        position,
-        max(full_name) as full_name,
-        max(rookie_year) as rookie_year,
-        max(entry_year) as entry_year,
-        max(years_exp) as years_exp
-    from NFL_ANALYTICS.ANALYTICS.STG_ROSTERS
-    where gsis_id is not null
-    group by gsis_id, season, position
+        r.gsis_id as player_id,
+        r.season,
+        r.position,
+        max(r.full_name) as full_name,
+        coalesce(max(r.rookie_year), max(p.rookie_season)) as rookie_year,
+        max(r.entry_year) as entry_year,
+        max(r.years_exp) as years_exp
+    from NFL_ANALYTICS.ANALYTICS.STG_ROSTERS as r
+    left join NFL_ANALYTICS.ANALYTICS.STG_PLAYERS as p on p.gsis_id = r.gsis_id
+    where r.gsis_id is not null
+    group by r.gsis_id, r.season, r.position
     qualify row_number() over (
-        partition by gsis_id, season
-        order by count(*) desc, max(week) desc nulls last, position
+        partition by r.gsis_id, r.season
+        order by count(*) desc, max(r.week) desc nulls last, r.position
     ) = 1
 """
 
@@ -105,8 +107,17 @@ def _read_snowflake(name: str) -> pd.DataFrame:
     return df
 
 
-def load(name: str) -> pd.DataFrame:
-    data_dir = os.environ.get("PROJECTIONS_DATA_DIR")
+def _check_rookie_years(rosters: pd.DataFrame) -> None:
+    """Fail on a cache written before the players fallback: its 1999-2001 seasons would
+    silently have no rookies, so no rookie award field."""
+    missing = rosters["rookie_year"].isna().groupby(rosters["season"]).mean()
+    bad = missing[missing > 0.5].index.tolist()
+    if bad:
+        raise ValueError(f"rosters have no rookie year in {bad}; rewrite the parquet cache with load.cache()")
+
+
+def load(name: str, data_dir: str | None = None) -> pd.DataFrame:
+    data_dir = data_dir or os.environ.get("PROJECTIONS_DATA_DIR")
     if data_dir:
         df = pd.read_parquet(Path(data_dir) / f"{name}.parquet")
     else:
@@ -114,11 +125,13 @@ def load(name: str) -> pd.DataFrame:
     if name == "schedules":
         df["home_team"] = df["home_team"].replace(TEAM_CODE_MAP)
         df["away_team"] = df["away_team"].replace(TEAM_CODE_MAP)
+    if name == "rosters":
+        _check_rookie_years(df)
     return df
 
 
-def load_all() -> dict[str, pd.DataFrame]:
-    return {name: load(name) for name in TABLES}
+def load_all(data_dir: str | None = None) -> dict[str, pd.DataFrame]:
+    return {name: load(name, data_dir) for name in TABLES}
 
 
 def cache(data_dir: str) -> None:

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from projections import awards
+from projections import awards, compare, config
 
 SEASONS = [2019, 2020, 2021, 2022]
 
@@ -106,10 +106,72 @@ def test_main_team_tie_goes_to_the_team_finished_with_regardless_of_row_order():
         assert awards.season_stats(shuffled).loc[0, "team"] == "B"
 
 
-def test_mvp_field_is_quarterbacks_without_position_features(field):
-    mvp = awards.candidates(field, "MVP")
-    assert set(mvp["group"]) == {"QB"}
-    assert not {"is_qb", "is_rb"} & set(awards.features_for("MVP"))
-    # the other awards keep every position and the position features
-    assert set(awards.candidates(field, "OPOY")["group"]) == {"QB", "RB", "WRTE"}
-    assert {"is_qb", "is_rb"} <= set(awards.features_for("OPOY"))
+def test_mvp_field_is_every_position_with_only_a_quarterback_indicator(field):
+    assert set(awards.candidates(field, "MVP")["group"]) == {"QB", "RB", "WRTE"}
+    assert awards.features_for("MVP") == ["epa_z", "yards_z", "tds_z", "win_pct", "is_qb", "is_rookie"]
+    # the other awards are unchanged from v2
+    assert set(awards.features_for("OPOY")) == set(compare.V2_FEATURES["OPOY"])
+    assert awards.features_for("OROY") == compare.V2_FEATURES["OROY"]
+
+
+def test_shared_award_averages_the_log_loss_and_takes_the_better_rank():
+    df = pd.DataFrame({"season": [2003] * 4 + [2004] * 2, "won": [0, 1, 1, 0, 1, 0]})
+    prob = np.array([0.4, 0.3, 0.1, 0.2, 0.75, 0.25])
+    loss = awards.winner_logloss(df, prob)
+    assert loss[2003] == pytest.approx(-(np.log(0.3) + np.log(0.1)) / 2)
+    assert loss[2004] == pytest.approx(-np.log(0.75))
+    assert awards._rank_of_winner(df, prob).to_dict() == {2003: 2, 2004: 1}
+
+
+def test_shared_award_labels_both_winners_and_sums_their_probability(field, winners):
+    qbs = field[(field.season == 2020) & (field.group == "QB")]
+    first = winners[(winners.season == 2020) & (winners.award == "MVP")]["player_id"].iloc[0]
+    second = qbs[qbs.player_id != first]["player_id"].iloc[0]
+    shared = pd.concat([winners, pd.DataFrame([{"season": 2020, "award": "MVP", "player_id": second}])])
+    labeled = awards.label(awards.candidates(field, "MVP"), shared, "MVP")
+    assert labeled.groupby("season")["won"].sum().to_dict() == {2019: 1, 2020: 2, 2021: 1, 2022: 1}
+
+    results, models = awards.validate_field(labeled, "MVP", [2020])
+    race = labeled[labeled.season == 2020]
+    prob = pd.Series(models[("MVP", 2020)].predict(race), index=race["player_id"])
+    row = results.iloc[0]  # still one row for the season
+    assert len(results) == 1
+    assert row["p_winner"] == pytest.approx(prob[[first, second]].sum())
+    assert row["logloss_model"] == pytest.approx(-np.log(prob[[first, second]]).mean())
+    assert row["rank_model"] == prob.rank(ascending=False)[[first, second]].min()
+
+
+def test_scored_seasons_are_separate_from_training_seasons(field, winners, monkeypatch):
+    """Seasons that aren't scored still train; a held-out season never does."""
+    trained_on = []
+    real_fit = awards.AwardModel.fit
+    monkeypatch.setattr(awards.AwardModel, "fit",
+                        lambda self, df: trained_on.append(set(df["season"])) or real_fit(self, df))
+    results, models = awards.validate(field, winners, test_seasons=[2022])
+    assert set(results["season"]) == {2022} and set(models) == {(a, 2022) for a in awards.AWARDS}
+    assert all(2022 not in seasons for seasons in trained_on)
+    assert {2019, 2020, 2021} in trained_on
+
+
+def test_default_scored_seasons_start_at_the_configured_one(field, winners, monkeypatch):
+    monkeypatch.setattr(config, "AWARD_FIRST_TEST_SEASON", 2021)
+    results, _ = awards.validate(field, winners)
+    assert set(results["season"]) == {2021, 2022}
+
+
+def test_v2_comparison_keeps_the_published_field_and_seasons(field, winners, monkeypatch):
+    monkeypatch.setattr(compare, "AWARD_TEST_SEASONS", [2020, 2021, 2022])
+    trained_on = []
+    real_fit = awards.AwardModel.fit
+
+    def spy(self, df):
+        trained_on.append((self.award, tuple(self.cols), set(df["season"]), set(df["group"])))
+        return real_fit(self, df)
+
+    monkeypatch.setattr(awards.AwardModel, "fit", spy)
+    results = compare.validate_v2(field, winners)
+    assert set(results["season"]) == {2020, 2021, 2022}
+    for award, cols, seasons, groups in trained_on:
+        assert 2019 not in seasons  # v2 never saw anything before its test seasons
+        assert list(cols) == compare.V2_FEATURES[award]
+        assert groups == ({"QB"} if award == "MVP" else {"QB", "RB", "WRTE"})
