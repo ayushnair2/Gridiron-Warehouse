@@ -174,9 +174,15 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None) -> t
         def fetch_pandas_all(self):
             return self.result.copy()
 
+        def close(self):
+            pass
+
     class Conn:
         def cursor(self):
             return Cursor()
+
+        def is_closed(self):
+            return False
 
         def close(self):
             pass
@@ -196,6 +202,7 @@ def run_app(monkeypatch):
         for mod in DASHBOARD_MODULES:
             monkeypatch.delitem(sys.modules, mod, raising=False)
         st.cache_data.clear()  # query() results would otherwise leak between tests
+        st.cache_resource.clear()  # and so would the shared connection
         at = AppTest.from_file(APP, default_timeout=60)
         for k, v in (params or {}).items():
             at.query_params[k] = v

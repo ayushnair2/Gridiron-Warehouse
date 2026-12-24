@@ -3,12 +3,12 @@
 import pandas as pd
 import streamlit as st
 
-from warehouse import query
+from warehouse import A, query
 
 st.title("QB Efficiency")
 
 SEASONS = query(
-    "select distinct season from NFL_ANALYTICS.ANALYTICS.FCT_TEAM_GAME order by season desc"
+    f"select distinct season from {A}.FCT_TEAM_GAME order by season desc"
 )["SEASON"].tolist()
 
 season = st.selectbox("Season", SEASONS, index=0, key="season_qb")
@@ -26,13 +26,13 @@ season = st.selectbox("Season", SEASONS, index=0, key="season_qb")
 qbs = query(f"""
     with team_games as (
         select team, count(*) as team_games
-        from NFL_ANALYTICS.ANALYTICS.FCT_TEAM_GAME
+        from {A}.FCT_TEAM_GAME
         where season = {season} and season_type = 'REG'
         group by team
     ),
     primary_team as (
         select player_id, team
-        from NFL_ANALYTICS.ANALYTICS.FCT_PLAYER_GAME
+        from {A}.FCT_PLAYER_GAME
         where season = {season} and season_type = 'REG'
         group by player_id, team
         qualify row_number() over (
@@ -50,7 +50,7 @@ qbs = query(f"""
             sum(pass_attempts) - sum(sacks) as attempts,
             sum(pass_attempts) as dropbacks,
             count(*) as games
-        from NFL_ANALYTICS.ANALYTICS.FCT_PLAYER_GAME
+        from {A}.FCT_PLAYER_GAME
         where season = {season} and season_type = 'REG'
         group by player_id
         having sum(pass_attempts) > 0

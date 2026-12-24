@@ -6,6 +6,7 @@ Set PROJECTIONS_DATA_DIR to read from parquet instead of Snowflake.
 """
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -85,10 +86,19 @@ def _connect():
     return connect()
 
 
+def _schema() -> str:
+    """The schema dbt built into (DBT_SCHEMA), so a dev build is read by the models too."""
+    schema = os.environ.get("DBT_SCHEMA", "ANALYTICS")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", schema):
+        raise ValueError(f"DBT_SCHEMA must be an unquoted Snowflake identifier, got {schema!r}")
+    return schema
+
+
 def _read_snowflake(name: str) -> pd.DataFrame:
     conn = _connect()
     try:
-        df = conn.cursor().execute(TABLES[name]).fetch_pandas_all()
+        sql = TABLES[name].replace("NFL_ANALYTICS.ANALYTICS.", f"NFL_ANALYTICS.{_schema()}.")
+        df = conn.cursor().execute(sql).fetch_pandas_all()
     finally:
         conn.close()
     df.columns = [c.lower() for c in df.columns]

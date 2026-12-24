@@ -1,5 +1,7 @@
 """Snowflake access for every page. Results are cached per query and parameters."""
 
+import os
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -21,18 +23,53 @@ load_dotenv(REPO_ROOT / ".env")
 
 from db import connect  # noqa: E402
 
-A = "NFL_ANALYTICS.ANALYTICS"
+def _schema() -> str:
+    """The schema dbt built into (DBT_SCHEMA), so a dev build can be previewed."""
+    schema = os.environ.get("DBT_SCHEMA", "ANALYTICS")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", schema):
+        raise ValueError(f"DBT_SCHEMA must be an unquoted Snowflake identifier, got {schema!r}")
+    return schema
+
+
+SCHEMA = _schema()
+A = f"NFL_ANALYTICS.{SCHEMA}"
 # the warehouse changes once a week; six hours keeps a long-running app reasonably fresh
 TTL = timedelta(hours=6)
+# session or token expiry, and a connection that dropped: worth one reconnect.
+# anything else (a missing table, no privileges) is a real error and surfaces as-is
+RECONNECT_ERRNOS = {390111, 390112, 390114, 250001, 250002}
+
+
+@st.cache_resource(show_spinner=False)
+def _connection():
+    """One key-pair connection per server process, shared by every session's queries."""
+    return connect()
+
+
+def _should_reconnect(conn, err: Exception) -> bool:
+    return getattr(err, "errno", None) in RECONNECT_ERRNOS or conn.is_closed()
+
+
+def _run(sql: str, params: tuple) -> pd.DataFrame:
+    for attempt in (1, 2):
+        conn = _connection()
+        if conn.is_closed():
+            _connection.clear()
+            conn = _connection()
+        cur = conn.cursor()
+        try:
+            return cur.execute(sql, params or None).fetch_pandas_all()
+        except Exception as err:
+            if attempt == 2 or not _should_reconnect(conn, err):
+                raise
+            _connection.clear()
+        finally:
+            cur.close()
 
 
 @st.cache_data(ttl=TTL, show_spinner=False)
 def query(sql: str, params: tuple = ()) -> pd.DataFrame:
-    conn = connect()
-    try:
-        return conn.cursor().execute(sql, params or None).fetch_pandas_all()
-    finally:
-        conn.close()
+    return _run(sql, params)
 
 
 def latest_snapshot(table: str) -> pd.DataFrame:

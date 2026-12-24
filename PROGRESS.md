@@ -436,3 +436,50 @@ Rounds: v2 fixed the hierarchy but showed the kicker overlapping the title, sect
 titles rendering tiny (Streamlit's markdown h4 styles won), and the table's max-height
 leaking rows under the legend; v3 fixed all three (div titles, kicker margin, no inner
 scroll cap). 84 pytest pass.
+
+## Part 2: data and speed fixes — done
+
+Laterals. Verified RAW.PBP first: lateral_receiver_player_id / lateral_receiving_yards
+(162 plays), lateral_rusher_player_id / lateral_rushing_yards (30), td_player_id. On a
+lateral play the target's receiving_yards is only his own part; every pass TD whose
+td_player_id isn't the target is a lateral TD by the lateral receiver (6 plays; 2 on
+runs). stg_pbp now carries those 7 columns; fct_player_game unions a lateral-credit row
+(yards + TD, no attempt/target/reception, null EPA and success) into the rushing and
+receiving CTEs, and credits a TD to td_player_id when it names someone else.
+
+Built and tested only in ANALYTICS_DEV (DBT_SCHEMA=ANALYTICS_DEV dbt build: PASS=50).
+fct_player_game 69,707 rows vs 69,695 in ANALYTICS: 12 player-games where a lateral was
+the player's only touch. Carries, targets and receptions: 0 changed of 69,707.
+EPA: 6 player-games differ by at most 4.4e-16 (summation order).
+
+Parity, season yards and TDs per player / season / season type vs RAW.PLAYER_STATS:
+| | all six match | rushing yds | rushing TD | receiving yds | receiving TD |
+|---|---|---|---|---|---|
+| ANALYTICS (before) | 9,290 / 9,500 (97.79%) | 30 off (net -214) | 4 off | 174 off (net -960) | 11 off |
+| ANALYTICS_DEV (after) | 9,454 / 9,502 (99.49%) | 0 | 0 | 48 off (net +51) | 0 |
+Passing matched before and after. The 48 left: 46 player-games in games with
+multi-lateral plays (pbp names only the last lateral receiver; e.g. Landry -> Mayfield
+-> Hunt, Mayfield's 11 yards exist only in the description), 293 abs yards; 2 games
+where nflverse player stats and pbp disagree (20 yards, e.g. E.Elliott 2017 wk 5).
+Not exact, so no test on receiving yards; added
+tests/assert_season_stats_match_player_stats.sql for the five exact stats. PASS on
+ANALYTICS_DEV; the same SQL against ANALYTICS (read-only) returns 42 failing rows.
+
+Backtests, once, same code, ANALYTICS vs ANALYTICS_DEV (projections/load.py now reads
+DBT_SCHEMA, default ANALYTICS, as the pipeline sets): no top-1/top-3 count changed.
+Projection held-out MAE moved in the 3rd decimal (RB yards 20.454 -> 20.487, QB yards
+48.011 -> 48.019, WR/TE yards 15.120 -> 15.128); coverage within 0.0014. Award log
+loss MVP 1.334 -> 1.327, OPOY 1.497 -> 1.489, OROY 1.488 -> 1.487; week-k log losses
+moved by at most 0.023. 2026: MVP Purdy 52.3 -> 52.2, Allen 26.4 -> 26.6; OPOY Gibbs
+37.2 -> 38.1, Smith-Njigba 35.4 -> 35.1; OROY unchanged. 21 current projections moved
+>0.5, all from lateral yards they gained (largest: Deebo Samuel +80 to date, +88.7
+projected).
+
+Connection: one cached key-pair connection (st.cache_resource); an expired session or
+token or a dropped connection (errno 390111/390112/390114/250001/250002, or
+is_closed()) clears it and retries once; anything else raises. 6 new tests.
+Load times, fresh server each trial, 3 trials (explorer cold, then player):
+| | explorer cold | player (after explorer) | explorer cached | player cached |
+|---|---|---|---|---|
+| before | 5.11-5.61 s | 0.90-1.57 s | 0.86-2.02 s | 0.85-0.88 s |
+| after | 3.98-4.65 s | 0.31-0.40 s | 0.84-0.87 s | 0.29-0.30 s |

@@ -145,7 +145,7 @@ published table updates on the next pipeline run):
 
 ## Testing
 
-39 dbt tests run on every pipeline run:
+40 dbt tests run on every pipeline run:
 
 | Category | Count | What it covers |
 |---|---|---|
@@ -155,7 +155,7 @@ published table updates on the next pipeline run):
 | `relationships` | 6 | facts' `player_id` and `team`, the award seed's `player_id` and `dim_player_season.team` resolve to their dims; every `dim_team` code has a row in `teams` |
 | `accepted_values` | 3 | `stg_pbp.season_type`, `stg_schedules.game_type`, the seed's award names |
 | Value ranges | 5 | success rates in 0–1; seed seasons in 2014–2025 |
-| Singular | 2 | `completions <= pass_attempts`, `receptions <= targets` |
+| Singular | 3 | `completions <= pass_attempts`, `receptions <= targets`, and season passing yards and TDs, rushing yards and TDs, and receiving TDs equal to nflverse's player stats for every player, season and season type |
 
 The DAG runs `dbt build`, which tests each model before building its dependents. A
 failed test skips everything downstream of it, so those marts keep their last good
@@ -306,12 +306,16 @@ minimums: 14 attempts, 6.25 carries or 1.875 receptions per team game.
 
 ## Known limitations
 
-**Laterals are missing from the player facts.** `fct_player_game` credits receiving to
-`receiver_player_id`, so yards and touchdowns gained after a lateral aren't counted:
-162 plays and 1,011 yards across 2014–2026. nflverse's `PLAYER_STATS` does count them.
-Found when checking dashboard totals against `RAW.PLAYER_STATS`: four of five players
-matched on every column, and Josh Allen's 2024 was 7 receiving yards and 1 TD short,
-from a lateral back to him against San Francisco.
+**Receiving yards on multi-lateral plays.** Yards and touchdowns gained after a lateral
+are credited to the player who gained them (`lateral_receiver_player_id`,
+`lateral_rusher_player_id`, `td_player_id`); attempts, targets, receptions and the
+play's EPA stay with the player on the snap. Play-by-play names only the last lateral
+receiver, though, so on plays with two or more laterals the middle player's yards
+can't be credited. After the fix, season yards and TDs match nflverse's player stats
+for 9,454 of 9,502 player-season-types (before: 9,290 of 9,500). Every remaining
+difference is receiving yards: 46 player-games in games with multi-lateral plays (293
+yards in absolute terms) and 2 where nflverse's own sources disagree (20 yards). The
+other five stats match exactly and a dbt test holds them to it.
 
 **Jersey numbers come from the season roster, which can disagree with the games.** In
 143 player-seasons the roster's final team isn't the team the player last played for
