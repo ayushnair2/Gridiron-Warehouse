@@ -345,8 +345,59 @@ that reproduces the published v1 numbers), no variants tried:
 | 2026 top 3 | Purdy 51.2, Allen 25.4, Smith-Njigba 8.9 | Purdy 52.3, Allen 26.4, Burrow 8.3 |
 
 Per-season LOSO winner ranks are identical except 2023 (8 -> 7). Winner probability
-went up in 6 seasons and down in 6. OPOY and OROY results are bit-identical
+went up in 5 seasons and down in 7. OPOY and OROY results are bit-identical
 (asserted). Known miss documented: Lamar Jackson 2023, 0.6% LOSO (7th of 36),
 0.1% at week 15 (8th); 9th in EPA, 6th yards, tied-8th TDs, best record (0.765).
 Award Races tab states the QB-only assumption (falls back to a "predates" note if the
 published snapshot still has non-QBs) and the known miss. 32 pytest pass.
+
+## Parts 2-4: design system, player page, explorer — done
+
+Warehouse inputs (verified before use): nflverse `load_teams()` has `team_color` and
+`team_color2` (36 rows incl. OAK/SD/STL/LAR); season rosters carry `jersey_number`
+(Int32) with one row per player, season and team. Neither was in the marts, so:
+- seed `teams` (32 fact codes, names + both colours) and mart `dim_player_season`
+  (player, season -> roster position, team, jersey; latest roster week wins).
+- 2014-2015 rosters use gsis codes ARZ/BLT/CLV/HST/SL plus pre-move OAK/SD; mapped in
+  the mart. Every fact player-season has a roster row; the roster's team equals the
+  last team played for in 7,655 / 7,804, and 143 single-team seasons differ (player
+  moved without playing), so the header shows a number only when they agree.
+- Built from this branch with `dbt seed --select teams` and `dbt build --select
+  dim_player_season teams` plus `dbt test --select dim_team`: new objects only, no
+  existing table rebuilt. 17/17 tests pass. dbt now has 39 tests.
+
+App: `st.navigation` (top), pages in dashboard/views/. The five old tabs were moved by
+script (block cut + dedent), so their bodies are unchanged; the projections caption now
+calls the shared `coverage_note()`. Theme tokens, contrast helpers, percentile scale and
+Altair theme in theme.py; header / tiles / percentile bars / legend / leaderboard
+shading in components.py; season metrics, qualifiers, percentiles and search index in
+metrics.py (pure pandas); queries in warehouse.py (cached, bound parameters, 6 h TTL).
+
+Colour checks (tests/dashboard/test_design.py): jersey text >= 4.5:1 on all 32 badges
+(tightest LAC 4.51); identity colour >= 3:1 on the page for all 32 (primary, else
+secondary, else primary lightened: NYJ, JAX, ATL, TB, ARI, NYG, HOU); white on every
+percentile fill 5.4-7.5:1. Percentile poles (blue/red) validated with the dataviz
+validator: CVD dE 22.3 protan, 32.2 tritan.
+
+Checks:
+- pytest: 84 pass (32 before). Run with SNOWFLAKE_ACCOUNT=blocked.invalid to prove the
+  dashboard tests never reach Snowflake. They did at first: test_design imported
+  warehouse, binding the real `connect` before the fake; fixed by evicting dashboard
+  modules per test and moving player_index to metrics.
+- Totals vs RAW.PLAYER_STATS (REG, 14 columns each): Lamar Jackson 2023, Sammy Watkins
+  2022 (GB/BAL), Saquon Barkley 2024, Travis Kelce 2023 all match. Josh Allen 2024 is
+  short 7 receiving yards and 1 receiving TD: a lateral (2024_13_SF_BUF, play 2394),
+  which the facts don't credit. 162 lateral plays / 1,011 yards in all. Mart limitation,
+  documented in README, not fixed (would rebuild an existing ANALYTICS table).
+- Playwright at 1440 and 390, inspected and fixed: icon font overridden by my CSS
+  (the menu icon rendered as "keyboard_double_arrow_right" text), projection tile labels
+  truncated, default-page URL 404 dialog, faint median lines, no thousands separators,
+  phone leaderboard showing no metric before scrolling.
+- Load times (fresh server, Snowflake, measured to the last element rendering):
+  explorer cold 4.5-5.8 s, cached 0.35-0.95 s; player cold 3.1-4.2 s (season table
+  already cached), cached 0.4-0.7 s (one 1.8 s outlier at 390 / 2x scale).
+  Cold time is mostly key-pair connection setup: each uncached query opens its own
+  connection (~1 s each).
+
+Not done: commits per part. Parts 2-4 share the data layer and app entry point, so
+they went in as one commit after all checks passed.

@@ -50,7 +50,9 @@ Row counts as of December 23, 2026:
 | `fct_team_game` | one row per team per game (7,038) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
 | `dim_player` | one row per player (10,598) | descriptive attributes from the player's most recent roster season; team excluded because it changes per season |
 | `dim_team` | one row per team code (32) | codes as they appear in the facts; nflverse back-applies current codes to relocated franchises |
+| `dim_player_season` | one row per player per season (38,217) | that season's roster position, team and jersey number; 2014–2015 roster team codes (`ARZ`, `BLT`, `CLV`, `HST`, `SL`) and pre-move codes mapped to the facts' codes |
 | `award_winners` (seed) | one row per award per season (36) | AP MVP, Offensive Player and Offensive Rookie of the Year, 2014–2025 |
+| `teams` (seed) | one row per team (32) | names and colours from nflverse `load_teams()`; colours are for identity on the dashboard, never to encode a value |
 
 Two-point conversions are excluded from both facts, which is what makes counting
 stats match official NFL totals.
@@ -143,14 +145,14 @@ published table updates on the next pipeline run):
 
 ## Testing
 
-30 dbt tests run on every pipeline run:
+39 dbt tests run on every pipeline run:
 
 | Category | Count | What it covers |
 |---|---|---|
-| Grain uniqueness | 3 | `(player_id, game_id)`, `(team, game_id)`, and `(season, award)` in the award seed |
-| `unique` | 2 | `dim_player.player_id`, `dim_team.team` |
-| `not_null` | 11 | fact and dim keys; the seed's season, award, player and source URLs |
-| `relationships` | 4 | facts' `player_id` and `team`, and the seed's `player_id`, resolve to their dims |
+| Grain uniqueness | 4 | `(player_id, game_id)`, `(team, game_id)`, `(player_id, season)` in `dim_player_season`, and `(season, award)` in the award seed |
+| `unique` | 3 | `dim_player.player_id`, `dim_team.team`, `teams.team` |
+| `not_null` | 16 | fact and dim keys; the award seed's season, award, player and source URLs; both team colours |
+| `relationships` | 6 | facts' `player_id` and `team`, the award seed's `player_id` and `dim_player_season.team` resolve to their dims; every `dim_team` code has a row in `teams` |
 | `accepted_values` | 3 | `stg_pbp.season_type`, `stg_schedules.game_type`, the seed's award names |
 | Value ranges | 5 | success rates in 0–1; seed seasons in 2014–2025 |
 | Singular | 2 | `completions <= pass_attempts`, `receptions <= targets` |
@@ -165,7 +167,7 @@ This was checked with a deliberately failing test attached to `stg_pbp`.
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
-30 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
+84 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
 with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
@@ -176,9 +178,15 @@ with no Snowflake needed:
 - **Ingest publish:** a row-count mismatch, an empty table, a dropped column or a
   retyped column all stop the run before any swap; existing tables are swapped and the
   old copy dropped, and a first-ever load renames instead.
-- **Dashboard:** Streamlit's AppTest renders all five tabs against a fake database,
-  including the case where no predictions exist yet, and checks that any other database
-  error still surfaces instead of reading as "no data".
+- **Dashboard:** Streamlit's AppTest renders all seven pages against a fake database
+  (which the tests prove is the only one reached: they pass with Snowflake credentials
+  set to an unreachable account). Cases: no predictions yet, any other database error
+  surfacing instead of reading as "no data", an empty explorer result, a player with one
+  game, a traded player, two players with the same name, and an unknown id in the URL.
+- **Design rules:** every team's jersey number clears 4.5:1 on its badge and every team's
+  identity colour clears 3:1 on the page; percentile fills clear 4.5:1 under white text;
+  season rates are totals over totals (a two-game case where the average of game rates
+  would give a different answer).
 
 `.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
 and no Snowflake connection.
@@ -270,7 +278,45 @@ go to the team the player finished with, and a test shuffles the input to check 
 while the facts back-apply the current code. Without mapping them, remaining-games
 counts for those teams came out as zero.
 
+## Dashboard
+
+`uv run streamlit run dashboard/app.py`. Seven pages under one theme
+([dashboard/theme.py](dashboard/theme.py)): dark background, one accent colour, a fixed
+type scale and tabular numerals.
+
+- **Explorer:** pick a season, position, teams and a minimum volume per team game.
+  A scatter of any two metrics (median lines, team-coloured dots, names on standouts
+  only) sits above a sortable leaderboard. Each metric cell shows `value · percentile`,
+  shaded against the NFL-qualified players at that position and season, so a cell's
+  colour doesn't change when the team filter does. A row or a dot opens the player.
+- **Player:** search by name (position, team and season shown, so duplicate names are
+  clear), keyed on `player_id`, with a shareable `?player=<id>&season=<year>` URL.
+  Header with a jersey-number badge in team colours, stat tiles, percentile bars against
+  qualified players at the position (qualifier and group size stated), game-by-game EPA
+  with a 4-game rolling average, career table, and the rest-of-season projection with
+  its coverage warning.
+- **Projections, Award Races, Team EPA, QB Efficiency, Early vs Late:** the original tabs,
+  moved unchanged.
+
+Rules the components follow: team colours identify a team and never encode a value;
+percentiles use a blue–gray–red scale whose poles stay distinct under every common
+colour-vision deficiency, and the number is always printed beside the colour; every rate
+is a season total divided by a season total. Qualifiers are the NFL record-book
+minimums: 14 attempts, 6.25 carries or 1.875 receptions per team game.
+
 ## Known limitations
+
+**Laterals are missing from the player facts.** `fct_player_game` credits receiving to
+`receiver_player_id`, so yards and touchdowns gained after a lateral aren't counted:
+162 plays and 1,011 yards across 2014–2026. nflverse's `PLAYER_STATS` does count them.
+Found when checking dashboard totals against `RAW.PLAYER_STATS`: four of five players
+matched on every column, and Josh Allen's 2024 was 7 receiving yards and 1 TD short,
+from a lateral back to him against San Francisco.
+
+**Jersey numbers come from the season roster, which can disagree with the games.** In
+143 player-seasons the roster's final team isn't the team the player last played for
+(released and signed elsewhere without appearing). The player header then shows no
+number rather than the other team's.
 
 **The four RAW tables are each replaced atomically, but not together.** Every source
 loads into a `__LOADING` table first; only after all four have loaded, their row counts
