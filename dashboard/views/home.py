@@ -77,18 +77,25 @@ else:
     st.caption(f"Snapshot as of week {int(races['AS_OF_WEEK'].iloc[0])}. How often each model's "
                "favourite went on to win is on Award Races.")
 
-ui.section("Rising", f"biggest jump in EPA per play: last {RISER_WINDOW} weeks vs earlier in {season}")
-rise = teamstats.risers(player_weeks(season), week, RISER_WINDOW)
+ui.section("Rising", f"biggest jump in EPA-per-play percentile: last {RISER_WINDOW} weeks vs weeks 1–{week - RISER_WINDOW}")
+groups = now.set_index("player_id")["group"] if not now.empty else pd.Series(dtype=object)
+rise = teamstats.risers(player_weeks(season), groups, week, RISER_WINDOW)
 if rise.empty:
     st.caption("Not enough games yet to compare two spans.")
 else:
-    top = rise.head(6).join(now[["player_name", "position", "teams", "team"]], how="inner")
-    ui.table(top, [Col("player_name", "Player", left=True), Col("position", "Pos", left=True),
-                   Col("teams", "Team", left=True), Col("before", f"Wk 1–{week - RISER_WINDOW}", ".3f"),
-                   Col("recent", f"Wk {week - RISER_WINDOW + 1}–{week}", ".3f"), Col("change", "Change", "+.3f"),
-                   Col("plays_recent", "Plays, recent", ".0f")],
+    top = rise.head(6).join(now[["player_name", "teams", "team"]], how="inner")
+    top["pct"] = [f"{b:.0f} → {r:.0f}" for b, r in zip(top["pct_before"], top["pct_recent"])]
+    top["vs"] = [f"{nb} / {nr} {metrics.GROUP_NAMES[g]}" for nb, nr, g in
+                 zip(top["group_n_before"], top["group_n_recent"], top["group"])]
+    ui.table(top, [Col("player_name", "Player", left=True), Col("group", "Pos", left=True),
+                   Col("teams", "Team", left=True), Col("pct", "Percentile"), Col("change", "Change", "+.0f"),
+                   Col("epa_play_before", "EPA/play before", ".3f"), Col("epa_play_recent", "EPA/play recent", ".3f"),
+                   Col("plays_before", "Plays before", ".0f"), Col("plays_recent", "Plays recent", ".0f"),
+                   Col("vs", "Compared with")],
              rank=True, links=pd.Series({p: ui.link("player", player=p, season=season) for p in top.index}),
              swatches=pd.Series({p: ui.team_swatch(top.at[p, "team"], info) for p in top.index}))
-    st.caption("EPA per play = EPA over dropbacks, carries and targets, totals over totals in each span. "
-               "Needs 25+ plays in the recent span and 50+ before it. Scales differ by position "
-               "(a target is worth more than a carry), so read each change against that player's own baseline.")
+    floors = ", ".join(f"{g} {n}" for g, n in teamstats.RISER_MIN_PER_WEEK.items())
+    st.caption("Percentile of EPA per play (dropbacks, carries and targets; totals over totals) among "
+               "players at the same position who cleared the volume floor in that span: plays per "
+               f"week of {floors}, times the weeks in the span. Compared with = group size before / "
+               "recent.")

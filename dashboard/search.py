@@ -66,7 +66,13 @@ STATS = {
 # rates need a volume floor to mean anything; leaders for these use qualified players
 RATES = {"completion_pct", "yards_per_attempt", "epa_per_dropback", "yards_per_carry",
          "rush_epa_per_carry", "yards_per_target", "catch_rate", "rec_epa_per_target", "epa_per_play"}
-LOWER_IS_BETTER = {"interceptions", "sacks"}
+LOWER_IS_BETTER = {"interceptions", "sacks", "interceptions_pg", "sacks_pg"}
+# counting stats that can be shown per game (season total / games played), and the format
+PER_GAME = {"passing_yards": ".1f", "passing_tds": ".2f", "interceptions": ".2f", "sacks": ".2f",
+            "rushing_yards": ".1f", "rushing_tds": ".2f", "carries": ".1f", "receiving_yards": ".1f",
+            "receiving_tds": ".2f", "receptions": ".1f", "targets": ".1f", "total_epa": ".2f",
+            "total_tds": ".2f"}
+PER_GAME_WORDS = re.compile(r"\b(?:per game|a game|each game|per contest|per g)\b")
 POSITIONS = {"qb": "QB", "qbs": "QB", "quarterback": "QB", "quarterbacks": "QB", "rb": "RB",
              "rbs": "RB", "running back": "RB", "running backs": "RB", "wr": "WR", "wrs": "WR",
              "receiver": "WR", "receivers": "WR", "wide receiver": "WR", "wide receivers": "WR",
@@ -122,6 +128,9 @@ class Context:
 
     def __init__(self, seasons: pd.DataFrame, teams: pd.DataFrame, team_seasons: pd.DataFrame,
                  current: tuple[int, int]):
+        seasons = seasons.copy()
+        for col in PER_GAME:
+            seasons[f"{col}_pg"] = seasons[col] / seasons["games"].where(seasons["games"] > 0)
         self.seasons = seasons
         self.teams = teams
         self.team_seasons = team_seasons
@@ -227,6 +236,11 @@ def _player_mentions(text: str, ctx: Context) -> tuple[list[tuple[str, set]], li
 
 def _narrow(ids: set, ctx: Context, season: int | None, group: str | None, notes: list[str],
             word: str) -> set:
+    """Narrow a shared name by what the question states: the season and a position word.
+
+    Nothing is inferred: not the stat's usual position, not the other player in a
+    compare, not who qualified. If more than one player is left, the caller lists them.
+    """
     s = ctx.seasons
     steps = []
     if len(ids) > 1 and season is not None:
@@ -238,11 +252,7 @@ def _narrow(ids: set, ctx: Context, season: int | None, group: str | None, notes
         if season is not None:
             sub = sub[sub["season"] == season]
         if not sub.empty:
-            ids, steps = set(sub["player_id"]), steps + [f"at {group}"]
-    if len(ids) > 1 and season is not None:
-        q = s[s["player_id"].isin(ids) & (s["season"] == season) & s["qualified"]]
-        if len(set(q["player_id"])) == 1:
-            ids, steps = set(q["player_id"]), steps + ["qualified"]
+            ids, steps = set(sub["player_id"]), steps + [f"at {group}, as asked"]
     if len(ids) == 1 and steps:
         pid = next(iter(ids))
         notes.append(f"'{word}' → {ctx.latest.at[pid, 'player_name']} (the only one {', '.join(steps)})")
@@ -290,7 +300,20 @@ def parse(question: str, ctx: Context) -> Answer:
     pos_word, text = _find_phrase(text, POSITIONS, notes, fuzzy=False)
     if pos_word:
         group = POSITIONS[pos_word]
+    per_game = PER_GAME_WORDS.search(text)
+    if per_game:
+        text = (text[:per_game.start()] + " " + text[per_game.end():]).strip()
     stat_word, text = _find_phrase(text, STATS, notes)
+    stat = STATS[stat_word] if stat_word else None
+    if per_game:
+        if stat is None:
+            return _unsupported("Say which stat to show per game, e.g. 'passing yards per game 2024'.", notes)
+        col, label, _, sgroup = stat
+        if col not in PER_GAME:
+            return _unsupported(f"'{label}' is already a rate, so it can't be shown per game. Ask for "
+                                f"'{label}' on its own.", notes)
+        stat = (f"{col}_pg", f"{label} per game", PER_GAME[col], sgroup)
+        notes.append("per game = season total ÷ games played")
     side_word, text = _find_phrase(text, TEAM_SIDES, notes, fuzzy=False)
     toks = set(text.split())
     down = bool(toks & DOWN)
@@ -307,7 +330,7 @@ def parse(question: str, ctx: Context) -> Answer:
             if not mentions or not mentions[0][1]:
                 return _unknown_name(mentions[0][0] if mentions else p, ctx, notes)
             sides.append(mentions[0])
-        return _compare(sides, season, group, stat_word, ctx, notes)
+        return _compare(sides, season, group, stat, ctx, notes)
 
     # --- team questions ------------------------------------------------------------
     team_code, rest = _find_phrase(text, ctx.team_words, notes, fuzzy=False)
@@ -325,13 +348,11 @@ def parse(question: str, ctx: Context) -> Answer:
 
     # --- players ----------------------------------------------------------------------
     mentions, leftover = _player_mentions(text, ctx)
-    stat = STATS[stat_word] if stat_word else None
     if mentions:
         word, ids = mentions[0]
         if not ids:
             return _unknown_name(word, ctx, notes)
-        play_group = group or (stat[3] if stat else None)
-        ids = _narrow(ids, ctx, season, play_group, notes, word)
+        ids = _narrow(ids, ctx, season, group, notes, word)
         if len(ids) > 1:
             return _ambiguous(word, ids, ctx, notes)
         pid = next(iter(ids))
@@ -392,7 +413,7 @@ def _leaders(stat, season, group, n, down, ctx, notes) -> Answer:
     if group:
         d = d[d["group"] == group]
     # a rate, or a "fewest" list, only means something among players with real volume
-    qualified_only = col in RATES or down
+    qualified_only = col in RATES or col.endswith("_pg") or down
     if qualified_only:
         d = d[d["qualified"]]
     # "most" sorts high to low and "fewest" low to high, whatever the stat: "most
@@ -471,20 +492,32 @@ def _player_season(pid, season, stat, ctx, notes) -> Answer:
                   links={"player": pid, "season": season})
 
 
-def _compare(sides, season, group, stat_word, ctx, notes) -> Answer:
-    # resolve each side; position comes from whichever sides are already unique
-    resolved = [ids if len(ids) == 1 else None for _, ids in sides]
-    groups = {ctx.latest.at[next(iter(r)), "group"] for r in resolved if r}
-    hint = group or (groups.pop() if len(groups) == 1 else None)
+def _compare(sides, season, group, stat, ctx, notes) -> Answer:
+    s = ctx.seasons
+    narrowed = [(word, _narrow(ids, ctx, season, group, notes, word)) for word, ids in sides]
+    # a compare stays within one position. A name still shared by several players
+    # resolves only if exactly one of them qualified that season at the position of
+    # the players already identified; otherwise the options are listed
+    known = [next(iter(ids)) for _, ids in narrowed if len(ids) == 1]
     pids = []
-    for (word, ids) in sides:
-        ids = _narrow(ids, ctx, season, hint, notes, word)
+    for word, ids in narrowed:
         if len(ids) > 1:
-            return _ambiguous(word, ids, ctx, notes)
+            fit = set()
+            if season is not None and known:
+                rows = s[(s["season"] == season) & s["player_id"].isin(known)]
+                groups = set(rows["group"].dropna())
+                if len(groups) == 1:
+                    g = groups.pop()
+                    q = s[(s["season"] == season) & s["player_id"].isin(ids) & (s["group"] == g) & s["qualified"]]
+                    fit = set(q["player_id"])
+            if len(fit) != 1:
+                return _ambiguous(word, ids, ctx, notes)
+            ids = fit
+            notes.append(f"'{word}' → {ctx.latest.at[next(iter(ids)), 'player_name']} (the only qualified "
+                         f"{g} of that name in {season}, the position being compared)")
         pids.append(next(iter(ids)))
     if len(set(pids)) < len(pids):
         return _unsupported("Both names point to the same player; name different players.", notes)
-    s = ctx.seasons
     if season is None:
         common = set.intersection(*(set(s.loc[s["player_id"] == p, "season"]) for p in pids))
         if not common:
@@ -506,7 +539,7 @@ def _compare(sides, season, group, stat_word, ctx, notes) -> Answer:
                                "side by side. Open each player's page instead.",
                       links={"players": pids, "season": season})
     g = groups.pop()
-    col, label, fmt, _ = STATS[stat_word] if stat_word else STATS["total epa"]
+    col, label, fmt, _ = stat or STATS["total epa"]
     fewer = col in LOWER_IS_BETTER
     order = rows.loc[pids].sort_values(col, ascending=fewer)
     lead = order.iloc[0]

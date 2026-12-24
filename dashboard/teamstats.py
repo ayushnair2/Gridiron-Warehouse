@@ -6,6 +6,8 @@ so "defensive EPA per play" is EPA per play allowed, and lower is better.
 
 import pandas as pd
 
+import metrics
+
 
 def team_seasons(games: pd.DataFrame, season_type: str = "REG") -> pd.DataFrame:
     g = games[games["season_type"] == season_type].copy()
@@ -43,21 +45,34 @@ def current_week(games: pd.DataFrame) -> tuple[int, int]:
     return season, int(reg.loc[reg["season"] == season, "week"].max())
 
 
-def risers(weeks: pd.DataFrame, last_week: int, window: int = 4, min_recent: int = 25,
-           min_before: int = 50) -> pd.DataFrame:
-    """Change in EPA per play: the last `window` weeks against the rest of the season.
+# plays (dropbacks + carries + targets) per week a player needs in a span to be
+# compared in it: a starter-level role at each position
+RISER_MIN_PER_WEEK = {"QB": 25, "RB": 10, "WR": 6, "TE": 5}
 
-    Totals over totals in each span; both spans need real volume so a two-play cameo
-    can't top the list.
+
+def risers(weeks: pd.DataFrame, groups: pd.Series, last_week: int, window: int = 4) -> pd.DataFrame:
+    """Change in EPA-per-play percentile: the last `window` weeks against the weeks before.
+
+    Each player is ranked only against players at the same position who cleared that
+    position's volume floor in the same span, so a receiver's target and a quarterback's
+    dropback are never on one scale. Totals over totals in each span.
     """
-    recent = weeks["week"] > last_week - window
-    def span(mask):
-        return weeks[mask].groupby("player_id").agg(plays=("plays", "sum"), epa=("epa", "sum"),
-                                                     games=("week", "nunique"))
-    a, b = span(recent), span(~recent)
-    out = a.join(b, lsuffix="_recent", rsuffix="_before", how="inner")
-    out = out[(out["plays_recent"] >= min_recent) & (out["plays_before"] >= min_before)]
-    out["recent"] = out["epa_recent"] / out["plays_recent"]
-    out["before"] = out["epa_before"] / out["plays_before"]
-    out["change"] = out["recent"] - out["before"]
-    return out.sort_values("change", ascending=False)
+    w = weeks.assign(group=weeks["player_id"].map(groups)).dropna(subset=["group"])
+    recent = w["week"] > last_week - window
+    spans = {"before": (~recent, max(last_week - window, 0)), "recent": (recent, min(window, last_week))}
+    parts = {}
+    for name, (mask, n_weeks) in spans.items():
+        a = w[mask].groupby(["player_id", "group"]).agg(plays=("plays", "sum"), epa=("epa", "sum"),
+                                                        games=("week", "nunique")).reset_index()
+        a["floor"] = a["group"].map(RISER_MIN_PER_WEEK) * n_weeks
+        a = a[(a["plays"] >= a["floor"]) & (a["plays"] > 0)].copy()
+        a["epa_play"] = a["epa"] / a["plays"]
+        a["pct"] = [metrics.percentile(v, a.loc[a["group"] == g, "epa_play"]) for v, g in zip(a["epa_play"], a["group"])]
+        a["group_n"] = a["group"].map(a["group"].value_counts())
+        parts[name] = a.set_index("player_id")
+    if parts["before"].empty or parts["recent"].empty:
+        return pd.DataFrame()
+    b, r = parts["before"], parts["recent"]
+    out = r.join(b.drop(columns="group"), lsuffix="_recent", rsuffix="_before", how="inner")
+    out["change"] = out["pct_recent"] - out["pct_before"]
+    return out.sort_values(["change", "epa_play_recent"], ascending=False)

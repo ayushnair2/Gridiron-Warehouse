@@ -581,3 +581,35 @@ and "...; delete from teams" was read as a team ranking. 182 pytest pass.
    players' counts.
 6. Risers on Home mix positions on EPA per play; receivers dominate because a target
    is worth more than a carry or dropback.
+
+---
+
+# Pre-merge fixes and merge (2026-12-24)
+
+## Part 1: fixes — done
+
+1. Search names. A shared name narrows only by what the question states: the season and
+   a position word. No narrowing by the stat's usual position or by qualification for a
+   single player. In a compare, a name still shared after that resolves only if exactly
+   one of its players qualified that season at the position of the players already
+   identified; otherwise the options are listed. Real data: 2025 Allens with games are
+   Josh (QB, qualified), Keenan (WR, qualified), Kyle, Brandon, Davis, Braelon, LeQuint;
+   only Josh is a qualified QB, so "Allen vs Mahomes 2025" answers. 2023: Josh and
+   Keenan qualified, Davis (the only TE) didn't, so "Allen vs Kelce 2023" lists 4.
+   "jackson 2023" and "allen passing yards 2025" now list options too.
+2. Per game: "per game / a game / each game" divides the season total by games
+   played, the interpretation says so, and per-game leaders use qualified players. 13
+   counting stats support it; a rate ("yards per attempt per game") is refused with
+   "already a rate". "passing yards per game 2024": Joe Burrow 289.3.
+3. Risers: ranked by the change in EPA-per-play percentile among players at the same
+   position who cleared a floor in that span (plays per week: QB 25, RB 10, WR 6, TE 5,
+   times the weeks in the span). The table shows position, percentile before -> recent,
+   EPA per play, plays in each span and the comparison group sizes. First try used
+   QB 20 / RB 8 / WR 4 / TE 3 and let a TE in on 17 recent plays; raised before commit.
+   2026 leaders: Justin Herbert 6 -> 74 (123 recent plays, 24/29 QBs), Cam Ward,
+   Bryce Young, Chase Brown.
+4. Tests: search 70 (Allen cases with the real pattern, stated position narrows, stat
+   doesn't, 5 per-game cases), new test_teamstats.py (4: within-position percentiles,
+   sample and group sizes, floor in both spans, no second span). 167 dashboard tests
+   pass. Screenshots retaken (Home, Search: Allen vs Mahomes, Allen vs Kelce, per game)
+   and copied to ~/Desktop/gridiron-shots.

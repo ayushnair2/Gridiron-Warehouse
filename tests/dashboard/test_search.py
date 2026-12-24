@@ -43,6 +43,9 @@ ROWS = [
     _qb("KA", "Kyle Allen", 2025, "BUF", 120, att=20),  # backup: not qualified
     _wr("DA", "Davis Allen", "TE", 2023, "LA", 300, rec=30), _wr("DA", "Davis Allen", "TE", 2025, "LA", 280, rec=32),
     _wr("KEA", "Keenan Allen", "WR", 2024, "CHI", 744),
+    # as in the real 2023 and 2025: several Allens played, more than one qualified
+    _qb("JA", "Josh Allen", 2023, "BUF", 4306), _wr("KEA", "Keenan Allen", "WR", 2023, "LAC", 1243),
+    _wr("KEA", "Keenan Allen", "WR", 2025, "LAC", 777),
     _qb("PM", "Patrick Mahomes", 2024, "KC", 3928, epa=90.0), _qb("PM", "Patrick Mahomes", 2025, "KC", 3587, epa=75.2),
     _qb("LJ", "Lamar Jackson", 2023, "BAL", 3678, epa=45.4, tds=24, ints=7),
     _qb("LJ", "Lamar Jackson", 2024, "BAL", 4172, epa=155.7, tds=41, ints=4),
@@ -202,10 +205,11 @@ def test_player_with_no_games_that_season():
 
 # --- compare ------------------------------------------------------------------------------
 
-def test_allen_vs_mahomes_resolves_by_season_position_and_qualification():
+def test_allen_vs_mahomes_answers_when_one_allen_qualified_at_qb():
+    # 2025: Josh (QB, qualified), Keenan (WR, qualified), Kyle (QB, not), Davis (TE, not)
     a = ask("Allen vs Mahomes 2025")
     assert a.kind == "compare" and a.links["players"] == ["JA", "PM"]
-    assert "'allen' → Josh Allen" in interp(a)
+    assert "'allen' → Josh Allen (the only qualified QB of that name in 2025" in interp(a)
     assert a.headline.startswith("Josh Allen leads in total EPA, 2025")
 
 
@@ -218,9 +222,10 @@ def test_versus_spelled_out():
     assert ask("jefferson versus chase 2022").links["players"] == ["JJ", "JC"]
 
 
-def test_compare_narrows_by_the_other_players_position_and_says_so():
+def test_compare_never_picks_by_position_alone():
+    # 2023: Josh and Keenan qualified, Davis (the only TE) didn't: no qualified TE Allen
     a = ask("Allen vs Kelce 2023")
-    assert a.links["players"] == ["DA", "TK"] and "'allen' → Davis Allen" in interp(a)
+    assert a.kind == "ambiguous" and {pid for pid, _ in a.options} == {"JA", "DA", "KEA"}
 
 
 def test_compare_across_positions_is_refused():
@@ -241,6 +246,17 @@ def test_compare_without_season_uses_latest_shared_one():
 
 
 # --- ambiguous and unknown names -----------------------------------------------------------
+
+def test_a_stat_does_not_choose_between_players_with_one_name():
+    # passing yards is a QB stat, but that isn't a stated position: list the Allens
+    assert ask("allen passing yards 2025").kind == "ambiguous"
+
+
+def test_a_stated_position_word_does_narrow():
+    a = ask("allen qb 2024")
+    assert a.kind == "player_season" and a.headline.startswith("Josh Allen")
+    assert "at QB, as asked" in interp(a)
+
 
 def test_last_name_with_several_qualified_players_lists_options():
     a = ask("allen 2025")
@@ -334,3 +350,35 @@ def test_injection_attempts_are_just_text(q):
     assert a.kind in {"unsupported", "unknown_name", "player_season"}
     if a.kind == "player_season":
         assert a.headline.startswith("Lamar Jackson in 2024")
+
+
+# --- per game ---------------------------------------------------------------------------
+
+def test_per_game_leaders_divide_by_games_played():
+    a = ask("passing yards per game 2024")
+    top = a.table.iloc[0]
+    assert top["player_name"] == "Joe Burrow"
+    assert top["passing_yards_pg"] == pytest.approx(4918 / 16)
+    assert "per game = season total ÷ games played" in interp(a)
+    assert "passing yards per game" in a.headline and "(qualified)" in interp(a)
+
+
+def test_per_game_for_one_player():
+    a = ask("Saquon Barkley rushing yards per game 2024")
+    assert a.kind == "player_season" and f"{2005 / 16:.1f} rushing yards per game" in a.headline
+
+
+def test_per_game_in_a_compare():
+    a = ask("josh allen vs patrick mahomes passing tds per game 2024")
+    assert a.kind == "compare" and "passing TDs per game" in a.headline
+
+
+def test_a_rate_cannot_be_per_game():
+    a = ask("yards per attempt per game 2024")
+    assert a.kind == "unsupported" and "already a rate" in a.headline
+    a = ask("completion percentage per game 2024")
+    assert "already a rate" in a.headline
+
+
+def test_per_game_needs_a_stat():
+    assert "Say which stat" in ask("most per game 2024").headline
