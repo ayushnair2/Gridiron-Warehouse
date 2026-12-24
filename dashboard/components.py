@@ -1,6 +1,9 @@
-"""Reusable page pieces. Each renders HTML styled by theme.CSS; names are escaped."""
+"""Reusable page pieces. Each renders HTML styled by theme.CSS; every string is escaped."""
 
+from dataclasses import dataclass
 from html import escape
+from typing import Callable
+from urllib.parse import urlencode
 
 import pandas as pd
 import streamlit as st
@@ -15,6 +18,30 @@ def _html(markup: str) -> None:
 
 def apply_theme() -> None:
     _html(theme.CSS)
+
+
+def page_header(title: str, kicker: str = "") -> None:
+    """Page title and one line saying what the page shows right now (kicker is trusted HTML)."""
+    st.title(title)
+    if kicker:
+        _html(f'<div class="gw-kicker">{kicker}</div>')
+
+
+def section(title: str, note: str = "") -> None:
+    _html(f'<div class="gw-section"><div class="t">{escape(title)}</div>'
+          f'{f"<span>{escape(note)}</span>" if note else ""}</div>')
+
+
+def link(page: str, **params) -> str:
+    """A same-tab link to a page with query params; the target page reads them."""
+    return f"{page}?{urlencode({k: v for k, v in params.items() if v is not None})}"
+
+
+def team_swatch(team: str, teams: pd.DataFrame) -> str:
+    if team not in teams.index:
+        return ""
+    c = theme.identity_color(teams.at[team, "color"], teams.at[team, "color2"])
+    return f'<i class="gw-sw" style="background:{c}"></i>'
 
 
 def player_header(name: str, number, team: str, team_row: pd.Series | None, meta: str) -> None:
@@ -32,17 +59,27 @@ def player_header(name: str, number, team: str, team_row: pd.Series | None, meta
     badge = (f'<div class="gw-badge" style="background:{fill};color:{ink};border:3px solid {ring}" '
              f'aria-label="Jersey number {digits}">{digits}</div>')
     _html(f'<div class="gw-header">{badge}<div><div class="gw-name">{escape(name)}</div>'
-          f'<div class="gw-meta"><b>{escape(team_name)}</b> · {meta}</div></div></div>')
+          f'<div class="gw-meta"><b>{escape(team_name)}</b> · {escape(meta)}</div></div></div>')
 
 
-def stat_tiles(tiles: list[tuple[str, str, str]], wide: bool = False) -> None:
-    """(label, value, sub) tiles in a grid that wraps to two columns on a phone."""
+def stat_tiles(tiles: list[tuple[str, str, str]]) -> None:
+    """(label, value, sub) tiles in one ruled strip that wraps to two columns on a phone.
+
+    A sub that starts with an ordinal ("3rd of 29 QBs") gets the ordinal bolded.
+    """
+    def sub_html(sub: str) -> str:
+        if not sub:
+            return "&nbsp;"
+        head, _, rest = escape(sub).partition(" ")
+        if head[:1].isdigit() and head[-2:] in ("st", "nd", "rd", "th"):
+            return f"<b>{head}</b> {rest}"
+        return escape(sub)
     cells = "".join(
         f'<div class="gw-tile"><div class="gw-tile-label">{escape(label)}</div>'
         f'<div class="gw-tile-value">{escape(value)}</div>'
-        f'<div class="gw-tile-sub">{escape(sub) if sub else "&nbsp;"}</div></div>'
+        f'<div class="gw-tile-sub">{sub_html(sub)}</div></div>'
         for label, value, sub in tiles)
-    _html(f'<div class="gw-tiles{" wide" if wide else ""}">{cells}</div>')
+    _html(f'<div class="gw-tiles">{cells}</div>')
 
 
 def percentile_bars(rows: list[tuple[str, str, float]]) -> None:
@@ -50,25 +87,23 @@ def percentile_bars(rows: list[tuple[str, str, float]]) -> None:
     out = []
     for label, value, pct in rows:
         if pd.isna(pct):
-            bar, chip = "", '<div class="gw-bar-pct" style="background:none;color:inherit">–</div>'
+            bar, num = "", "–"
         else:
-            p = int(round(pct))
-            fill = theme.pct_fill(pct)
-            bar = f'<div class="gw-bar-fill" style="width:{max(pct, 2):.0f}%;background:{fill}"></div>'
-            chip = (f'<div class="gw-bar-pct" style="background:{fill}" '
-                    f'title="{theme.ordinal(p)} percentile">{p}</div>')
+            bar = (f'<div class="gw-bar-fill" style="width:{max(pct, 2):.0f}%;'
+                   f'background:{theme.pct_fill(pct)}"></div>')
+            num = str(int(round(pct)))
         out.append(f'<div class="gw-bar"><div class="gw-bar-label">{escape(label)}</div>'
+                   f'<div class="gw-bar-value">{escape(value)}</div>'
                    f'<div class="gw-bar-track">{bar}<div class="gw-bar-mid"></div></div>'
-                   f'<div class="gw-bar-value">{escape(value)}</div>{chip}</div>')
+                   f'<div class="gw-bar-pct" title="percentile">{num}</div></div>')
     _html(f'<div class="gw-bars">{"".join(out)}</div>')
 
 
 def percentile_legend() -> None:
-    labels = ["below 10th", "10th–29th", "30th–69th", "70th–89th", "90th+"]
+    labels = ["<10", "10–29", "30–69", "70–89", "90+"]
     items = "".join(f'<span><i style="background:{fill}"></i>{lab}</span>'
                     for (_, fill), lab in zip(theme.PCT_SCALE, labels))
-    _html(f'<div class="gw-legend">{items}<span>· higher is always better '
-          f'(INT % and sack % are flipped)</span></div>')
+    _html(f'<div class="gw-legend"><span>Percentile</span>{items}</div>')
 
 
 def coverage_note() -> str:
@@ -83,30 +118,56 @@ def coverage_note() -> str:
             "regular-season games, so **they assume the player misses no games**." + coverage)
 
 
-def shade_percentiles(df: pd.DataFrame, pct_of: dict, formats: dict[str, str]):
-    """Style a leaderboard: metric cells shaded by percentile and shown as "value · pct".
+@dataclass(frozen=True)
+class Col:
+    key: str
+    label: str
+    fmt: str | Callable = ""
+    left: bool = False
 
-    `pct_of[col]` maps a value to its percentile against the comparison group, which
-    depends only on the value, so one formatter per column covers every row. Cells
-    keep their numeric value underneath, so column sorting stays numeric.
+
+def _fmt(v, fmt) -> str:
+    if v is None or (not isinstance(v, str) and pd.isna(v)):
+        return "–"
+    if callable(fmt):
+        return fmt(v)
+    return format(v, fmt) if fmt else str(v)
+
+
+def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
+          links: pd.Series | None = None, swatches: pd.Series | None = None,
+          highlight: pd.Series | None = None, rank: bool = False,
+          max_height: int | None = None) -> None:
+    """A dense HTML table, sorted by the caller.
+
+    - the first column sticks while the table scrolls sideways on a phone
+    - `links` (same index) turns the first column into links, e.g. to a player page
+    - `pct` (same index, columns named by Col.key) tints a cell by its percentile and
+      prints the percentile beside the value
+    - `swatches` (same index) holds pre-rendered team swatches for the first column
     """
-    def cell_style(col):
-        if col.name not in pct_of:
-            return [""] * len(col)
-        out = []
-        for v in col:
-            p = pct_of[col.name](v)
-            out.append(f"background-color:{theme.pct_fill(p)};color:{theme.PCT_TEXT}"
-                       if pd.notna(p) else "")
-        return out
-
-    def text(fmt, fn=None):
-        def f(v):
-            if pd.isna(v):
-                return "–"
-            p = fn(v) if fn else None
-            return format(v, fmt) + ("" if p is None or pd.isna(p) else f" · {int(round(p))}")
-        return f
-
-    return df.style.apply(cell_style, axis=0).format(
-        {col: text(fmt, pct_of.get(col)) for col, fmt in formats.items()})
+    head = ('<th class="rk">#</th>' if rank else "") + "".join(
+        f'<th class="{"l " if c.left else ""}{"stick" if i == 0 else ""}">{escape(c.label)}</th>'
+        for i, c in enumerate(cols))
+    rows = []
+    for n, (idx, r) in enumerate(df.iterrows(), start=1):
+        cells = [f'<td class="rk">{n}</td>'] if rank else []
+        for i, c in enumerate(cols):
+            text = escape(_fmt(r[c.key], c.fmt))
+            style, extra = "", ""
+            if i == 0:
+                if links is not None and pd.notna(links.get(idx)):
+                    text = f'<a href="{escape(links[idx])}" target="_self">{text}</a>'
+                if swatches is not None:
+                    text = swatches.get(idx, "") + text
+            if pct is not None and c.key in pct.columns and pd.notna(pct.at[idx, c.key]):
+                p = pct.at[idx, c.key]
+                style = f' style="background:{theme.tint(theme.pct_fill(p))}"'
+                extra = f'<span class="p">{int(round(p))}</span>'
+            cls = " ".join(x for x in ["l" if c.left else "", "stick" if i == 0 else ""] if x)
+            cells.append(f'<td class="{cls}"{style}>{text}{extra}</td>')
+        hl = ' class="hl"' if highlight is not None and bool(highlight.get(idx, False)) else ""
+        rows.append(f"<tr{hl}>{''.join(cells)}</tr>")
+    height = f' style="max-height:{max_height}px"' if max_height else ""
+    _html(f'<div class="gw-table-wrap"{height}><table class="gw-table"><thead><tr>{head}</tr></thead>'
+          f'<tbody>{"".join(rows)}</tbody></table></div>')

@@ -119,6 +119,26 @@ def percentiles(rows: pd.DataFrame, reference: pd.DataFrame, keys: list[str]) ->
     return out
 
 
+def rank_in(value: float, reference: pd.Series, higher_is_better: bool = True) -> int | None:
+    """1 + how many in the reference group did better (ties share the better rank)."""
+    ref = reference.dropna()
+    if pd.isna(value) or ref.empty:
+        return None
+    return 1 + int((ref > value).sum() if higher_is_better else (ref < value).sum())
+
+
+def rank_text(row: pd.Series, column: str, reference: pd.DataFrame, group: str,
+              higher_is_better: bool = True) -> str:
+    """ "3rd of 29 QBs" for a qualified player; empty otherwise, since the group isn't his."""
+    if not row.get("qualified", False) or reference.empty:
+        return ""
+    r = rank_in(row[column], reference[column], higher_is_better)
+    if r is None:
+        return ""
+    suffix = "th" if 10 <= r % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(r % 10, "th")
+    return f"{r}{suffix} of {len(reference)} {GROUP_NAMES[group]}"
+
+
 def qualifier_text(group: str) -> str:
     col, rate = QUALIFIER[group]
     return f"{rate:g} {col} per team game"

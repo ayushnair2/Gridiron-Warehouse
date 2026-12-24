@@ -401,3 +401,38 @@ Checks:
 
 Not done: commits per part. Parts 2-4 share the data layer and app entry point, so
 they went in as one commit after all checks passed.
+
+---
+
+# Dashboard round 2 (2026-12-23, same branch)
+
+## Part 1: design review — done
+
+Critique of the round-1 screenshots (as a databallr / StatMuse user):
+Explorer — (1) four labelled filters plus two full-width axis pickers before any
+data; (2) the leaderboard was a wall of saturated colour, every metric cell filled,
+"value · pct" text noise; (3) default Streamlit grid: checkbox column, 35 px rows, no
+rank, sort hidden in header clicks; (4) no line saying what's shown (season, group
+size, sort) until captions under the data; (5) scatter with x and y grid, unlabelled
+medians. Player — (1) six identical outlined tiles, uppercase labels, no context for
+whether a number is good, dead space at 1440; (2) qualifier and coverage text as grey
+paragraphs; (3) EPA chart with 55°-rotated labels and a detached legend; (4) default
+grid for the career table, current season not marked; (5) default h3 weights, so
+sections ran together.
+
+Fixes, all in theme.py / components.py / new charts.py: kicker line under every
+title; compact widget labels; section headers with a rule and a one-line note; tiles
+as one ruled strip (auto-fit, sentence-case labels, rank "23rd of 33 QBs" as the sub
+when the player qualifies, via metrics.rank_in); percentile bars reordered to
+label · value · bar · number with a 50th tick; a dense HTML table component (rank
+column, sticky first column for phones, team swatch, links to the player page, cells
+tinted by percentile at 50 % into the page with the number printed, current row
+marked with an accent rule); chart theme with y-grid only, no ticks or domain,
+two-line week/opponent labels at 0°, "median" tags on the dashed lines. The
+leaderboard sort is an explicit "Sort by" control. Contrast on tints: text 9.0-10.3:1,
+secondary text 4.7-5.4:1.
+
+Rounds: v2 fixed the hierarchy but showed the kicker overlapping the title, section
+titles rendering tiny (Streamlit's markdown h4 styles won), and the table's max-height
+leaking rows under the legend; v3 fixed all three (div titles, kicker margin, no inner
+scroll cap). 84 pytest pass.

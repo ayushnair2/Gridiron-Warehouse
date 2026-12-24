@@ -223,9 +223,10 @@ def test_every_page_renders(run_app, page):
 def test_explorer_shades_against_the_qualified_group_and_states_it(run_app):
     at = run_app()
     assert [t.value for t in at.title] == ["Explorer"]
-    assert len(at.dataframe) == 1
-    captions = " ".join(c.value for c in at.caption)
-    assert "qualified QBs" in captions and "14 attempts per team game" in captions
+    html = _html(at)
+    assert 'class="gw-table"' in html
+    # the kicker states the comparison group and its qualifier above the data
+    assert "qualified (14 attempts per team game)" in html
 
 
 def test_explorer_empty_result_shows_a_message(run_app):
@@ -233,7 +234,7 @@ def test_explorer_empty_result_shows_a_message(run_app):
     at.multiselect(key="ex_team").set_value(["ARI"]).run()  # no fake player is on ARI
     assert not _errors(at), _errors(at)
     assert any("No players match" in i.value for i in at.info)
-    assert len(at.dataframe) == 0
+    assert 'class="gw-table"' not in _html(at)
 
 
 def test_explorer_team_filter_counts_a_traded_player_for_both_teams(run_app):
@@ -243,7 +244,7 @@ def test_explorer_team_filter_counts_a_traded_player_for_both_teams(run_app):
         at.slider(key="ex_min_WR").set_value(0.0).run()
         at.multiselect(key="ex_team").set_value([team]).run()
         assert not _errors(at), _errors(at)
-        assert "Sammy Moves" in at.dataframe[0].value["Player"].tolist()
+        assert ">Sammy Moves</a>" in _html(at)
 
 
 def test_player_page_header_percentiles_projection_and_coverage(run_app):
@@ -264,8 +265,8 @@ def test_player_with_one_game(run_app):
     assert "1 game" in _html(at) and "1 games" not in _html(at)
     captions = " ".join(c.value for c in at.caption)
     assert "Below the qualifier" in captions
-    career = at.dataframe[0].value
-    assert len(career) == 1
+    career = _html(at).split('class="gw-table"')[1]
+    assert career.count("<tr") == 2  # header + the one season
 
 
 def test_traded_player_shows_both_teams_and_finishing_team(run_app):
@@ -274,7 +275,7 @@ def test_traded_player_shows_both_teams_and_finishing_team(run_app):
     html = _html(at)
     assert "Baltimore Ravens" in html  # header: where he finished
     assert "played for GB, then BAL" in html
-    assert at.dataframe[0].value["teams"].tolist() == ["GB/BAL"]
+    assert "<td class=\"l\">GB/BAL</td>" in _html(at)
 
 
 def test_players_with_the_same_name_stay_separate(run_app):

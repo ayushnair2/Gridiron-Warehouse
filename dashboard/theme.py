@@ -11,6 +11,7 @@ import altair as alt
 BG = "#12151B"
 SURFACE = "#1A1E26"
 BORDER = "#2A303B"
+LINE = "#1F242D"  # row rules inside tables
 TEXT = "#E8EAED"
 TEXT_2 = "#A3ABB9"
 GRID = "#262B35"
@@ -93,75 +94,119 @@ def ordinal(n: int) -> str:
 CSS = f"""
 <style>
 :root {{
-  --bg: {BG}; --surface: {SURFACE}; --border: {BORDER}; --text: {TEXT}; --text-2: {TEXT_2};
-  --accent: {ACCENT};
+  --bg: {BG}; --surface: {SURFACE}; --border: {BORDER}; --line: {LINE}; --text: {TEXT};
+  --text-2: {TEXT_2}; --accent: {ACCENT};
 }}
-/* tabular numerals everywhere a number can sit above another */
-.stApp, .stDataFrame, .gw-tile, .gw-bar, .vega-embed {{ font-variant-numeric: tabular-nums; }}
-.block-container {{ padding-top: 3.2rem; padding-bottom: 2rem; max-width: 1280px; }}
-[data-testid="stVerticalBlock"] {{ gap: 0.75rem; }}
-h1 {{ font-size: {FS['xxl']}px !important; letter-spacing: -0.01em; }}
-h2 {{ font-size: {FS['xl']}px !important; }}
-h3 {{ font-size: {FS['lg']}px !important; }}
-[data-testid="stCaptionContainer"] {{ color: var(--text-2); font-size: {FS['sm']}px; }}
+/* tabular numerals wherever a number can sit above another */
+.stApp, .gw-table, .gw-tile, .gw-bar, .vega-embed {{ font-variant-numeric: tabular-nums; }}
+.block-container {{ padding-top: 3.4rem; padding-bottom: 3rem; max-width: 1240px; }}
+[data-testid="stVerticalBlock"] {{ gap: 0.6rem; }}
+h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; letter-spacing: -0.015em;
+  padding: 0 !important; }}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: var(--text-2);
+  font-size: {FS['xs']}px; line-height: 1.45; max-width: 92ch; }}
+/* compact widget labels: the control is the point, not its label */
+[data-testid="stWidgetLabel"] p {{ font-size: {FS['xs']}px; color: var(--text-2); }}
 
-.gw-header {{ display: flex; align-items: center; gap: 16px; padding: 4px 0 8px; }}
-.gw-badge {{ flex: none; width: 60px; height: 60px; border-radius: 12px; display: flex;
+.gw-kicker {{ font-size: {FS['sm']}px; color: var(--text-2); margin: 2px 0 6px; line-height: 1.4; }}
+.gw-kicker b {{ color: var(--text); font-weight: 600; }}
+.gw-section {{ display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--border);
+  padding-bottom: 6px; margin-top: 18px; }}
+.gw-section .t {{ font-size: {FS['base']}px; font-weight: 650; color: var(--text); }}
+.gw-section span {{ font-size: {FS['xs']}px; color: var(--text-2); }}
+
+.gw-header {{ display: flex; align-items: center; gap: 16px; padding: 2px 0 4px; }}
+.gw-badge {{ flex: none; width: 56px; height: 56px; border-radius: 12px; display: flex;
   align-items: center; justify-content: center; font-weight: 700; font-size: {FS['xl']}px;
   box-sizing: border-box; }}
-.gw-name {{ font-size: {FS['xxl']}px; font-weight: 700; line-height: 1.15; color: var(--text);
-  overflow-wrap: anywhere; }}
-.gw-meta {{ font-size: {FS['base']}px; color: var(--text-2); margin-top: 2px; }}
+.gw-name {{ font-size: {FS['xxl']}px; font-weight: 700; line-height: 1.1; color: var(--text);
+  letter-spacing: -0.015em; overflow-wrap: anywhere; }}
+.gw-meta {{ font-size: {FS['sm']}px; color: var(--text-2); margin-top: 4px; }}
 .gw-meta b {{ color: var(--text); font-weight: 600; }}
 
-.gw-tiles {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }}
-.gw-tiles.wide {{ grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }}
-.gw-tile {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-  padding: 10px 12px; min-width: 0; }}
-.gw-tile-label {{ font-size: {FS['xs']}px; color: var(--text-2); text-transform: uppercase;
-  letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.gw-tile-value {{ font-size: {FS['xl']}px; font-weight: 650; color: var(--text); margin-top: 2px;
-  white-space: nowrap; }}
-.gw-tile-sub {{ font-size: {FS['xs']}px; color: var(--text-2); margin-top: 2px; }}
+.gw-tiles {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px;
+  background: var(--border); border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  margin-bottom: 4px; }}
+.gw-tile {{ background: var(--bg); padding: 10px 14px 11px; min-width: 0; }}
+.gw-tile-label {{ font-size: {FS['xs']}px; color: var(--text-2); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }}
+.gw-tile-value {{ font-size: {FS['xl']}px; font-weight: 650; color: var(--text); margin-top: 1px;
+  white-space: nowrap; letter-spacing: -0.01em; }}
+.gw-tile-sub {{ font-size: {FS['xs']}px; color: var(--text-2); margin-top: 1px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }}
+.gw-tile-sub b {{ color: var(--text); font-weight: 600; }}
 
-.gw-bars {{ display: grid; gap: 6px; margin-bottom: 10px; }}
-.gw-bar {{ display: grid; grid-template-columns: minmax(96px, 168px) 1fr 64px 44px; align-items: center;
+.gw-bars {{ display: grid; gap: 7px; margin: 4px 0 8px; }}
+.gw-bar {{ display: grid; grid-template-columns: minmax(92px, 150px) 58px 1fr 34px; align-items: center;
   gap: 10px; font-size: {FS['sm']}px; color: var(--text); }}
 .gw-bar-label {{ color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.gw-bar-track {{ height: 14px; background: {GRID}; border-radius: 4px; position: relative; }}
-.gw-bar-fill {{ height: 100%; border-radius: 4px; }}
-.gw-bar-mid {{ position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: {AXIS}; }}
-.gw-bar-value {{ text-align: right; }}
-.gw-bar-pct {{ text-align: center; font-weight: 700; border-radius: 4px; padding: 1px 0;
-  color: {PCT_TEXT}; }}
+.gw-bar-value {{ text-align: right; font-weight: 600; }}
+.gw-bar-track {{ height: 10px; background: {GRID}; border-radius: 3px; position: relative; }}
+.gw-bar-fill {{ height: 100%; border-radius: 3px; }}
+.gw-bar-mid {{ position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: {AXIS}; }}
+.gw-bar-pct {{ text-align: right; font-weight: 700; color: var(--text); }}
 .gw-legend {{ display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: {FS['xs']}px; color: var(--text-2); }}
-.gw-legend span i {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+.gw-legend i {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px;
   margin-right: 4px; vertical-align: -1px; }}
+
+.gw-table-wrap {{ overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }}
+table.gw-table {{ border-collapse: separate; border-spacing: 0; width: 100%; font-size: {FS['sm']}px;
+  color: var(--text); margin: 0; }}
+.gw-table th {{ position: sticky; top: 0; z-index: 2; background: var(--surface); color: var(--text-2);
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }}
+.gw-table td {{ text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--line);
+  white-space: nowrap; background: var(--bg); }}
+.gw-table tr:last-child td {{ border-bottom: none; }}
+.gw-table .l {{ text-align: left; }}
+.gw-table .rk {{ color: var(--text-2); width: 1%; }}
+.gw-table .stick {{ position: sticky; left: 0; z-index: 1; }}
+.gw-table th.stick {{ z-index: 3; }}
+.gw-table tr.hl td {{ font-weight: 650; }}
+.gw-table tr.hl td.stick, .gw-table tr.hl td.rk {{ box-shadow: inset 3px 0 0 var(--accent); }}
+.gw-table .p {{ color: var(--text-2); font-size: 11px; margin-left: 6px; display: inline-block;
+  min-width: 18px; text-align: right; }}
+.gw-table a {{ color: var(--text); text-decoration: none; font-weight: 600; }}
+.gw-table a:hover {{ color: var(--accent); text-decoration: underline; }}
+.gw-sw {{ display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px;
+  vertical-align: 0; }}
+.gw-dim {{ color: var(--text-2); }}
+
 @media (max-width: 640px) {{
-  .block-container {{ padding-left: 16px; padding-right: 16px; }}
+  .block-container {{ padding-left: 16px; padding-right: 16px; padding-top: 3.6rem; }}
   .gw-name {{ font-size: {FS['xl']}px; }}
-  .gw-badge {{ width: 48px; height: 48px; font-size: {FS['lg']}px; }}
-  .gw-bar {{ grid-template-columns: minmax(84px, 1fr) 1.2fr 56px 40px; gap: 6px; }}
+  .gw-badge {{ width: 46px; height: 46px; font-size: {FS['lg']}px; }}
+  .gw-bar {{ grid-template-columns: minmax(80px, 1fr) 50px 1fr 28px; gap: 8px; }}
   .gw-tiles {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  .gw-tiles.wide {{ grid-template-columns: 1fr; }}
+  .gw-table {{ font-size: 12px; }}
+  .gw-table td, .gw-table th {{ padding-left: 8px; padding-right: 8px; }}
 }}
 </style>
 """
 
 
+def tint(fill: str) -> str:
+    """A percentile fill blended into the page, for table cells that carry text."""
+    return _mix(fill, BG, 0.5)
+
+
 @alt.theme.register("gridiron", enable=True)
 def chart_theme() -> alt.theme.ThemeConfig:
-    axis = {"labelColor": TEXT_2, "titleColor": TEXT_2, "gridColor": GRID, "domainColor": AXIS,
-            "tickColor": AXIS, "labelFont": FONT, "titleFont": FONT, "labelFontSize": 12,
-            "titleFontSize": 12, "titleFontWeight": 500}
+    axis = {"labelColor": TEXT_2, "titleColor": TEXT_2, "gridColor": GRID, "domain": False,
+            "ticks": False, "labelFont": FONT, "titleFont": FONT, "labelFontSize": 12,
+            "titleFontSize": 12, "titleFontWeight": 500, "labelPadding": 6, "titlePadding": 10}
     return {"config": {
         "background": BG,
         "font": FONT,
+        "padding": {"left": 4, "right": 12, "top": 8, "bottom": 4},
         "view": {"stroke": None},
         "axis": axis,
-        "legend": {"labelColor": TEXT_2, "titleColor": TEXT_2, "labelFont": FONT, "titleFont": FONT},
-        "title": {"color": TEXT, "font": FONT, "fontSize": 15, "anchor": "start"},
+        "axisX": {"grid": False},
+        "axisY": {"grid": True},
+        "legend": {"labelColor": TEXT_2, "titleColor": TEXT_2, "labelFont": FONT, "titleFont": FONT,
+                   "orient": "top", "labelFontSize": 12},
+        "title": {"color": TEXT, "font": FONT, "fontSize": 14, "anchor": "start", "fontWeight": 600},
         "text": {"color": TEXT, "font": FONT, "fontSize": 12},
-        "line": {"strokeWidth": 2},
+        "line": {"strokeWidth": 2.5},
         "bar": {"cornerRadiusEnd": 3},
     }}
