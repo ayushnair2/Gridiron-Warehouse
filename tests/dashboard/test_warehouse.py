@@ -62,7 +62,7 @@ def warehouse(monkeypatch):
     def _load(script):
         mod, opened = _fake_db(script)
         monkeypatch.setitem(sys.modules, "db", mod)
-        for name in ["warehouse", "metrics"]:
+        for name in ["warehouse", "metrics", "queries", "snapshot"]:
             monkeypatch.delitem(sys.modules, name, raising=False)
         st.cache_data.clear()
         st.cache_resource.clear()

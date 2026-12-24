@@ -13,7 +13,7 @@ default_args = {
 
 with DAG(
     dag_id="gridiron_pipeline",
-    description="Weekly nflverse ELT: load raw, build and test dbt models, then project players and award races",
+    description="Weekly nflverse ELT: load raw, build and test dbt models, project players and award races, export the public snapshot",
     # Tuesday 09:00 — after Monday night games have settled into the nflverse feed
     schedule="0 9 * * 2",
     start_date=datetime(2024, 1, 1),
@@ -44,4 +44,12 @@ with DAG(
         bash_command="cd /usr/local/airflow && python -m projections.run --write --out /tmp/projections_out",
     )
 
-    ingest >> dbt_build >> project
+    # runs only if ingest, dbt_build and project all succeeded (the default all_success
+    # rule on a chain): the public snapshot is never cut from a half-finished week.
+    # writes parquet plus a manifest for the workflow's publish job to upload
+    export = BashOperator(
+        task_id="export",
+        bash_command="python /usr/local/airflow/snapshot/export.py --out /usr/local/airflow/export",
+    )
+
+    ingest >> dbt_build >> project >> export

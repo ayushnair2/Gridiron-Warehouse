@@ -7,7 +7,7 @@ import streamlit as st
 import components as ui
 import theme
 from components import Col
-from warehouse import A, latest_snapshot, query, snapshot_caption
+from warehouse import latest_snapshot, snapshot_caption, team_splits
 
 st.title("Methods")
 st.markdown('<div class="gw-kicker">Definitions, held-out accuracy of the projection and award '
@@ -76,23 +76,7 @@ else:
                    "that never saw that season.")
 
 ui.section("Early vs late EPA", "does the first half of a season predict the second?")
-# split at week 9 rather than at a fixed game count: regular seasons ran 17 weeks
-# before 2021 and 18 after, so <=9 / >9 halves both eras sensibly
-splits = query(f"""
-    select
-        team,
-        season,
-        sum(case when week <= 9 then total_epa end)
-            / nullif(sum(case when week <= 9 then plays end), 0) as early_epa,
-        sum(case when week >  9 then total_epa end)
-            / nullif(sum(case when week >  9 then plays end), 0) as late_epa,
-        count_if(week <= 9) as early_games,
-        count_if(week >  9) as late_games
-    from {A}.FCT_TEAM_GAME
-    where season_type = 'REG'
-    group by team, season
-""")
-splits.columns = [c.lower() for c in splits.columns]
+splits = team_splits()  # halves split at week 9: see queries.py
 # a team with a nearly empty half would be a high-leverage point built on noise
 fit_df = splits[(splits.early_games >= 3) & (splits.late_games >= 3)].dropna(subset=["early_epa", "late_epa"])
 if len(fit_df) < 3:

@@ -20,6 +20,19 @@ def apply_theme() -> None:
     _html(theme.CSS)
 
 
+REPO_URL = "https://github.com/ayushnair2/Gridiron-Warehouse"
+
+
+def footer(data_date: str) -> None:
+    """Attribution, source and the data date, at the foot of every page."""
+    _html('<div class="gw-footer">'
+          '<span>Data: <a href="https://github.com/nflverse" target="_blank">nflverse</a>, '
+          '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a></span>'
+          f'<span>{escape(data_date)}</span>'
+          '<span>Projections and award probabilities are model estimates, not certainties</span>'
+          f'<span><a href="{REPO_URL}" target="_blank">Source on GitHub</a></span></div>')
+
+
 def page_header(title: str, kicker: str = "") -> None:
     """Page title and one line saying what the page shows right now (kicker is trusted HTML)."""
     st.title(title)

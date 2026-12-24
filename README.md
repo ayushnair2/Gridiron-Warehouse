@@ -5,7 +5,8 @@ season through the current one, refreshed weekly. Python pulls four nflverse dat
 into Snowflake, dbt builds staging views and analytics marts on top of them, regression
 models project each player's rest of season and score the AP award races, an Airflow
 DAG runs the chain on a weekly GitHub Actions schedule, and a Streamlit dashboard reads
-the results. As of December 23, 2026 the warehouse holds about 894K raw rows;
+the results, either from Snowflake or from a weekly parquet snapshot that the pipeline
+publishes so the dashboard can be hosted with no database credentials. As of December 23, 2026 the warehouse holds about 894K raw rows;
 play-by-play alone is 619K. Counts grow each week as the current season is played.
 
 | Home | Player | Teams |
@@ -22,7 +23,7 @@ flowchart LR
     GHA[GitHub Actions<br/>weekly cron] -->|airflow dags test| AF
     subgraph AF [Airflow DAG: gridiron_pipeline]
         direction LR
-        T1[ingest] --> T2[dbt_build] --> T3[project]
+        T1[ingest] --> T2[dbt_build] --> T3[project] --> T4[export]
     end
     NV[nflverse<br/>via nflreadpy] --> T1
     T1 --> RAW[(Snowflake RAW<br/>4 source tables)]
@@ -30,8 +31,12 @@ flowchart LR
     T2 --> MARTS[(Snowflake ANALYTICS<br/>staging views, facts,<br/>dims, award seed)]
     MARTS --> T3
     T3 --> PRED[(Snowflake PREDICTIONS<br/>projections, award odds,<br/>backtest results)]
-    MARTS --> APP[Streamlit dashboard]
+    MARTS --> APP[Streamlit dashboard<br/>snowflake mode]
     PRED --> APP
+    MARTS --> T4
+    PRED --> T4
+    T4 --> REL[(GitHub Release data-latest<br/>parquet + manifest)]
+    REL --> PUB[Streamlit dashboard<br/>snapshot mode, public]
 ```
 
 Raw data lands in `RAW`, dbt builds into `ANALYTICS`, and the models write to
@@ -42,6 +47,17 @@ The weekly run happens on GitHub Actions: the workflow builds the Astro Runtime 
 and executes the DAG in it with `airflow dags test`. Astro (`astro dev`) is the local
 development environment for the same image and DAG. `project` only runs if every dbt
 test passed, so the models never train on marts that failed a test.
+
+`export` runs only if ingest, dbt_build and project all succeeded. It runs each of the
+dashboard's queries ([dashboard/queries.py](dashboard/queries.py), the only copy of
+them) and writes the results to parquet, plus a manifest with the export time, the
+season and week the data runs through, row counts, sha256 hashes and the model versions
+in PREDICTIONS. A separate `publish` job, the only one in the workflow allowed to write,
+uploads them to one GitHub Release, `data-latest`, replaced each week. Data files have
+versioned names and go up first; the manifest goes up last and is renamed into place.
+The app downloads the manifest, then every file it names, and checks each hash before
+switching to the new set. An interrupted upload or download leaves the app on the
+previous week's complete set, never a mix of two exports.
 
 ## Data model
 
@@ -179,8 +195,8 @@ This was checked with a deliberately failing test attached to `stg_pbp`.
 `stg_pbp` — were skipped, and their `last_altered` timestamps were unchanged to the
 millisecond. `dim_player`, which depends only on `stg_rosters`, still built.
 
-193 pytest tests cover the modeling code, the ingest's publish step and the dashboard,
-with no Snowflake needed:
+268 pytest tests cover the modeling code, the ingest's publish step, the dashboard and
+the public snapshot, with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
   season; award validation holds the scored season out.
@@ -190,7 +206,10 @@ with no Snowflake needed:
 - **Ingest publish:** a row-count mismatch, an empty table, a dropped column or a
   retyped column all stop the run before any swap; existing tables are swapped and the
   old copy dropped, and a first-ever load renames instead.
-- **Search:** 68 tests: leaders, per-game stats, player seasons, compares, team
+- **Predictions write:** on a SQLite-backed fake with real transactions, a new model
+  version replaces the week's rows in every table and leaves other weeks alone, and a
+  failure on the second table's insert leaves all old rows in place.
+- **Search:** 69 tests: leaders, per-game stats, player seasons, compares, team
   rankings, stat typos, misspelled and ambiguous names (including the real 2023 and
   2025 Allens), out-of-scope questions and injection attempts. Page tests check that answers are escaped and that no executed
   SQL contains the user's text.
@@ -199,6 +218,15 @@ with no Snowflake needed:
   set to an unreachable account). Cases: no predictions yet, any other database error
   surfacing instead of reading as "no data", an empty explorer result, a player with one
   game, a traded player, two players with the same name, and an unknown id in the URL.
+- **Snapshot:** the fake warehouse is exported with the pipeline's own export code, and
+  every page and 28 search questions must render identically from Snowflake and from
+  the export, with no query run in snapshot mode. A fresh interpreter loads every
+  dataset in snapshot mode and imports neither the connector, `db` nor `dotenv`. A file
+  that fails its hash or is missing keeps the old set; publishing uploads data, then the
+  manifest, then prunes, and a failure at any of three points leaves last week's set
+  whole. An unreachable release shows a message, or the last good copy with its date.
+  The same comparison against production gave identical results for 12 page views and
+  24 search questions.
 - **Design rules:** every team's jersey number clears 4.5:1 on its badge and every team's
   identity colour clears 3:1 on the page; percentile fills clear 4.5:1 under white text;
   season rates are totals over totals (a two-game case where the average of game rates
@@ -296,7 +324,18 @@ counts for those teams came out as zero.
 
 ## Dashboard
 
-`uv run streamlit run dashboard/app.py` (set `DBT_SCHEMA` to preview another dbt build).
+`uv run streamlit run dashboard/app.py` reads Snowflake (set `DBT_SCHEMA` to preview
+another dbt build). With `GRIDIRON_DATA_SOURCE=snapshot` it reads the published release
+instead, and never imports the Snowflake connector or reads `.env`;
+[dashboard/public_app.py](dashboard/public_app.py) is that mode with nothing to set, and
+[dashboard/requirements.txt](dashboard/requirements.txt) is its dependency list (the
+root `requirements.txt` belongs to the Airflow image). Both modes load the same
+datasets and slice them the same way in pandas, so a page can't differ between them.
+If a new snapshot can't be downloaded, the app keeps serving the last good copy with a
+notice saying how old it is; with no copy at all it says so instead of failing. Every
+page's footer gives the data date, the nflverse attribution, a link to this repository
+and a note that projections are model estimates.
+
 Ten pages under one theme ([dashboard/theme.py](dashboard/theme.py)): dark background,
 one accent colour, a fixed type scale and tabular numerals. Tables, tiles, percentile
 bars and charts are shared components, so pages don't style themselves.
@@ -438,8 +477,11 @@ uv run pytest
 # Airflow, from the repo root — the --env flag is required
 astro dev start --env .env.airflow
 
-# dashboard
+# dashboard, from Snowflake
 uv run streamlit run dashboard/app.py
+
+# dashboard, from the published snapshot: no .env, no Snowflake
+GRIDIRON_DATA_SOURCE=snapshot uv run streamlit run dashboard/app.py
 ```
 
 To iterate on the models without hitting Snowflake, cache the inputs once with
@@ -460,12 +502,23 @@ unpaused local copy would run the pipeline a second time.
 - `SNOWFLAKE_USER`
 - `SNOWFLAKE_PRIVATE_KEY` — the full contents of the private key file
 
-The role, warehouse, database and both schemas are plain values in the workflow.
+The role, warehouse, database and both schemas are plain values in the workflow. The
+workflow's token is read-only except in the `publish` job, which gets
+`contents: write` to replace the files on the `data-latest` release and runs only if
+the pipeline job succeeded.
 To run it on demand:
 
 ```bash
 gh workflow run weekly-pipeline.yml
 ```
+
+### Hosting the public dashboard
+
+On Streamlit Community Cloud: repository `ayushnair2/Gridiron-Warehouse`, branch `main`,
+main file `dashboard/public_app.py`, Python 3.13 under Advanced settings, and no
+secrets. Community Cloud uses `dashboard/requirements.txt` because it sits next to the
+entrypoint. The app downloads the release once per server process and checks for a new
+one every hour; Community Cloud puts an app to sleep after 12 hours without visitors.
 
 See [docs/projections.md](docs/projections.md) for how each model works and why.
 
@@ -473,7 +526,12 @@ See [docs/projections.md](docs/projections.md) for how each model works and why.
 
 Code in this repository is MIT licensed — see [LICENSE](LICENSE).
 
-Data from [nflverse](https://github.com/nflverse), used under CC-BY 4.0. No
-nflverse data is stored in this repository; `ingest/load_raw.py` downloads it at
-runtime. Award winners are from Wikipedia's AP award and season articles, recorded
+Data from [nflverse](https://github.com/nflverse), used under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No nflverse data is committed
+to this repository; `ingest/load_raw.py` downloads it at runtime. The weekly files on
+the [`data-latest` release](https://github.com/ayushnair2/Gridiron-Warehouse/releases/tag/data-latest)
+are derived from nflverse data (aggregated and transformed by the dbt models, plus the
+models' predictions) and are shared under the same CC BY 4.0 terms with that
+attribution, which the release notes, the manifest and every dashboard page repeat.
+Projections and award probabilities in them are model estimates. Award winners are from Wikipedia's AP award and season articles, recorded
 per row in the seed.

@@ -21,7 +21,8 @@ PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py"
          "views/methods.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
-DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats"]
+DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
+                     "queries", "snapshot"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
@@ -111,23 +112,21 @@ def _team_games() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _player_weeks(totals: pd.DataFrame) -> pd.DataFrame:
-    """2026 passers by week; Passer 0 gets much better in the last four weeks."""
-    rows = []
-    for _, r in totals[(totals["SEASON"] == 2026) & (totals["POSITION"] == "QB")].iterrows():
-        for w in range(1, 15):
-            jump = 20.0 if r["PLAYER_ID"] == "QB0" and w > 10 else 0.0
-            rows.append({"PLAYER_ID": r["PLAYER_ID"], "WEEK": w, "TEAM": r["TEAM"], "PLAYS": 38,
-                         "EPA": 2.0 + jump})
-    return pd.DataFrame(rows)
+def _player_games(totals: pd.DataFrame) -> pd.DataFrame:
+    """Every player-game. The 2026 comparison passers have flat weeks, except that
+    Passer 0 gets much better in the last four, which the risers table must catch."""
+    g = pd.concat([log.assign(PLAYER_ID=pid) for pid, log in _game_logs(totals).items()], ignore_index=True)
+    flat = g["PLAYER_ID"].str.fullmatch(r"QB\d") & (g["SEASON"] == 2026)
+    g.loc[flat, ["DROPBACKS", "CARRIES", "TARGETS"]] = [38, 0, 0]
+    g.loc[flat, "EPA"] = 2.0 + 20.0 * ((g["PLAYER_ID"] == "QB0") & (g["WEEK"] > 10))
+    return g
 
 
 def _warehouse() -> dict[str, pd.DataFrame]:
     rng = np.random.default_rng(0)
-    seasons = pd.DataFrame({"SEASON": [2026, 2025, 2024]})
     teams = pd.DataFrame({"TEAM": ["A", "B"], "EPA_PER_PLAY": [0.1, -0.05],
                           "SUCCESS_RATE": [0.48, 0.42], "GAMES": [15, 15]})
-    qbs = pd.DataFrame({"PLAYER_ID": [ALLEN], "PLAYER_NAME": ["J.Allen"], "TEAM": ["A"], "EPA_PER_DROPBACK": [0.2],
+    qbs = pd.DataFrame({"SEASON": [2026], "PLAYER_ID": [ALLEN], "PLAYER_NAME": ["J.Allen"], "TEAM": ["A"], "EPA_PER_DROPBACK": [0.2],
                         "CPOE": [3.0], "COMPLETION_PCT": [68.0], "ATTEMPTS": [450],
                         "DROPBACKS": [480], "GAMES": [15], "TEAM_GAMES": [15]})
     splits = pd.DataFrame({
@@ -165,14 +164,14 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     team_colors = pd.read_csv(Path(__file__).resolve().parents[2] / "dbt/gridiron/seeds/teams.csv")
     team_colors.columns = [c.upper() for c in team_colors.columns]
     totals = _season_totals()
-    return {"team_games": _team_games(), "player_weeks": _player_weeks(totals),
+    return {"team_games": _team_games(), "player_games": _player_games(totals),
             "last_updated": pd.DataFrame({"TABLE_NAME": ["FCT_PLAYER_GAME"],
                                           "LAST_ALTERED": [pd.Timestamp("2026-12-23 08:54")]}),
-            "seasons": seasons, "teams": teams, "qbs": qbs, "splits": splits,
+            "teams": teams, "qbs": qbs, "splits": splits,
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
             "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
             "AWARD_BACKTEST": award_bt, "AWARD_IN_PROGRESS_BACKTEST": award_ip,
-            "season_totals": totals, "game_logs": _game_logs(totals), "team_colors": team_colors}
+            "season_totals": totals, "team_colors": team_colors}
 
 
 def _route(sql: str, params, data: dict, predictions_exist: bool,
@@ -189,18 +188,10 @@ def _route(sql: str, params, data: dict, predictions_exist: bool,
                 return data[table]
     marker = re.search(r"-- q:(\w+)", sql)
     if marker:
-        name = marker.group(1)
-        if name == "game_log":
-            return data["game_logs"].get(params[0], pd.DataFrame(columns=["SEASON"]))
         return {"season_totals": data["season_totals"], "teams": data["team_colors"],
-                "team_games": data["team_games"], "player_weeks": data["player_weeks"],
-                "last_updated": data["last_updated"]}[name]
-    if "distinct season" in sql:
-        return data["seasons"]
-    if "early_epa" in sql:
-        return data["splits"]
-    if "primary_team" in sql:
-        return data["qbs"]
+                "team_games": data["team_games"], "player_games": data["player_games"],
+                "qb_seasons": data["qbs"], "team_splits": data["splits"],
+                "last_updated": data["last_updated"]}[marker.group(1)]
     raise AssertionError(f"the fake warehouse has no route for this query:\n{sql}")
 
 
@@ -208,7 +199,7 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
              empty: bool = False) -> types.ModuleType:
     data = _warehouse()
     if empty:  # a fresh warehouse: tables exist, no rows
-        for name in ["season_totals", "team_games", "player_weeks", "seasons", "qbs", "splits"]:
+        for name in ["season_totals", "team_games", "player_games", "qbs", "splits"]:
             data[name] = data[name].iloc[0:0]
 
     class Cursor:
@@ -238,11 +229,39 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
     return mod
 
 
+def _no_db() -> types.ModuleType:
+    """Stands in for ingest/db.py in snapshot mode: any attempt to connect fails the test."""
+    mod = types.ModuleType("db")
+
+    def connect():
+        raise AssertionError("snapshot mode tried to connect to Snowflake")
+    mod.connect = connect
+    return mod
+
+
+@pytest.fixture(scope="session")
+def published(tmp_path_factory) -> Path:
+    """The fake warehouse exported by the pipeline's own export code, as a release would hold it."""
+    sys.path.insert(0, str(Path(APP).parents[1] / "snapshot"))
+    import export
+    out = tmp_path_factory.mktemp("release")
+    export.export(_fake_db(predictions_exist=True).connect(), out)
+    return out
+
+
 @pytest.fixture
-def run_app(monkeypatch):
+def run_app(monkeypatch, tmp_path):
     def _run(page: str | None = None, params: dict | None = None, predictions_exist: bool = True,
-             predictions_error: str | None = None, empty: bool = False) -> AppTest:
-        monkeypatch.setitem(sys.modules, "db", _fake_db(predictions_exist, predictions_error, empty))
+             predictions_error: str | None = None, empty: bool = False,
+             snapshot_from: Path | None = None) -> AppTest:
+        if snapshot_from is None:
+            monkeypatch.delenv("GRIDIRON_DATA_SOURCE", raising=False)
+            monkeypatch.setitem(sys.modules, "db", _fake_db(predictions_exist, predictions_error, empty))
+        else:
+            monkeypatch.setenv("GRIDIRON_DATA_SOURCE", "snapshot")
+            monkeypatch.setenv("GRIDIRON_SNAPSHOT_URL", snapshot_from.as_uri())
+            monkeypatch.setenv("GRIDIRON_SNAPSHOT_DIR", str(tmp_path / "cache"))
+            monkeypatch.setitem(sys.modules, "db", _no_db())
         # pages import these modules once per process; evict them so each test's fake db
         # is the one bound, and nothing reaches a real warehouse
         for mod in DASHBOARD_MODULES:
@@ -407,7 +426,18 @@ def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
     assert "Model est." in html and "model estimates" in html
     # Passer 0 jumps in the last four weeks and must lead the risers
     risers = html.split("Rising")[1]
-    assert risers.index("Passer 0") < risers.index("Passer 1")
+    assert re.search(r'player\?player=[^"]+"[^>]*>([^<]+)</a>', risers).group(1) == "Passer 0"
+
+
+def test_freshness_is_converted_to_utc(run_app, monkeypatch):
+    # Snowflake returns LAST_ALTERED in the session time zone (Pacific here)
+    pacific = pd.DataFrame({"TABLE_NAME": ["FCT_PLAYER_GAME"],
+                            "LAST_ALTERED": [pd.Timestamp("2026-12-23 19:06", tz="America/Los_Angeles")]})
+    real = _warehouse
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", lambda: {**real(), "last_updated": pacific})
+    at = run_app("views/home.py")
+    assert "Dec 24, 2026 03:06 UTC" in _html(at)
+    assert "Data updated 2026-12-24 03:06 UTC" in _footer(at)
 
 
 def test_home_search_box_is_there(run_app):
@@ -524,3 +554,95 @@ def test_home_question_box_goes_to_search(run_app):
     at.text_input(key="home_q").input("best offense 2026").run()
     assert not _errors(at), _errors(at)
     assert at.title[0].value == "Search"
+
+
+# --- snowflake and snapshot modes give the same pages ---------------------------------
+
+def _elements(at) -> list[tuple[str, str]]:
+    """Every rendered leaf element (text, tables, chart specs with their data), except
+    the footer, whose data date is worded differently per source by design."""
+    out = []
+
+    def walk(node):
+        kids = getattr(node, "children", None)
+        if isinstance(kids, dict) and kids:
+            for k in kids.values():
+                walk(k)
+        elif getattr(node, "proto", None) is not None:
+            text = str(node.proto)
+            if 'class=\\"gw-footer' not in text:  # the CSS mentions the class too; keep that
+                # statsmodels stamps its summary with the wall clock
+                text = re.sub(r"(Date|Time):\s+[^\\]*?(?=\s{2,}|\\n)", r"\1: <clock>", text)
+                out.append((node.type, text))
+    walk(at._tree)
+    return out
+
+
+def _footer(at) -> str:
+    return next(m.value for m in at.markdown if 'class="gw-footer"' in m.value)
+
+
+PAGE_CASES = [(p, {"player": ALLEN}) for p in PAGES] + [
+    ("views/player.py", {"player": TRADED, "season": "2026"}),
+    ("views/teams.py", {"team": "KC", "season": "2026"}),
+    ("views/compare.py", {"p": f"{WILLIAMS_LAC},{WILLIAMS_NYJ}", "pos": "WR"}),
+]
+SEARCH_QUESTIONS = [
+    "most passing yards 2026", "top 5 rushing yards 2026", "fewest interceptions 2026",
+    "most receiving tds 2026", "most catches 2026", "epa per dropback 2026", "yards per carry 2026",
+    "epa per play 2026", "passing yards per game 2026", "rushing yards per game 2026",
+    "yards per attempt per game 2026", "best offense 2026", "worst defense 2026", "best defence 2025",
+    "best team 2026", "chiefs 2026", "bills 2025", "josh allen 2026", "josh allen by season",
+    "josh allen passing yards 2025", "mike williams 2026", "sammy moves 2026",
+    "sammy moves vs mike williams 2026", "josh allen vs sammy moves 2026", "solo back 2026",
+    "patrik mahomes", "kicker stats 2026", "'; drop table fct_player_game; --",
+]
+
+
+@pytest.mark.parametrize("page, params", PAGE_CASES, ids=[f"{p}-{'-'.join(q.values())}" for p, q in PAGE_CASES])
+def test_every_page_is_the_same_in_both_modes(run_app, published, page, params):
+    live = run_app(page, params)
+    snap = run_app(page, params, snapshot_from=published)
+    assert not _errors(live) and not _errors(snap), (_errors(live), _errors(snap))
+    assert not EXECUTED, "snapshot mode ran a query"
+    assert _elements(live) == _elements(snap)
+
+
+@pytest.mark.parametrize("q", SEARCH_QUESTIONS)
+def test_search_answers_are_the_same_in_both_modes(run_app, published, q):
+    live = run_app("views/search.py", {"q": q})
+    snap = run_app("views/search.py", {"q": q}, snapshot_from=published)
+    assert not _errors(live) and not _errors(snap), (_errors(live), _errors(snap))
+    assert _elements(live) == _elements(snap)
+    assert 'class="gw-answer"' in _html(snap) or snap.info or snap.warning  # it answered something
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_has_the_footer(run_app, published, page):
+    for at in (run_app(page, {"player": ALLEN}), run_app(page, {"player": ALLEN}, snapshot_from=published),
+               run_app(page, empty=True, predictions_exist=False)):  # pages that stop early too
+        footer = _footer(at)
+        assert "nflverse" in footer and "CC BY 4.0" in footer and "model estimates" in footer
+        assert "github.com/ayushnair2/Gridiron-Warehouse" in footer
+
+
+def test_footer_shows_the_data_date_of_each_source(run_app, published):
+    assert "Data updated 2026-12-23 08:54 UTC" in _footer(run_app("views/home.py"))
+    snap = _footer(run_app("views/home.py", snapshot_from=published))
+    assert re.search(r"Data through week 14 of 2026, exported \d{4}-\d\d-\d\d \d\d:\d\d UTC", snap)
+
+
+def test_snapshot_unreachable_with_no_copy_says_so(run_app, tmp_path):
+    at = run_app("views/home.py", snapshot_from=tmp_path / "no-such-release")
+    assert not _errors(at), _errors(at)
+    assert any("couldn't be downloaded" in e.value and "no earlier copy" in e.value for e in at.error)
+    assert "No data loaded" in _footer(at)
+
+
+def test_snapshot_unreachable_serves_the_last_good_copy(run_app, published, tmp_path):
+    good = run_app("views/home.py", snapshot_from=published)  # fills this test's cache dir
+    stale = run_app("views/home.py", snapshot_from=tmp_path / "no-such-release")
+    assert not _errors(stale), _errors(stale)
+    assert any("last good copy" in w.value for w in stale.warning)
+    assert [e for e in _elements(stale) if "last good copy" not in e[1]] == _elements(good)
+    assert _footer(stale) == _footer(good)  # the date of the copy being shown

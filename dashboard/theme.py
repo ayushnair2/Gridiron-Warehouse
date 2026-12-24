@@ -179,7 +179,12 @@ table.gw-table {{ border-collapse: separate; border-spacing: 0; width: 100%; fon
   margin: 4px 0 10px; max-width: 70ch; }}
 .gw-options {{ margin: 0 0 8px 1.1em; padding: 0; }}
 .gw-options li {{ margin: 2px 0; }}
-.gw-options a, .gw-legend a, .gw-kicker a {{ color: var(--accent); }}
+.gw-options a, .gw-legend a, .gw-kicker a, .gw-footer a {{ color: var(--accent); }}
+.gw-footer {{ margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line);
+  font-size: {FS['xs']}px; color: var(--text-2); line-height: 1.6; }}
+/* the footer is drawn first (see app.py) and shown last */
+[data-testid="stElementContainer"]:has(.gw-footer) {{ order: 9999; }}
+.gw-footer span + span::before {{ content: " · "; }}
 
 @media (max-width: 640px) {{
   .block-container {{ padding-left: 16px; padding-right: 16px; padding-top: 3.6rem; }}
