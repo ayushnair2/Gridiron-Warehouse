@@ -1,5 +1,6 @@
 -- plays by situation, regular season: down, distance, red zone, quarter and score, for
--- players (as passer, rusher or receiver) and teams (offence and defence). every row
+-- players (as passer, rusher or receiver) and teams (offence and defence), plus a
+-- 'LEAGUE' row per role to compare them with (every play, not only listed players). every row
 -- carries its play count, because most splits are small samples.
 -- spikes and kneels are not situational plays, so a passer's or rusher's plays here can be
 -- a few below the season's dropbacks or carries. a player-role needs 20 plays in the season to be listed at all
@@ -17,7 +18,7 @@ with plays as (
         sack,
         complete_pass,
         yards_gained,
-        touchdown,
+        iff(pass_touchdown = 1 or rush_touchdown = 1, 1, 0) as touchdown,
         interception,
         first_down,
         epa,
@@ -71,6 +72,11 @@ listed as (
     from entities
     qualify entity = 'team' or count(*) over (partition by role, entity_id, season) >= 20
 
+    union all
+
+    select * replace ('LEAGUE' as entity_id)
+    from entities
+
 ),
 
 by_situation as (
@@ -80,7 +86,12 @@ by_situation as (
     select
         entity, role, entity_id, season,
         s.key::varchar as split,
-        s.value::varchar as value,
+        -- score_differential is from the side with the ball: a defence's own lead is the reverse
+        case
+            when role = 'defence' and s.value::varchar = 'ahead by 9+' then 'behind by 9+'
+            when role = 'defence' and s.value::varchar = 'behind by 9+' then 'ahead by 9+'
+            else s.value::varchar
+        end as value,
         listed.*exclude (entity, role, entity_id, season, situations)
     from listed, lateral flatten(input => situations) s
 

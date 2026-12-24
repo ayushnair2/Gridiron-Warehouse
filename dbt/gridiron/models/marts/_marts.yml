@@ -192,14 +192,16 @@ models:
 
   - name: fct_game_play
     description: >
-      One row per play with nflverse's home win probability before the play and how far
-      the play moved it. Text is kept only for each game's ten biggest swings.
+      One row per play, in clock order, with nflverse's home win probability before and
+      after it. Estimates the source plainly got wrong (opening kick-offs in 1999-2000,
+      some penalties on kicks) are left out, and a swing that contradicts the line is
+      never ranked. Text is kept only for each game's ten biggest swings.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns:
               - game_id
-              - play_id
+              - play_number
     columns:
       - name: game_id
         tests:
@@ -264,7 +266,8 @@ models:
   - name: fct_split
     description: >
       Plays by down, distance, red zone, quarter and score margin, for players by role
-      and teams on offence and defence. Regular season; always carries the play count.
+      and teams on offence and defence. Regular season; always carries the play count. The score margin is each side's own,
+      for defences too.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

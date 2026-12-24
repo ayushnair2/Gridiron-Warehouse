@@ -49,6 +49,19 @@ seeds:
         tests:
           - not_null
 
+  - name: team_names
+    description: >
+      Names a franchise used in earlier seasons, where they differ from its current name.
+      Season ranges for the three relocations match the codes nflverse's schedules use.
+    columns:
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+
   - name: teams
     description: >
       Team names and colours from nflverse `load_teams()` (team_color, team_color2),

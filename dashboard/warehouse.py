@@ -231,7 +231,7 @@ def games() -> pd.DataFrame:
 def game_plays(season: int, game_id: str) -> pd.DataFrame:
     """Win probability by play for one game, in order."""
     p = _optional("game_plays", season)
-    return p if p.empty else p[p["game_id"] == game_id].sort_values("play_id").reset_index(drop=True)
+    return p if p.empty else p[p["game_id"] == game_id].sort_values("play_number").reset_index(drop=True)
 
 
 def passing_zones(season: int) -> pd.DataFrame:
@@ -250,6 +250,15 @@ def receiver_usage() -> pd.DataFrame:
 
 def similar_seasons() -> pd.DataFrame:
     return _optional("similar_seasons")
+
+
+def teams_in(season: int) -> pd.DataFrame:
+    """teams() with each franchise's name in that season: the 2000 Rams were in St. Louis."""
+    info, old = teams().copy(), _optional("team_names")
+    if not old.empty:
+        old = old[(old["first_season"] <= season) & (season <= old["last_season"])]
+        info.loc[old["team"], ["team_name", "team_nick"]] = old[["team_name", "team_nick"]].to_numpy()
+    return info
 
 
 @st.cache_data(ttl=TTL, show_spinner=False)

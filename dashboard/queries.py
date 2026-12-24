@@ -70,6 +70,12 @@ select * from {A}.TEAMS
 order by team
 """
 
+TEAM_NAMES = f"""
+-- q:team_names
+select * from {A}.TEAM_NAMES
+order by team, first_season
+"""
+
 TEAM_GAMES = f"""
 -- q:team_games
 -- offence per team and game; a team's defence is its opponent's row in the same game
@@ -93,9 +99,9 @@ order by g.season, g.gameday, g.game_id
 
 GAME_PLAYS = f"""
 -- q:game_plays
-select season, game_id, play_id, qtr, quarter_seconds_remaining, elapsed_seconds, posteam,
-       round(home_wp, 4) as home_wp, round(swing, 4) as swing, home_score, away_score,
-       swing_rank, description
+select season, game_id, play_number, qtr, quarter_seconds_remaining, elapsed_seconds, posteam,
+       round(home_wp, 4) as home_wp, round(home_wp_after, 4) as home_wp_after, round(swing, 4) as swing,
+       home_score_before, away_score_before, home_score, away_score, swing_rank, description
 from {A}.FCT_GAME_PLAY
 """
 
@@ -228,6 +234,7 @@ qualify dense_rank() over (order by season desc, as_of_week desc, run_ts desc) =
 DATASETS = {
     "season_totals": SEASON_TOTALS,
     "teams": TEAMS,
+    "team_names": TEAM_NAMES,
     "team_games": TEAM_GAMES,
     "games": GAMES,
     "qb_seasons": QB_SEASONS,
@@ -244,7 +251,7 @@ LAZY = {"receiver_usage", "similar_seasons", "team_splits", "qb_seasons", "games
 # so its file keeps its name and isn't uploaded again
 SEASON_DATASETS = {
     "player_games": (PLAYER_GAMES, "game_id, player_id"),
-    "game_plays": (GAME_PLAYS, "game_id, play_id"),
+    "game_plays": (GAME_PLAYS, "game_id, play_number"),
     "passing_zones": (PASSING_ZONES, "role, player_id, depth, direction"),
     "splits": (SPLITS, "entity, role, entity_id, split, value"),
 }

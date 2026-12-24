@@ -22,6 +22,7 @@ pages = {
         st.Page("views/home.py", title="Home", url_path="home", default=True),
         st.Page("views/search.py", title="Search", url_path="search"),
         st.Page("views/teams.py", title="Teams", url_path="teams"),
+        st.Page("views/games.py", title="Games", url_path="games"),
     ],
     "Players": [
         st.Page("views/player.py", title="Player", url_path="player"),

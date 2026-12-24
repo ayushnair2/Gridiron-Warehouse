@@ -9,7 +9,13 @@ select
     defteam,
     home_team,
     away_team,
-    play_type,
+    -- in 1999-2000 a pass or run with a penalty tacked on has no play type; the official
+    -- stats count it, so the team totals must too
+    case
+        when play_type is null and pass_attempt = 1 and (complete_pass = 1 or incomplete_pass = 1 or interception = 1 or sack = 1) then 'pass'
+        when play_type is null and rush_attempt = 1 and rusher_player_id is not null then 'run'
+        else play_type
+    end as play_type,
     down,
     ydstogo,
     yardline_100,

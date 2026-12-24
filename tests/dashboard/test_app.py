@@ -17,12 +17,12 @@ from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
 PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
-         "views/explorer.py", "views/qb.py", "views/awards.py", "views/projections.py",
+         "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
          "views/methods.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
-                     "queries", "snapshot"]
+                     "queries", "snapshot", "passingmap", "situations", "gamepage"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
@@ -140,11 +140,13 @@ def _game_plays(games: pd.DataFrame) -> pd.DataFrame:
     for _, g in games.iterrows():
         for i in range(40):
             swing = 0.05 + 0.001 * i if i % 4 == 0 else 0.004
-            rows.append({"SEASON": g["SEASON"], "GAME_ID": g["GAME_ID"], "PLAY_ID": 10 * i, "QTR": i // 10 + 1,
+            after = 0.5 + 0.012 * (i + 1) if i < 39 else 1.0
+            rows.append({"SEASON": g["SEASON"], "GAME_ID": g["GAME_ID"], "PLAY_NUMBER": i + 1, "QTR": i // 10 + 1,
                          "QUARTER_SECONDS_REMAINING": 900 - 90 * (i % 10), "ELAPSED_SECONDS": 90 * i,
                          "POSTEAM": g["HOME_TEAM"] if i % 2 else g["AWAY_TEAM"],
-                         "HOME_WP": 0.5 + 0.012 * i, "SWING": swing, "HOME_SCORE": 24 * i // 39,
-                         "AWAY_SCORE": 20 * i // 39, "SWING_RANK": 0, "DESCRIPTION": None})
+                         "HOME_WP": 0.5 + 0.012 * i, "HOME_WP_AFTER": after, "SWING": swing,
+                         "HOME_SCORE_BEFORE": 24 * max(i - 1, 0) // 39, "AWAY_SCORE_BEFORE": 20 * max(i - 1, 0) // 39,
+                         "HOME_SCORE": 24 * i // 39, "AWAY_SCORE": 20 * i // 39, "SWING_RANK": 0, "DESCRIPTION": None})
     p = pd.DataFrame(rows)
     p["SWING_RANK"] = p.groupby("GAME_ID")["SWING"].rank(ascending=False, method="first").astype(int)
     p.loc[p["SWING_RANK"] <= 10, "DESCRIPTION"] = "(8:21) (Shotgun) 17-J.Allen pass deep left to 14-S.Moves for 32 yards"
@@ -176,6 +178,8 @@ def _splits(totals: pd.DataFrame) -> pd.DataFrame:
     who = [("player", {"QB": "passing", "RB": "rushing", "WR": "receiving"}[t["POSITION"]], t["PLAYER_ID"], t["SEASON"])
            for _, t in totals.iterrows()]
     who += [("team", role, code, y) for code in TEAM_CODES for role in ("offence", "defence") for y in (2025, 2026)]
+    who += [(e, role, "LEAGUE", y) for y in (2025, 2026) for e, role in
+            [("player", "passing"), ("player", "rushing"), ("player", "receiving"), ("team", "offence"), ("team", "defence")]]
     return pd.DataFrame([
         {"SEASON": y, "ENTITY": e, "ROLE": role, "ENTITY_ID": i, "SPLIT": sp, "VALUE": v, "PLAYS": 40, "EPA": 4.0,
          "SUCCESSES": 18, "YARDS": 230, "TOUCHDOWNS": 2, "FIRST_DOWNS": 12, "PASS_ATTEMPTS": 30,
@@ -225,7 +229,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     } for i, (pid, grp) in enumerate([(ALLEN, "QB"), ("P1", "RB"), ("P2", "WRTE"), ("P3", "WRTE")])])
     awards = pd.DataFrame([{
         **SNAP, "AWARD": aw, "PLAYER_ID": f"P{i}", "PLAYER_NAME": f"Player {i}", "POSITION": "QB",
-        "POSITION_GROUP": "QB", "TEAM": "A", "GAMES": 17, "EPA": 100.0 - i, "YARDS": 4000.0,
+        "POSITION_GROUP": ["QB", "WRTE", "QB"][i], "TEAM": "A", "GAMES": 17, "EPA": 100.0 - i, "YARDS": 4000.0,
         "TDS": 30.0, "WIN_PCT": 0.7, "IS_ROOKIE": 0, "PROB": [0.6, 0.3, 0.1][i],
         "RACE_RANK": i + 1, "CONTRIB_EPA_Z": 1.2 - i, "CONTRIB_WIN_PCT": 0.4, "CONTRIB_IS_QB": 0.8,
     } for aw in ["MVP", "OPOY", "OROY"] for i in range(3)])
@@ -257,7 +261,9 @@ def _warehouse() -> dict[str, pd.DataFrame]:
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
             "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
             "AWARD_BACKTEST": award_bt, "AWARD_IN_PROGRESS_BACKTEST": award_ip,
-            "season_totals": totals, "team_colors": team_colors}
+            "season_totals": totals, "team_colors": team_colors,
+            "team_names": pd.DataFrame({"TEAM": ["LAC"], "FIRST_SEASON": [2025], "LAST_SEASON": [2025],
+                                        "TEAM_NAME": ["San Diego Chargers"], "TEAM_NICK": ["Chargers"]})}
 
 
 def _route(sql: str, params, data: dict, predictions_exist: bool,
@@ -489,10 +495,10 @@ def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_
     assert "only 65%–88% of the time" in captions
 
 
-def test_mvp_race_states_the_quarterback_only_assumption(run_app):
+def test_mvp_race_warns_about_non_quarterback_estimates(run_app):
     at = run_app("views/awards.py")
     at.segmented_control(key="award").set_value("MVP").run()
-    assert any("quarterbacks only" in i.value for i in at.info)
+    assert any("no receiver has won" in i.value for i in at.info)
     assert any("Lamar Jackson, 2023" in c.value for c in at.caption)
 
 
@@ -550,6 +556,11 @@ def test_team_page_has_tiles_trend_and_top_players(run_app):
     assert any("allowed" in c.value for c in at.caption)
 
 
+def test_a_team_goes_by_its_name_of_the_season(run_app):
+    assert run_app("views/teams.py", {"team": "LAC", "season": "2025"}).title[0].value == "San Diego Chargers"
+    assert run_app("views/teams.py", {"team": "LAC", "season": "2026"}).title[0].value == "Los Angeles Chargers"
+
+
 def test_unknown_team_warns_and_falls_back_to_the_overview(run_app):
     at = run_app("views/teams.py", {"team": "ZZZ"})
     assert not _errors(at), _errors(at)
@@ -588,11 +599,16 @@ def test_award_races_label_estimates_and_show_factors(run_app):
     assert any("Small sample" in w.value for w in at.warning)
 
 
-def test_award_races_flag_a_snapshot_from_before_the_mvp_change(run_app, monkeypatch):
+def test_award_races_flag_a_snapshot_with_only_quarterbacks(run_app, monkeypatch):
+    real = _warehouse
+    def qbs_only():
+        d = real()
+        d["AWARD_PROBABILITIES"] = d["AWARD_PROBABILITIES"].assign(POSITION_GROUP="QB")
+        return d
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", qbs_only)
     at = run_app("views/awards.py")
-    # the canned MVP field is all QBs; a published v1 snapshot would include others
-    assert any("quarterbacks only" in i.value for i in at.info)
-    assert any("quarterback-only field" in w.value for w in at.warning)
+    assert any("considered only quarterbacks" in i.value for i in at.info)
+    assert not any("no receiver has won" in i.value for i in at.info)
 
 
 def test_methods_has_backtests_and_the_regression(run_app):
@@ -672,7 +688,8 @@ def _footer(at) -> str:
 PAGE_CASES = [(p, {"player": ALLEN}) for p in PAGES] + [
     ("views/player.py", {"player": TRADED, "season": "2026"}),
     ("views/teams.py", {"team": "KC", "season": "2026"}),
-    ("views/compare.py", {"p": f"{WILLIAMS_LAC},{WILLIAMS_NYJ}", "pos": "WR"}),
+    ("views/compare.py", {"p": f"{WILLIAMS_LAC}:2026,{WILLIAMS_NYJ}:2026", "pos": "WR"}),
+    ("views/games.py", {"game": "2026_01_NYG_BUF"}),
 ]
 SEARCH_QUESTIONS = [
     "most passing yards 2026", "top 5 rushing yards 2026", "fewest interceptions 2026",
@@ -682,7 +699,8 @@ SEARCH_QUESTIONS = [
     "best team 2026", "chiefs 2026", "bills 2025", "josh allen 2026", "josh allen by season",
     "josh allen passing yards 2025", "mike williams 2026", "sammy moves 2026",
     "sammy moves vs mike williams 2026", "josh allen vs sammy moves 2026", "solo back 2026",
-    "patrik mahomes", "kicker stats 2026", "'; drop table fct_player_game; --",
+    "patrik mahomes", "josh allen deep passing 2026", "josh allen third down 2026", "chiefs defense red zone 2026",
+    "sammy moves target share 2026", "top target share 2026", "seasons like josh allen 2025", "bills vs chiefs 2026", "kicker stats 2026", "'; drop table fct_player_game; --",
 ]
 
 
