@@ -173,3 +173,14 @@ def test_identical_search_labels_get_the_id_appended():
     idx = metrics.player_index(metrics.prepare(rows))
     assert idx["label"].is_unique
     assert all(pid in idx.at[pid, "label"] for pid in ["A1", "B2"])
+
+
+def test_a_value_that_prints_as_zero_has_no_colour(monkeypatch):
+    out = []
+    monkeypatch.setattr(ui, "_html", out.append)
+    ui.table(pd.DataFrame({"n": ["a", "b", "c"], "v": [-0.3, -1.2, 2.0]}),
+             [ui.Col("n", "Name"), ui.Col("v", "Value", "+.0f", kind="sign")])
+    cells = re.findall(r'<td class="([^"]*)">([+-]?\d)</td>', out[0].replace("−", "-"))
+    zero = [c for c, t in cells if t.strip("+-") == "0"]
+    assert zero and not any(set(c.split()) & {ui.sign_class(-1), ui.sign_class(1)} for c in zero)
+    assert any(ui.sign_class(-1) in c.split() for c, t in cells if t == "-1")

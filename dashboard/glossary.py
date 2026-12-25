@@ -83,10 +83,10 @@ TERMS = {
 }
 
 ALIASES = {
-    "epa": ["total epa", "proj. epa", "epa so far", "epa / target", "epa/tgt", "epa / carry", "epa"],
+    "epa": ["total epa", "proj. epa", "epa so far", "epa / target", "epa/tgt", "epa / carry", "rushing epa/play", "epa"],
     "epa_play": ["epa/play", "epa / play", "epa per play", "off epa/play", "offence epa / play", "epa/play before",
                  "epa/play recent", "offence epa/play"],
-    "epa_dropback": ["epa/db", "epa / dropback", "epa per dropback"],
+    "epa_dropback": ["epa/db", "epa / dropback", "epa per dropback", "passing epa/play"],
     "epa_defence": ["def epa/play allowed", "defence epa / play allowed", "defence epa/play allowed", "def epa/play"],
     "net": ["net", "net epa / play", "net epa/play"],
     "success": ["success %", "off success", "def success allowed", "offence success", "defence success allowed", "success rate"],

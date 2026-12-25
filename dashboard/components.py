@@ -361,7 +361,8 @@ class Col:
     `phone` keeps the column on a phone; without any, the first four stay. The rest are one
     tap away. `term` names a glossary entry when the label alone doesn't find one.
     `define` lets a text cell explain itself, as a header does. `full` is the value that fills
-    a "bar" (1 for a 0-100% scale); without it the longest bar does.
+    a "bar" (1 for a 0-100% scale) or either side of a "div", so two tables can share a scale;
+    without it the longest bar does.
     """
     key: str
     label: str
@@ -432,6 +433,8 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
 
     def limits(c):
         lo, hi = df[c.key].min(), df[c.key].max()
+        if c.kind == "div" and c.full:
+            return -c.full, c.full
         if c.kind == "div" and c.label:
             return -max(abs(lo), abs(hi)), max(abs(lo), abs(hi))
         return lo, c.full or hi
@@ -450,7 +453,8 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
                 text = pair(f"+ {escape(v[0])}", f"− {escape(v[1])}")
             else:
                 text = (define if c.define else escape)(_fmt(v, c.fmt))
-                if c.kind == "sign" and not pd.isna(v):
+                # a value that prints as zero is neither above nor below
+                if c.kind == "sign" and not pd.isna(v) and _fmt(v, c.fmt).strip("+-0.,%"):
                     names.append(sign_class(v))
             if i == 0:
                 if links is not None and pd.notna(links.get(idx)):
