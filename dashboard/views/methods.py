@@ -9,7 +9,7 @@ import components as ui
 import glossary
 import theme
 from components import Col
-from warehouse import latest_snapshot, snapshot_caption, team_splits
+from warehouse import latest_snapshot, snapshot_caption, team_games, team_splits
 
 GROUPS = {"QB": "QB", "RB": "RB", "WRTE": "WR/TE"}
 TARGETS = {"epa": "EPA", "yards": "Yards", "tds": "TDs"}
@@ -18,7 +18,6 @@ AWARDS = {"MVP": "MVP", "OPOY": "Offensive player", "OROY": "Offensive rookie"}
 TERM_COLUMNS = [("Measuring a play", ["epa", "epa_play", "success", "wp"]),
                 ("Comparing players", ["qualified", "percentile", "cpoe", "target_share"]),
                 ("Judging a model", ["estimate", "range80", "mae", "pace"])]
-# entries that open with the explanation rather than the term
 
 bt, totals = latest_snapshot("PROJECTION_BACKTEST"), latest_snapshot("PROJECTION_BACKTEST_TOTALS")
 aw, ip = latest_snapshot("AWARD_BACKTEST"), latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")
@@ -28,9 +27,27 @@ splits = team_splits()  # halves split at week 9: see queries.py
 fit_df = splits[(splits.early_games >= 3) & (splits.late_games >= 3)].dropna(subset=["early_epa", "late_epa"])
 model = sm.OLS(fit_df.late_epa, sm.add_constant(fit_df.early_epa)).fit() if len(fit_df) >= 3 else None
 
-ui.page("Methods", "How good the models on this site are, and what its numbers mean. The projection and award models were "
+ui.page("Methods", "How this site is built, how good its models are, and what its numbers mean. The projection and award models were "
         "tested on seasons they had not seen, and the misses are listed beside the hits.",
         f"Projection and award tests: {snapshot_caption(bt)}" if not bt.empty else "")
+
+# --- the pipeline behind the site -------------------------------------------------------------
+played = team_games()
+ui.section("How it's built", "" if played.empty else
+           f"{played['game_id'].nunique():,} games of play-by-play, {played['season'].min()}–{played['season'].max()}")
+ui.steps([
+    ("Sources", "nflverse's public data: play-by-play for every season since 1999, player stats, rosters and schedules."),
+    ("Ingest", "Python loads them into Snowflake. A weekly run reloads this season and last, checks the rows and columns, "
+               "then swaps the data in one transaction, so a failed load changes nothing."),
+    ("Layers", "dbt cleans each source in a staging view, then builds tables at one grain each, such as a row per player "
+               "per game."),
+    ("Tests", "dbt tests each table before building what depends on it: keys, ranges, and totals against nflverse's official "
+              "stats. A failure stops the run before the models."),
+    ("Models", "Ridge and logistic regressions are retrained on the tested tables, then scored below."),
+    ("Weekly refresh", "Airflow runs the chain every Tuesday on GitHub Actions and publishes a snapshot of the results. The "
+                       "hosted site reads only that, so it holds no database login."),
+])
+ui.note(f"The code, the design decisions and the known limitations are [on GitHub]({ui.REPO_URL}).")
 
 # --- focal point: the scorecard ------------------------------------------------------------
 if not bt.empty:

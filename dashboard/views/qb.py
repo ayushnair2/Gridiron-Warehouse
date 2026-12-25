@@ -18,7 +18,7 @@ if not SEASONS:
     st.stop()
 
 with ui.controls():
-    box, _ = st.columns([1, 3])
+    box, _ = st.columns([1, 3])  # keeps the select a sensible width
 season = box.selectbox("Season", SEASONS, index=0, key="season_qb")
 
 # the qualifier and the CPOE approximation are explained where the query lives (queries.py)
@@ -38,19 +38,19 @@ with top:
     ui.page("QB Efficiency", LEAD, f"<b>{season}</b> regular season · <b>{len(qbs)}</b> qualified passers"
             + ("" if has_cpoe else " · CPOE isn't recorded before 2006"))
 
-ui.section("Ranked by EPA per dropback", "higher is better · bars start at zero: right adds points, left costs them")
+ui.section("Ranked by EPA per dropback", "higher is better · blue adds points, orange costs them")
 if qbs.empty:
     ui.note("No qualifying passers yet.")
 else:
-    q, info = qbs.set_index("PLAYER_ID", drop=False), teams()
+    q, info = ui.full_names(qbs, season).set_index("PLAYER_ID", drop=False), teams()
     ui.table(q, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "Team", left=True, kind="dim"),
                  Col("EPA_PER_DROPBACK", "EPA / dropback", "+.3f", kind="sign", phone=True),
-                 Col("EPA_PER_DROPBACK", "", kind="div", phone=True)]
-             + ([Col("CPOE", "CPOE (approx.)", "+.2f", kind="sign")] if has_cpoe else [])
+                 Col("EPA_PER_DROPBACK", "", kind="div")]
+             + ([Col("CPOE", "CPOE approx.", "+.2f", kind="sign", phone=True, term="cpoe")] if has_cpoe else [])
              + [Col("COMPLETION_PCT", "Completion %", ".1f"), Col("ATTEMPTS", "Attempts", ",.0f", kind="dim"),
                 Col("DROPBACKS", "Dropbacks", ",.0f", kind="dim"), Col("GAMES", "G", ".0f", kind="dim")],
              rank=True, links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in q.index}),
-             swatches=pd.Series({pid: ui.team_swatch(t, info) for pid, t in q["TEAM"].items()}))
+             swatches=pd.Series({pid: ui.team_swatch(t, info) for pid, t in q["MAIN_TEAM"].items()}))
 ui.note(f"Qualifier: 14 attempts per team game (NFL standard): {bar}."
         + (" CPOE is approximate: it averages each game's figure, weighted by attempts. Above zero means more "
            "completions than expected." if has_cpoe else ""))

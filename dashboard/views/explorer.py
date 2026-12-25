@@ -78,12 +78,12 @@ def readable(points: pd.DataFrame) -> list:
     """The standouts whose names fit: one too close to a name already placed stays unlabelled."""
     if points.empty:
         return []
-    spots = pd.DataFrame({k: (d[k] - d[k].median()) / ((d[k].max() - d[k].min()) or 1) for k in (x_key, y_key)}).loc[points.index]
+    spots = pd.DataFrame({k: (d[k] - d[k].median()) / ((d[k].max() - d[k].min()) or 1) for k in {x_key, y_key}}).loc[points.index]
     best = [points[k].idxmax() if up[k] else points[k].idxmin() for k in (y_key, x_key)]
     order = best + [i for i in (spots ** 2).sum(axis=1).sort_values(ascending=False).index if i not in best]
     kept = []
     for i in dict.fromkeys(order):
-        x, y = spots.loc[i]
+        x, y = spots.at[i, x_key], spots.at[i, y_key]
         # names run rightwards, up to two fifths of a phone's plot
         if all(abs(y - spots.at[j, y_key]) > 0.06 or abs(x - spots.at[j, x_key]) > 0.4 for j in kept):
             kept.append(i)

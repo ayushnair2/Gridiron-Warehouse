@@ -10,9 +10,10 @@ from warehouse import latest_snapshot, snapshot_caption, teams
 
 AWARD_LABELS = {"MVP": "Most Valuable Player", "OPOY": "Offensive Player of the Year",
                 "OROY": "Offensive Rookie of the Year"}
-FACTOR_LABELS = {"epa_z": "EPA vs position", "yards_z": "yards vs position",
-                 "tds_z": "TDs vs position", "win_pct": "team win %", "is_qb": "QB",
-                 "is_rb": "RB", "is_rookie": "rookie"}
+PRODUCTION = {"epa_z": ("EPA", "EPA"), "yards_z": ("YARDS", "yards"), "tds_z": ("TDS", "TDs")}
+YES_NO = {"is_qb": ("is a quarterback", "not a quarterback"), "is_rb": ("plays running back", "not a running back"),
+          "is_rookie": ("is a rookie", "not a rookie")}
+SMALL = 0.05  # log-odds; a push smaller than this moves an estimate by a twentieth at most
 RACING, SHOWN = 6, 12
 
 QB_ONLY_SNAPSHOT = "This snapshot is from an earlier model that considered only quarterbacks for MVP."
@@ -24,13 +25,27 @@ MVP_KNOWN_MISS = (
 )
 
 
-def main_factors(row: pd.Series, n: int = 2) -> list[str]:
-    """The features pushing hardest on this candidate's odds, with their direction."""
-    contrib = {c[len("CONTRIB_"):].lower(): row[c] for c in row.index
-               if c.startswith("CONTRIB_") and pd.notna(row[c])}
-    top = sorted(contrib.items(), key=lambda kv: abs(kv[1]), reverse=True)[:n]
-    words = [f"{'+' if v > 0 else '−'} {FACTOR_LABELS.get(k, k)}" for k, v in top]
-    return words + ["–"] * (n - len(words))
+def in_words(row: pd.Series, feature: str, field: pd.DataFrame) -> str:
+    """What the feature says about this candidate, such as "team wins 36%" or "high EPA"."""
+    group = row["POSITION_GROUP"]
+    if feature in PRODUCTION:
+        column, word = PRODUCTION[feature]
+        side = "high" if row[column] >= field.loc[field["POSITION_GROUP"] == group, column].mean() else "low"
+        return f"{side} {word}"
+    if feature == "win_pct":
+        return f"team wins {row['WIN_PCT']:.0%}"
+    if feature in YES_NO:
+        yes = row["IS_ROOKIE"] if feature == "is_rookie" else group == feature[3:].upper()
+        return YES_NO[feature][0 if yes else 1]
+    return feature
+
+
+def help_and_drag(row: pd.Series, field: pd.DataFrame) -> tuple[str, str]:
+    """The feature that raises this candidate's odds most, and the one that lowers them most."""
+    contrib = {c[len("CONTRIB_"):].lower(): row[c] for c in row.index if c.startswith("CONTRIB_") and pd.notna(row[c])}
+    best, worst = max(contrib, key=contrib.get, default=None), min(contrib, key=contrib.get, default=None)
+    return (in_words(row, best, field) if best and contrib[best] >= SMALL else "nothing much",
+            in_words(row, worst, field) if worst and contrib[worst] <= -SMALL else "nothing much")
 
 
 LEAD = ("Who is likely to win each award if the season finishes as projected, according to a model trained on past "
@@ -72,19 +87,19 @@ left, right = st.columns([70, 30])
 
 # --- why -----------------------------------------------------------------------------------
 with left:
-    ui.section("Why", "the two things pushing hardest: + helps, − hurts")
+    ui.section("Why", "each player's biggest help and biggest drag, against the average candidate")
     t = r.head(SHOWN).set_index("PLAYER_ID", drop=False)
-    t[["first", "second"]] = [main_factors(row) for _, row in t.iterrows()]
+    t["why"] = [help_and_drag(row, r) for _, row in t.iterrows()]
     info = teams()
     ui.table(t, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("POSITION", "Pos", left=True, kind="dim"),
-                 Col("TEAM", "Team", left=True, kind="dim"), Col("PROB", "Model est.", ".1%"),
-                 Col("first", "Biggest factor", left=True, phone=True), Col("second", "Next factor", left=True),
+                 Col("TEAM", "Team", left=True, kind="dim"), Col("PROB", "Model est.", ".1%", phone=True),
+                 Col("why", "Biggest help|Biggest drag", left=True, kind="pair", phone=True),
                  Col("EPA", "Proj. EPA", ".1f"),
                  Col("YARDS", "Proj. yds", ",.0f"), Col("TDS", "Proj. TD", ".1f"),
                  Col("WIN_PCT", "Team win %", ".0%")],
              rank=True, links=pd.Series({pid: player(pid) for pid in t.index}),
              swatches=pd.Series({pid: ui.team_swatch(c, info) for pid, c in t["TEAM"].items()}))
-    ui.note("**Vs position** compares a player with the other candidates at the same position. Stats are projected "
+    ui.note("**High and low** are against the average candidate at the same position. Stats are projected "
             "season totals: to date, plus the projection for the games left. Each candidate is scored by a logistic "
             "regression, then the scores are scaled so the whole field adds up to 100%.")
 
@@ -99,17 +114,18 @@ with right:
         def record(label, row, key):
             n = int(row["SEASONS"])
             return label, f"{int(row[f'{key}_MODEL'])} of {n}", f"EPA ranking: {int(row[f'{key}_EPA'])} of {n}"
-        tiles, at_week = [], ""
+        tiles, at_week, latest = [], "", None
         lw = live[(live["AWARD"] == award) & (live["WEEK"] <= week)] if not live.empty else live
         if not lw.empty:
             lw = lw.sort_values("WEEK").iloc[-1]
-            w = int(lw["WEEK"])
+            latest, w = lw, int(lw["WEEK"])
             tiles = [record(f"Week {w}: top pick won", lw, "TOP1"), record(f"Week {w}: in its top 3", lw, "TOP3")]
             at_week = f" The week-{w} figures score past races from projected totals, so they are closer to a race in progress."
         tiles += [record("Season end: top pick won", h, "TOP1"), record("Season end: in its top 3", h, "TOP3")]
         ui.stat_tiles(tiles)
         ui.note(f"Each season was scored by a model that never saw it.{at_week} EPA ranking lists the same players by "
-                f"[[EPA]] alone. [[Log loss]], lower is better: {h['LOGLOSS_MODEL']:.2f}, against {h['LOGLOSS_EPA']:.2f} for EPA alone.")
+                "[[EPA]] alone.")
+        ui.note(awardnotes.why_model(h, latest))
 
 # --- what it assumes, and where it went wrong ---------------------------------------------------
 missed = award == "MVP" and not old_model

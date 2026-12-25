@@ -24,7 +24,9 @@ season, week = teamstats.current_week(games)
 updated = last_updated()
 ui.page(f"{season} season · week {week}",
         "Every NFL offence, player and game since 1999, measured by how much each play helped a team score "
-        "([[EPA]]). Ask a question, find a player, or start with this week below.",
+        "([[EPA]]). Ask a question, find a player, or start with the leaders below.",
+        "A portfolio project by Ayush Nair: nflverse play-by-play → Snowflake → dbt → this app. "
+        f'<a href="methods" target="_self">How it\'s built</a> · <a href="{ui.REPO_URL}" target="_blank">Code</a><br>'
         f"Regular season through week <b>{week}</b>"
         + (f" · data updated <b>{updated:%b %-d, %Y %H:%M} UTC</b>" if updated is not None else ""))
 
@@ -87,10 +89,10 @@ with left:
     if not races.empty:
         for box, (award, name) in zip(st.columns(2), [("OPOY", "Offensive player"), ("OROY", "Offensive rookie")]):
             with box:
-                ui.section(name, "of the year, [[model estimate|estimate]]")
+                ui.section(name, "of the year · bars run from 0 to 100%")
                 r = leaders(award, 5).set_index("PLAYER_ID", drop=False)
                 ui.table(r, [Col("PLAYER_NAME", "Player", left=True), Col("TEAM", "Team", left=True, kind="dim"),
-                             Col("PROB", "Est.", ".1%"), Col("PROB", "", kind="bar")], links=player_links(r.index))
+                             Col("PROB", "Model est.", ".1%"), Col("PROB", "", kind="bar", full=1)], links=player_links(r.index))
 
 with right:
     ui.section("Team board", "[[EPA per play|epa_play]], offence minus defence")
@@ -128,7 +130,7 @@ with b:
         top["pct"] = [f"{b:.0f} → {r:.0f}" for b, r in zip(top["pct_before"], top["pct_recent"])]
         top["vs"] = [f"{nb}/{nr} {metrics.GROUP_NAMES[g]}" for nb, nr, g in
                      zip(top["group_n_before"], top["group_n_recent"], top["group"])]
-        top["epa"] = [f"{b:+.2f} → {r:+.2f}" for b, r in zip(top["epa_play_before"], top["epa_play_recent"])]
+        top["epa"] = [f"{b:+.3f} → {r:+.3f}" for b, r in zip(top["epa_play_before"], top["epa_play_recent"])]
         top["plays"] = [f"{b:.0f}/{r:.0f}" for b, r in zip(top["plays_before"], top["plays_recent"])]
         ui.table(top, [Col("player_name", "Player", left=True, phone=True), Col("group", "Pos", left=True, kind="dim"),
                        Col("teams", "Team", left=True, kind="dim"), Col("pct", "Percentile", phone=True),
@@ -136,5 +138,6 @@ with b:
                        Col("plays", "Plays", kind="dim"), Col("vs", "Peers", kind="dim")],
                  links=player_links(top.index), swatches=swatches(top))
         floors = ", ".join(f"{g} {n}" for g, n in teamstats.RISER_MIN_PER_WEEK.items())
-        ui.note("Each player is ranked against others at the position who had a regular role in both spans "
-                f"(plays per week: {floors}). Plays and peers read before/recently.")
+        ui.note("Each span ranks a player against everyone at the position who had a regular role in that same span "
+                f"(plays per week: {floors}), so the peers can differ. Players shown had one in both. Plays and peers "
+                "read before/recently.")

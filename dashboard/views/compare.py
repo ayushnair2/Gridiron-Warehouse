@@ -16,6 +16,7 @@ from components import Col
 from warehouse import game_log, season_table
 
 MAX = 4
+CLASSIC = ["00-0010346:2004", "00-0019596:2007"]  # Peyton Manning's and Tom Brady's record years
 ROLLING = 4
 COUNTS = {
     "QB": [("passing_yards", "Pass yards", ",.0f"), ("passing_tds", "Pass TD", ".0f"),
@@ -26,6 +27,8 @@ COUNTS = {
            ("receiving_tds", "Rec TD", ".0f"), ("targets", "Targets", ".0f")],
 }
 COUNTS["TE"] = COUNTS["WR"]
+PER_PLAY = {"QB": ("epa_per_dropback", "per dropback"), "RB": ("rush_epa_per_carry", "per carry"),
+            "WR": ("rec_epa_per_target", "per target"), "TE": ("rec_epa_per_target", "per target")}
 # counting stats where fewer is better
 FEWER = {"interceptions"}
 
@@ -65,6 +68,16 @@ with sel_box:
 st.query_params.update({"pos": pos, "p": ",".join(sel)})
 if len(sel) < 2:
     st.info(f"Pick 2 to {MAX} {metrics.GROUP_NAMES[pos]} to compare. The same player in two seasons works too.")
+    if not sel:
+        ui.section("Or start with one of these", "a link opens the comparison")
+        now = keyed[(keyed["season"] == keyed["season"].max()) & keyed["qualified"]].sort_values("total_epa", ascending=False)
+        pairs = [CLASSIC] if all(k in keyed.index for k in CLASSIC) else []
+        pairs += [best for g in ("QB", "RB", "WR") if len(best := now[now["group"] == g]["key"].tolist()[:2]) == 2]
+        items = "".join(
+            f'<li><a href="{escape(ui.link("compare", pos=keyed.at[pair[0], "group"], p=",".join(pair)))}" target="_self">'
+            + escape(" vs ".join(f"{keyed.at[k, 'player_name']} {keyed.at[k, 'season']}" for k in pair)) + "</a></li>" for pair in pairs)
+        st.markdown(f'<ul class="gw-options">{items}</ul>', unsafe_allow_html=True)
+        ui.note("Players from the latest season are the top two in [[total EPA|epa]] at their position.")
     st.stop()
 
 rows = pool.loc[sel]
@@ -75,6 +88,25 @@ colors = dict(zip(sel, charts.SERIES))
 refs = {k: metrics.comparison_group(seasons, rows.at[k, "season"], pos) for k in sel}
 
 keys = metrics.POSITION_METRICS[pos]
+
+
+def verdict() -> str:
+    """Who leads on the total and on the rate, as a fact and nothing more."""
+    column, words = PER_PLAY[pos]
+
+    def leaders(c):
+        return [names[k] for k in sel if pd.notna(rows.at[k, c]) and rows.at[k, c] == rows[c].max()]
+    total, rate = leaders("total_epa"), leaders(column)
+    top = f"{rows['total_epa'].max():.1f}"
+    if len(total) != 1:
+        return f"Level in total EPA at {top}."
+    head = f"{total[0]} leads in total EPA ({top})"
+    if not rate:
+        return head + "."
+    best = f"{rows[column].max():.3f}"
+    if len(rate) > 1:
+        return f"{head}; level {words} ({best})."
+    return f"{head} and {words} ({best})." if rate == total else f"{head}, {rate[0]} {words} ({best})."
 
 
 def side_by_side():
@@ -97,7 +129,7 @@ def side_by_side():
     # two people who share a last name need their first; one person twice is told apart by the season row
     people = rows.groupby(short)["player_id"].transform("nunique")
     short = short.where(people == 1, rows["player_name"])
-    ui.table(table, [Col("stat", "", left=True)] + [Col(k, short[k], phone=True) for k in sel], bold=best)
+    ui.table(table, [Col("stat", "", left=True, define=True)] + [Col(k, short[k], phone=True) for k in sel], bold=best)
     lower = [lab for _, lab, _, up in spec if not up]
     ui.note((f"For {' and '.join([', '.join(lower[:-1]), lower[-1]] if len(lower) > 1 else lower)}, lower is better. "
              if lower else "") + "Rates are season totals over season totals; counting stats depend on games played.")
@@ -114,8 +146,37 @@ def against_peers(k: str):
                 "against a group the player isn't in.")
 
 
+def epa_trend(height: int):
+    ui.section("EPA trend", f"average [[EPA]] of the last {ROLLING} games, regular season")
+    frames = []
+    for k in sel:
+        g = game_log(rows.at[k, "player_id"], int(rows.at[k, "season"]))
+        if not g.empty:
+            g = g[g["season_type"] == "REG"].reset_index(drop=True)
+        if g.empty:
+            continue
+        g["game_no"] = range(1, len(g) + 1)
+        g["rolling"] = g["epa"].rolling(ROLLING, min_periods=1).mean()
+        g["series"] = names[k]
+        g["opp"] = g["venue"] + " " + g["opponent"]
+        frames.append(g[["game_no", "week", "opp", "epa", "rolling", "series"]])
+    if not frames:
+        ui.note("No regular-season games found for these player-seasons.")
+    else:
+        d = pd.concat(frames)
+        order = [names[k] for k in sel]
+        tip = [alt.Tooltip("series:N", title="Player"), alt.Tooltip("week:Q", title="Week"),
+               alt.Tooltip("opp:N", title="Opponent"), alt.Tooltip("epa:Q", title="Game EPA", format=".1f"),
+               alt.Tooltip("rolling:Q", title=f"{ROLLING}-game avg", format=".1f")]
+        st.altair_chart(charts.trend(d, "game_no", "rolling", "series", order, "Game number", "EPA per game",
+                                     tip, height), theme=None, width="stretch")
+        st.markdown(charts.legend_html([(colors[k], escape(names[k])) for k in sel]), unsafe_allow_html=True)
+
+
 READING = ("**One tick = one player that season, block = the player named**, blue at or above the middle, orange below. "
            "Right is always better, so stats where lower is better are flipped. The number is the [[percentile]].")
+st.markdown(f'<div class="gw-kicker">{metrics.GROUP_NAMES[pos]} · regular season</div>'
+            f'<div class="gw-answer">{escape(verdict())}</div>', unsafe_allow_html=True)
 if len(sel) == 2:  # two columns of figures would sit far apart across the page
     left, right = st.columns([44, 56])
     with left:
@@ -124,36 +185,16 @@ if len(sel) == 2:  # two columns of figures would sit far apart across the page
         for k in sel:
             against_peers(k)
         ui.note(READING)
-else:
-    side_by_side()
+    epa_trend(280)
+else:  # the chart takes the width the table doesn't need, so labels stay near their numbers
+    left, right = st.columns([54, 46])
+    with left:
+        side_by_side()
+    with right:
+        epa_trend(360)
     per_row = 3 if len(sel) == 3 else 2
     for i in range(0, len(sel), per_row):
         for k, box in zip(sel[i:i + per_row], st.columns(per_row)):
             with box:
                 against_peers(k)
     ui.note(READING)
-
-ui.section("EPA trend", f"average [[EPA]] of the last {ROLLING} games, regular season")
-frames = []
-for k in sel:
-    g = game_log(rows.at[k, "player_id"], int(rows.at[k, "season"]))
-    if not g.empty:
-        g = g[g["season_type"] == "REG"].reset_index(drop=True)
-    if g.empty:
-        continue
-    g["game_no"] = range(1, len(g) + 1)
-    g["rolling"] = g["epa"].rolling(ROLLING, min_periods=1).mean()
-    g["series"] = names[k]
-    g["opp"] = g["venue"] + " " + g["opponent"]
-    frames.append(g[["game_no", "week", "opp", "epa", "rolling", "series"]])
-if not frames:
-    ui.note("No regular-season games found for these player-seasons.")
-else:
-    d = pd.concat(frames)
-    order = [names[k] for k in sel]
-    tip = [alt.Tooltip("series:N", title="Player"), alt.Tooltip("week:Q", title="Week"),
-           alt.Tooltip("opp:N", title="Opponent"), alt.Tooltip("epa:Q", title="Game EPA", format=".1f"),
-           alt.Tooltip("rolling:Q", title=f"{ROLLING}-game avg", format=".1f")]
-    st.altair_chart(charts.trend(d, "game_no", "rolling", "series", order, "Game number", "EPA per game",
-                                 tip), theme=None, width="stretch")
-    st.markdown(charts.legend_html([(colors[k], escape(names[k])) for k in sel]), unsafe_allow_html=True)

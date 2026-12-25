@@ -4,6 +4,8 @@ Defence is the opponent's offensive row in the same game (fct_team_game has offe
 only), so it is EPA per play allowed: lower is better, and the chart flips that axis.
 """
 
+from html import escape
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -21,6 +23,20 @@ from warehouse import season_table, splits, team_games, teams, teams_in
 DEF_NOTE = ("Defence = the opponent's offensive EPA per play in the same games (EPA allowed), so lower is better. "
             "Scrimmage plays only, regular season.")
 
+
+def period_codes(season: int) -> dict[str, str]:
+    """Each team's code in that season (the 1999 Rams were STL): game ids keep it, team rows don't."""
+    g = games[games["season"] == season]
+    return {t: i.split("_")[3 if h == t else 2] for t, h, i in zip(g["team"], g["home_team"], g["game_id"])}
+
+
+def no_plays(played: pd.DataFrame) -> pd.DataFrame:
+    """The regular-season games among these that the source has no plays for."""
+    return played[(played["season_type"] == "REG") & ~played["has_plays"].astype(bool)] if len(played) else played
+
+
+def record(won: int, lost: int, tied: int) -> str:
+    return f"{won}–{lost}" + (f"–{tied}" if tied else "")
 
 
 def dot_places(d: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -47,7 +63,7 @@ def wide_labels(d: pd.DataFrame, chart: alt.LayerChart) -> alt.LayerChart:
     show = alt.expr("width > 900 ? 1 : 0")
     return alt.layer(chart, *[
         alt.Chart(d.loc[rows]).mark_text(align=align, dx=9 if align == "left" else -9, color=theme.TEXT_2, opacity=show)
-        .encode(x="off_epa_play:Q", y="def_epa_play:Q", text="team:N") for align, rows in names.items() if rows]
+        .encode(x="off_epa_play:Q", y="def_epa_play:Q", text="code:N") for align, rows in names.items() if rows]
     ).properties(height=chart.height)
 
 
@@ -63,7 +79,7 @@ years = sorted(seasons_all["season"].unique(), reverse=True)
 requested = (st.query_params.get("team") or "").upper()
 team = requested if requested in info.index else None
 req_season = st.query_params.get("season")
-season_default = int(req_season) if req_season and req_season.isdigit() and int(req_season) in years else years[0]
+season_default = {str(y): y for y in years}.get(req_season, years[0])
 
 if requested and team is None:
     st.warning("No team with that code. Pick one from the rankings below.")
@@ -81,40 +97,54 @@ if team is None:
         st.info(f"No team games for {season} yet.")
         st.stop()
 
-    ui.section("Offence vs defence", "up and right is better · dashed lines are medians · select a dot to open the team")
+    ui.section("Offence vs defence", "up and right is better · dashed lines are medians · select a dot to name its team")
     d = s.reset_index(drop=True)
+    codes = period_codes(season)
+    d["code"], d["name"] = d["team"].map(codes), d["team"].map(info["team_name"])
     d["dot"] = [theme.identity_color(info.at[t, "color"], info.at[t, "color2"]) for t in d["team"]]
     # a phone names the standouts only, since 32 labels collide there. Every dot has a tooltip
     # and the rankings below name every team
     named = charts.standouts(d, "off_epa_play", "def_epa_play", 12, True, False)
     px, py = dot_places(d)
     crowded = {i for i in named if (px.between(px[i] + 1, px[i] + 40) & py.between(py[i] - 16, py[i] + 6)).any()}
-    d["label"] = [t if i in named - crowded else "" for i, t in d["team"].items()]
-    tip = [alt.Tooltip("team:N", title="Team"), alt.Tooltip("games:Q", title="Games"),
+    d["label"] = [t if i in named - crowded else "" for i, t in d["code"].items()]
+    tip = [alt.Tooltip("name:N", title="Team"), alt.Tooltip("games:Q", title="Games"),
            alt.Tooltip("off_epa_play:Q", title="Offence EPA/play", format=".3f"),
            alt.Tooltip("def_epa_play:Q", title="Defence EPA/play allowed", format=".3f"),
            alt.Tooltip("net_rank:Q", title="Net rank")]
-    pick = alt.selection_point(fields=["team"], name="pick")
+    pick = alt.selection_point(fields=["team"], name="pick", nearest=True)  # a dot is too small for a thumb
     chart = charts.scatter(d, "off_epa_play", "def_epa_play", "Offence: EPA per play",
                            "Defence: EPA per play allowed (up = better)", "dot", "label",
                            tip, select=pick, height=480, reverse_y=True)
     event = st.altair_chart(wide_labels(d, chart), theme=None, width="stretch", on_select="rerun", key=f"tm_scatter_{season}")
     picked = event.selection.get("pick") if event and event.selection else None
-    if picked:
-        st.switch_page("views/teams.py", query_params={"team": picked[0]["team"], "season": str(season)})
+    if picked and picked[0]["team"] in s.index:
+        # named here rather than opened at once: a tap has no hover to say which dot it is
+        p = s.loc[picked[0]["team"]]
+        st.markdown(f'<div class="gw-lead"><b>{escape(info.at[p["team"], "team_name"])}</b> · offence {p["off_epa_play"]:+.3f}, defence '
+                    f'{p["def_epa_play"]:+.3f} allowed, net {theme.ordinal(int(p["net_rank"]))} of {len(s)} · <a href="'
+                    f'{escape(ui.link("teams", team=p["team"], season=season))}" target="_self">open the team page</a></div>',
+                    unsafe_allow_html=True)
 
     ui.section("Rankings", "by [[net]] EPA per play · a team's name opens its page")
     r = s.sort_values("net_epa_play", ascending=False)
     r["name"] = [info.at[t, "team_name"] for t in r["team"]]
+    played = all_games()
+    absent = no_plays(played[played["season"] == season]) if len(played) else played
+    short = [info.at[t, "team_name"] for t in r["team"] if len(absent) and ((absent["home_team"] == t) | (absent["away_team"] == t)).any()]
+    r["g"] = [f"{g}{'*' if n in short else ''}" for g, n in zip(r["games"], r["name"])]
     ui.table(r, [Col("name", "Team", left=True, phone=True), Col("net_epa_play", "Net", "+.3f", kind="sign", phone=True),
                  Col("net_epa_play", "", kind="div", phone=True),
                  Col("off_epa_play", "Off EPA/play", "+.3f"), Col("off_rank", "Off rank", ".0f", kind="dim"),
                  Col("def_epa_play", "Def EPA/play allowed", "+.3f"), Col("def_rank", "Def rank", ".0f", kind="dim"),
                  Col("off_success", "Off success", ".1%"), Col("def_success", "Def success allowed", ".1%"),
-                 Col("games", "G", ".0f", kind="dim")],
+                 Col("g", "G", kind="dim")],
              rank=True,
              links=pd.Series({t: ui.link("teams", team=t, season=season) for t in r.index}),
              swatches=pd.Series({t: ui.team_swatch(t, info) for t in r.index}))
+    if short:
+        ui.note(f"* 1 game missing from the source for the {' and the '.join([', the '.join(short[:-1]), short[-1]] if len(short) > 1 else short)}, "
+                "so their figures cover one game fewer than they played.")
     ui.note(DEF_NOTE + " Net = offence minus defence. Success rate is stored per game, so the season rate weights each game "
             "by its plays.")
     st.stop()
@@ -132,10 +162,20 @@ info = teams_in(season)
 name = info.at[team, "team_name"]
 st.query_params.update({"team": team, "season": str(season)})
 row = mine[mine["season"] == season].iloc[0]
+played = all_games()
+if len(played):
+    played = played[(played["season"] == season) & ((played["home_team"] == team) | (played["away_team"] == team))]
+won_lost = ""
+if len(played):
+    reg = played[played["season_type"] == "REG"]
+    margin = (reg["home_score"] - reg["away_score"]) * (reg["home_team"] == team).map({True: 1, False: -1})
+    won_lost = f"<b>{record(int((margin > 0).sum()), int((margin < 0).sum()), int((margin == 0).sum()))}</b> · "
+absent = len(no_plays(played))
+count = f"{int(row['games'])} games" + (f" in the data, {absent} game{'' if absent == 1 else 's'} missing from the source" if absent else "")
 with top:
     ui.page(name, "How good this team was, in which games, and who did it. The headline is [[net EPA per play|net]]: "
             "what the offence gained minus what the defence allowed.",
-            f'<b>{season}</b> regular season · {int(row["games"])} games · {info.at[team, "division"]} · '
+            f'<b>{season}</b> regular season · {won_lost}{count} · {info.at[team, "division"]} · '
             f'<a href="teams?season={season}" target="_self">all teams</a>')
 n_teams = int((seasons_all["season"] == season).sum())
 
@@ -208,9 +248,8 @@ def game_list():
     g["score"] = [f"{a:.0f}–{b:.0f}{' OT' if ot else ''}" for a, b, ot in zip(g["us"], g["them"], g["overtime"])]
     g["date"] = pd.to_datetime(g["gameday"]).dt.strftime("%a %-d %b %Y")
 
-    def record(rows):
-        won, lost, tied = ((rows["result"] == r).sum() for r in "WLT")
-        return f"{won}–{lost}" + (f"–{tied}" if tied else "")
+    def tally(rows):
+        return record(*((rows["result"] == r).sum() for r in "WLT"))
     reg, post = g[g["season_type"] == "REG"], g[g["season_type"] != "REG"]
     each = teamstats.team_weeks(games, team, season).set_index("game_id")
     g["off"], g["def"] = g["game_id"].map(each["off_epa_play"]), g["game_id"].map(each["def_epa_play"])
@@ -221,7 +260,7 @@ def game_list():
                  Col("net", "Net", "+.3f", kind="sign"), Col("net", "", kind="div"), Col("date", "Date", kind="dim")],
              links=pd.Series({i: ui.link("games", game=x) for i, x in g["game_id"].items()}),
              bold=pd.DataFrame({"result": g["result"] == "W"}))
-    ui.note(f"**{record(reg)}** in the regular season" + (f", **{record(post)}** in the playoffs" if len(post) else "")
+    ui.note(f"**{tally(reg)}** in the regular season" + (f", **{tally(post)}** in the playoffs" if len(post) else "")
             + ". Scores put this team first; the game's name opens its page.")
     unplotted = g[~g["has_plays"].astype(bool)]
     if len(unplotted):
@@ -231,7 +270,12 @@ def game_list():
 
 # one section at a time: only the chosen view's data is loaded
 ui.section(f"Inside the {season} season")
-view = st.segmented_control("Show", ["Games", "Situations"], default="Games", required=True, key=f"tm_view_{team}")
+view = st.segmented_control("Show", ["Games", "Situations"], required=True, key=f"tm_view_{team}",
+                            default="Situations" if st.query_params.get("view") == "situations" else "Games")
+if view == "Games":
+    st.query_params.pop("view", None)
+else:
+    st.query_params["view"] = "situations"
 if view == "Games":
     game_list()
 else:

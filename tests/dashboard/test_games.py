@@ -209,6 +209,26 @@ def test_one_game(run_app):  # noqa: F811
 
 
 @registered
+def test_a_phone_shows_completions_with_attempts(run_app, monkeypatch):  # noqa: F811
+    import test_app
+    real = test_app._warehouse
+
+    def played():
+        data = real()
+        data["player_games"]["GAME_ID"] = "2026_14_XX_YY"
+        g = data["games"]
+        g.loc[g.index[-1], ["GAME_ID", "HOME_TEAM", "AWAY_TEAM"]] = ["2026_14_XX_YY", "BUF", "KC"]
+        p = data["player_games"]
+        p.loc[p["PLAYER_ID"] == test_app.ALLEN, ["DROPBACKS", "SACKS", "COMPLETIONS"]] = [67, 5, 43]
+        return data
+    monkeypatch.setattr(test_app, "_warehouse", played)
+    at = run_app(PAGE, {"game": "2026_14_XX_YY"})
+    _clean(at)
+    box = next(t for t in _html(at).split("<table") if ">Passing<" in t and "Josh Allen" in t)
+    assert '<td class="">43/62</td>' in box  # no "wide" class, which a phone hides
+
+
+@registered
 @pytest.mark.parametrize("game", ["<b>hax", "2026_14_XXX_YYY", "a" * 5000])
 def test_unknown_game_shows_the_list_and_never_echoes_the_url(run_app, game):  # noqa: F811
     at = run_app(PAGE, {"game": game})

@@ -12,12 +12,12 @@ TERMS = {
     "epa_dropback": "EPA per dropback: expected points added each time the quarterback drops back to pass, "
                     "sacks included.",
     "epa_defence": "Defence: what the opponents' offence gained per play against this defence. Lower is better.",
-    "net": "Net: offence EPA per play minus what the defence allows. The best single number here for how good a team has been.",
+    "net": "Net: offence EPA per play minus what the defence allows. Above zero is better than breaking even.",
     "success": "Success rate: the share of plays that improved the team's expected points at all, big or small.",
     "cpoe": "CPOE, completion % over expected: how much more often a passer completes throws than an average "
             "passer would on throws that hard. Recorded since 2006.",
     "percentile": "Percentile: the share of qualified players at the position this one beats. 90 means better than "
-                  "90 in 100; 50 is the middle.",
+                  "90 in 100; 50 is the middle. A player counts as half ahead of themselves, so first of 29 shows 98, not 100.",
     "qualified": "Qualified: played enough to be compared fairly. The NFL's own minimums: 14 pass attempts, 6.25 "
                  "carries or 1.875 catches per team game.",
     "dropback": "Dropback: a play where the quarterback went back to pass. Attempts plus sacks.",
@@ -30,8 +30,8 @@ TERMS = {
     "int_rate": "INT %: how often a pass was intercepted. Lower is better.",
     "wp": "Win probability: how often teams in this situation (score, time, field position) went on to win. "
           "An estimate by nflverse's model. It doesn't know how strong the teams are.",
-    "gap": "Typical gap: how far apart two seasons are on an average stat, in standard deviations. 0 is identical; "
-           "under 0.5 is a close match.",
+    "gap": "Typical gap: how far apart two seasons are on an average stat, in standard deviations. 0 is identical, "
+           "and lower is closer.",
     "estimate": "Model estimate: what a statistical model trained on past seasons expects. Not a poll, not betting odds.",
     "range80": "80% range: the range the model expects to contain the real total 80% of the time. In practice it does so less "
                "often, mostly when players miss games.",

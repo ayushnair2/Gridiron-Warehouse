@@ -32,6 +32,58 @@ def test_text_and_percentile_fills_are_readable():
             assert theme.contrast(fg, bg) >= 4.5
     for _, fill in theme.PCT_SCALE:
         assert theme.contrast(theme.PCT_TEXT, fill) >= 4.5
+        assert theme.contrast(theme.TEXT, theme.tint(fill)) >= 4.5  # both numbers in a tinted cell
+
+
+def _markup(monkeypatch, draw) -> str:
+    out = []
+    monkeypatch.setattr(ui, "_html", out.append)
+    draw()
+    return "".join(out)
+
+
+def test_a_tinted_cell_and_the_legend_use_the_same_colour(monkeypatch):
+    steps = [5.0, 20.0, 50.0, 80.0, 95.0]
+    df = pd.DataFrame({"v": steps})
+    cells = _markup(monkeypatch, lambda: ui.table(df, [ui.Col("v", "V", ".0f")], pct=df))
+    legend = _markup(monkeypatch, ui.percentile_legend)
+    fills = re.findall(r'style="background:(#\w+)"', cells)
+    assert fills == re.findall(r'style="background:(#\w+)"', legend) and len(fills) == 5
+    # the percentile is in the cell's own ink, whose contrast is checked above
+    assert not re.search(r'class="p [^"]*(pos|neg)', cells)
+
+
+def test_a_labelled_bar_column_puts_zero_in_the_middle(monkeypatch):
+    df = pd.DataFrame({"a": ["x", "y"], "v": [-1.0, 3.0]})
+    html = _markup(monkeypatch, lambda: ui.table(df, [ui.Col("a", "A"), ui.Col("v", "worse, better", kind="div")]))
+    assert html.count("--z:50.0%") == 2 and 'class="bar mid"' in html
+    html = _markup(monkeypatch, lambda: ui.table(df, [ui.Col("a", "A"), ui.Col("v", "", kind="div")]))
+    assert html.count("--z:25.0%") == 2
+
+
+def test_notes_link_only_where_asked_and_stay_escaped(monkeypatch):
+    html = _markup(monkeypatch, lambda: ui.note("[how](methods) <b> [x](javascript:alert) [[EPA]]"))
+    assert '<a href="methods" target="_self">how</a>' in html and html.count("<a ") == 1
+    assert "&lt;b&gt;" in html and "gw-tip" in html
+
+
+def test_running_total_labels_name_the_best_of_the_rest():
+    import charts
+    d = pd.DataFrame({"id": ["a", "a", "b", "b"], "name": ["Al Ames"] * 2 + ["Bo Best"] * 2, "week": [1, 2] * 2,
+                      "cum": [1.0, 5.0, 2.0, 9.0]})
+    def labels(first, second):
+        return {r["text"] for rows in charts.cumulative(d, [first, second], 2, "EPA").to_dict()["datasets"].values()
+                for r in rows if "text" in r}
+    assert labels("a", "b") == {"Ames 5", "best: Best 9"}
+    assert labels("b", "a") == {"Best 9", "next: Ames 5"}
+
+
+def test_why_model_quotes_the_counts_it_loses():
+    import awardnotes
+    full = pd.Series(dict(SEASONS=12, TOP1_MODEL=6, TOP1_EPA=6, TOP3_MODEL=10, TOP3_EPA=8, LOGLOSS_MODEL=1.366, LOGLOSS_EPA=2.192))
+    live = pd.Series(dict(WEEK=15, SEASONS=10, TOP1_MODEL=4, TOP1_EPA=6, TOP3_MODEL=9, TOP3_EPA=8))
+    text = awardnotes.why_model(full, live)
+    assert "from week 15 it had the winner first more often (6 of 10 against 4)" in text and "1.37 against 2.19" in text
 
 
 def test_percentile_scale_arms_get_stronger_away_from_the_middle():

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from test_app import (ALLEN, EXECUTED, ONE_GAME, WILLIAMS_LAC, WILLIAMS_NYJ, _errors, _html, _warehouse,  # noqa: F401
+from test_app import (ALLEN, EXECUTED, ONE_GAME, TRADED, WILLIAMS_LAC, WILLIAMS_NYJ, _errors, _html, _warehouse,  # noqa: F401
                       published, run_app)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dashboard"))
@@ -68,18 +68,158 @@ def test_zone_shading_follows_the_difference_and_skips_small_zones():
 def test_zone_leads_with_the_signed_gap_and_empty_zones_claim_nothing():
     cells, _ = passingmap.compare(ZONES, "passer", "P")
     html = passingmap.field_html(cells, "epa")
-    assert "<b>+0.10</b>" in html and "<b>-0.70</b>" in html and "0.20</i>" in html
+    assert "<b>+0.10</b><small>vs league</small>" in html and "<b>-0.70</b>" in html and ">+0.20</i>" in html
     assert html.count('>0</i><span class="">throws</span></div></div>') == 10  # no rate printed where nothing was thrown
 
 
-def test_standout_zones_are_named_only_from_zones_over_the_floor():
+def test_standout_zones_lead_with_the_gap_and_need_a_sample():
     cells, _ = passingmap.compare(ZONES, "passer", "P")
-    best, worst = passingmap.standouts(cells, "epa")
-    assert best[1:] == ("Short left", "0.20 EPA per attempt, 0.10 above the league, on 30 throws")
-    assert worst[1:] == ("Deep left", "-0.50 EPA per attempt, 0.70 below the league, on 10 throws")
-    cells.loc[("deep", "left"), "attempts"] = 9
-    assert passingmap.standouts(cells, "epa") == []  # one zone is nothing to compare
-    assert "too few to call" in passingmap.reading_html(cells, "epa")
+    assert passingmap.standouts(cells, "epa") == []  # deep left has ten throws: one zone is nothing to compare
+    text = passingmap.reading_html(cells, "epa")
+    assert "too few to call" in text and "<b>Short left</b>30 throws." in text
+    cells.loc[("deep", "left"), "attempts"] = passingmap.CALL_FLOOR
+    assert passingmap.standouts(cells, "epa") == [
+        ("Strongest zone", "Short left", "0.10 better than the league: +0.20 EPA per throw, on 30 throws"),
+        ("Weakest zone", "Deep left", "0.70 worse than the league: -0.50 EPA per throw, on 25 throws")]
+    cells.loc[("deep", "left"), "epa_diff"] = 0.05  # better than the league, so not a weakness
+    assert [h for h, _, _ in passingmap.standouts(cells, "epa")] == ["Strongest zone", "Smallest edge"]
+
+
+def test_share_counts_every_zone_so_the_least_used_is_never_above_the_league():
+    cells, _ = passingmap.compare(ZONES, "passer", "P")
+    # nothing thrown short right, where the league throws 20%: the ten-throw floor would have hidden it
+    assert passingmap.standouts(cells, "share", "target") == [
+        ("Used most, against the league", "Short left", "15.0 points more than the league: 75.0% of targets (30 targets)"),
+        ("Used least, against the league", "Short right", "20.0 points less than the league: 0.0% of targets (0 targets)")]
+    html = passingmap.field_html(cells, "share")
+    assert 'gw-zone few"' not in html and "<b>-20.0</b>" in html and "0.0%</i>" in html
+    assert "not shaded" not in passingmap.reading_html(cells, "share")
+    assert "Share of targets, against" in passingmap.scale_html("share", "target")
+    assert "under 10 targets, not shaded" in passingmap.scale_html("epa", "target")
+
+
+def test_the_best_and_worst_situations_are_only_called_that_when_they_are():
+    def ends(*edges):
+        big = pd.DataFrame({"situation": ["1st down", "2nd down"], "edge": edges, "plays": ["40", "50"]})
+        return [(label, text) for label, _, text in situations.ends(big, "plays")]
+    assert ends(0.1, -0.2) == [("Best situation", "0.100 EPA a play better than the league, on 40 plays"),
+                               ("Worst situation", "0.200 EPA a play worse than the league, on 50 plays")]
+    assert [label for label, _ in ends(0.1, 0.02)] == ["Best situation", "Smallest edge"]
+    assert [label for label, _ in ends(-0.1, -0.02)] == ["Closest to the league", "Worst situation"]
+
+
+def _log_headers(at):
+    table = _html(at).split(">Game log<")[1].split("<table")[1].split("</table>")[0]
+    head = re.sub(r'<span class="gw-tip".*?</span>', "", table.split("</thead>")[0])
+    return [re.sub(r"<[^>]+>", "", h) for h in re.findall(r"<th[^>]*>(.*?)</th>", head)], table
+
+
+def test_the_game_log_shows_every_kind_of_play_the_player_had(run_app, monkeypatch):
+    plain, table = _log_headers(run_app("views/player.py", {"player": WILLIAMS_LAC, "season": "2026"}))
+    assert "RYds" in plain and not {"Car", "RTD", "Cmp", "PYds"} & set(plain)
+    assert 'href="games?game=2026_01" target="_self">W1' in table and "@DAL</a>" in table  # the opponent is part of the link
+
+    def both_ways():
+        data = _warehouse()
+        g = data["player_games"]
+        deebo = (g["PLAYER_ID"] == TRADED) & (g["WEEK"] == 3)  # a receiver who ran and threw once
+        g.loc[deebo, ["CARRIES", "RUSHING_YARDS", "RUSHING_TDS", "DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS"]] = \
+            [6, 53, 2, 1, 1, 24, 1]
+        hill = (g["PLAYER_ID"] == ALLEN) & (g["WEEK"] == 3)  # a quarterback who caught passes
+        g.loc[hill, ["TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS"]] = [4, 3, 37, 1]
+        back = (g["PLAYER_ID"] == ONE_GAME)
+        g.loc[back, ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS"]] = [1, 1, 19, 1]
+        return data
+    monkeypatch.setattr("test_app._warehouse", both_ways)
+    every = {"Rec", "RYds", "RecTD", "Car", "Rush", "RTD", "Cmp", "INT", "Sk"}
+    for player, shown in [(TRADED, ["6", "53", "2", "1/1", "24"]), (ALLEN, ["3/4", "37"]), (ONE_GAME, ["1/1", "19"])]:
+        at = run_app("views/player.py", {"player": player, "season": "2026"})
+        assert not _errors(at), _errors(at)
+        heads, table = _log_headers(at)
+        assert every <= set(heads), (player, heads)
+        row = next(r for r in table.split("<tr") if ("W1\xa0" if player == ONE_GAME else "W3\xa0") in r)
+        values = re.findall(r">([^<>]+)</td>", row)
+        assert all(v in values for v in shown), (player, values)
+
+
+@pytest.mark.parametrize("season", ["²", "9" * 5000, "x", "1901"])
+def test_a_season_that_is_not_one_falls_back_to_the_latest(run_app, season):
+    at = run_app("views/player.py", {"player": ALLEN, "season": season})
+    assert not _errors(at) and at.query_params["season"] == ["2026"]
+    at = run_app("views/teams.py", {"team": "KC", "season": season})
+    assert not _errors(at) and at.query_params["season"] == ["2026"]
+    assert not _errors(run_app("views/teams.py", {"season": season}))
+
+
+def test_the_open_view_is_in_the_url(run_app):
+    at = run_app("views/player.py", {"player": WILLIAMS_LAC, "season": "2026", "view": "usage"})
+    assert not _errors(at) and at.segmented_control(key=f"pl_view_{WILLIAMS_LAC}").value == "Usage"
+    _open(at, f"pl_view_{WILLIAMS_LAC}", "Similar")
+    assert at.query_params["view"] == ["similar"]
+    _open(at, f"pl_view_{WILLIAMS_LAC}", "Target map")
+    assert "view" not in at.query_params  # what the page opens on needs no name
+    at = run_app("views/teams.py", {"team": "KC", "view": "situations"})
+    assert at.segmented_control(key="tm_view_KC").value == "Situations"
+    assert run_app("views/player.py", {"player": ALLEN, "view": "<b>"}).segmented_control(key=f"pl_view_{ALLEN}").value == "Passing map"
+
+
+def test_a_finished_season_is_not_called_so_far(run_app):
+    now, then = (_text(run_app("views/player.py", {"player": ALLEN, "season": y})) for y in ("2026", "2025"))
+    assert "Season so far" in now and "Season so far" not in then and "Week by week" in then
+
+
+def test_the_picker_names_a_team_only_to_tell_namesakes_apart(run_app):
+    options = run_app("views/player.py", {"player": ALLEN, "season": "2025"}).selectbox(key="player_search").options
+    assert "Josh Allen · QB" in options
+    assert {"Mike Williams · WR · last with LAC 2026", "Mike Williams · WR · last with NYJ 2026"} <= set(options)
+
+
+def test_player_and_compare_open_with_places_to_start(run_app):
+    at = run_app("views/player.py")
+    assert not _errors(at) and _html(at).count('href="player?player=') == 3  # one a position in the fake league
+    at = run_app("views/compare.py")
+    links = re.findall(r'href="(compare\?[^"]+)"', _html(at))
+    assert len(links) == 3 and all("2026" in x for x in links)
+
+
+@pytest.mark.parametrize("p, says", [
+    (f"{ALLEN}:2026,{ALLEN}:2025", "Josh Allen 2025 leads in total EPA (110.0) and per dropback (0.150)."),
+    ("RB0:2026,RB1:2026", None)])
+def test_compare_opens_with_a_verdict_that_matches_the_table(run_app, p, says):
+    at = run_app("views/compare.py", {"p": p})
+    assert not _errors(at), _errors(at)
+    verdict = unescape(re.search(r'class="gw-answer">([^<]+)<', _html(at)).group(1))
+    assert says is None or verdict == says
+    for label in ("Total EPA", "EPA / dropback" if says else "EPA / carry"):
+        row = next(r for r in _html(at).split("Side by side")[1].split("<tr") if f">{label}<" in r)
+        assert re.search(r"▸(-?[\d.]+)", row).group(1) in verdict
+
+
+def _old_league():
+    """2025 as an old season: Kansas City under a former code, with one game the source has no plays for."""
+    data = _warehouse()
+    g = data["games"]
+    first = g[(g["SEASON"] == 2025) & ((g["HOME_TEAM"] == "KC") | (g["AWAY_TEAM"] == "KC"))].iloc[0]
+    g.loc[g["GAME_ID"] == first["GAME_ID"], ["HAS_PLAYS", "HOME_SCORE", "AWAY_SCORE"]] = [False, 17, 17]
+    t = data["team_games"]
+    data["team_games"] = t = t[t["GAME_ID"] != first["GAME_ID"]].reset_index(drop=True)
+    t["GAME_ID"] = [i.replace("KC", "KCX") if s == 2025 else i for i, s in zip(t["GAME_ID"], t["SEASON"])]
+    return data
+
+
+def test_a_team_has_its_record_and_says_when_a_game_is_missing(run_app, monkeypatch):
+    monkeypatch.setattr("test_app._warehouse", _old_league)
+    at = run_app("views/teams.py", {"team": "KC", "season": "2025"})
+    assert not _errors(at), _errors(at)
+    g = _old_league()["games"]
+    g = g[(g["SEASON"] == 2025) & ((g["HOME_TEAM"] == "KC") | (g["AWAY_TEAM"] == "KC"))]
+    home = int((g["HOME_TEAM"] == "KC").sum() - (g.iloc[0]["HOME_TEAM"] == "KC"))  # the home side wins 24-20, bar one tie
+    assert f"{home}–{16 - home}–1 · 16 games in the data, 1 game missing from the source" in _text(at)
+    assert "missing" not in _text(run_app("views/teams.py", {"team": "KC", "season": "2026"}))
+    at = run_app("views/teams.py", {"season": "2025"})
+    assert "16*" in _html(at) and "1 game missing from the source for the " in _text(at) and "Kansas City Chiefs" in _text(at)
+    chart = str((at.get("vega_lite_chart") or at.get("arrow_vega_lite_chart"))[0].proto)
+    assert "code" in chart
 
 
 def test_split_bars_point_right_for_better_and_leave_out_small_samples():
@@ -171,7 +311,8 @@ def test_seasons_before_2006_say_not_recorded_instead_of_zero(run_app, monkeypat
     at = run_app("views/player.py", {"player": WILLIAMS_NYJ, "season": "2004"})
     assert not _errors(at), _errors(at)
     assert at.segmented_control(key=f"pl_view_{WILLIAMS_NYJ}").value == "Situations"
-    _open(at, f"pl_view_{WILLIAMS_NYJ}", "Passing map")
+    assert at.segmented_control(key=f"pl_view_{WILLIAMS_NYJ}").options[-1] == "Target map"  # nothing there, so last
+    _open(at, f"pl_view_{WILLIAMS_NYJ}", "Target map")
     assert "not recorded before 2006" in _text(at) and 'class="gw-zone' not in _html(at)
     _open(at, f"pl_view_{WILLIAMS_NYJ}", "Usage")
     assert _html(at).count('gw-tile-sub">not recorded before 2006') == 2 and not re.search(r"\b0\.0%", _text(at))

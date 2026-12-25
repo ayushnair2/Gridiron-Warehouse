@@ -14,10 +14,12 @@ import components as ui
 import theme
 
 FIRST_SEASON = 2006
+NAMES = {"passer": "Passing map", "receiver": "Target map"}
 DEPTHS = [("deep", "Deep", "20+ yards"), ("medium", "Medium", "10–19 yards"),
           ("short", "Short", "0–9 yards"), ("behind", "Behind", "the line")]
 DIRECTIONS = ["left", "middle", "right"]
 SHADE_FLOOR = 10  # throws in a zone; below this one completion moves the rate too far to colour
+CALL_FLOOR = 25  # throws before a zone's rate is worth calling a player's strongest or weakest
 
 # measure -> (label, half-width of the neutral step, start of the strong step, format of the
 # difference). The steps sit near the 30th/70th and 10th/90th percentiles of qualified
@@ -48,8 +50,9 @@ CSS = f"""<style>
 .gw-zone {{ display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: center; height: 100%; min-height: 96px;
   box-sizing: border-box; padding: 8px 14px; border: 1px solid transparent; color: {theme.PCT_TEXT}; }}
 .gw-zone.few {{ border: 1px dashed {theme.AXIS}; color: {theme.TEXT_2}; }}
-.gw-zone > b {{ font-size: {theme.FS['xxl']}px; line-height: 1.1; letter-spacing: -.02em; white-space: nowrap; }}
-.gw-zone > div {{ display: grid; grid-template-columns: auto auto; gap: 0 1ch; font-size: {theme.FS['xs']}px; line-height: 1.5;
+.gw-zone b {{ display: block; font-size: {theme.FS['xxl']}px; line-height: 1.1; letter-spacing: -.02em; white-space: nowrap; }}
+.gw-zone small {{ font-size: {theme.FS['xs']}px; white-space: nowrap; }}
+.gw-zone > .figs {{ display: grid; grid-template-columns: auto auto; gap: 0 1ch; font-size: {theme.FS['xs']}px; line-height: 1.5;
   white-space: nowrap; }}
 .gw-zone i {{ font-style: normal; text-align: right; }}
 .gw-zone .on {{ font-weight: 700; }}
@@ -70,8 +73,8 @@ CSS = f"""<style>
   .gw-field .cell {{ padding: 0 5px; background-size: 3px 100%; }}
   .gw-zone {{ grid-template-columns: 1fr; padding: 7px 6px; min-height: 0; }}
   .gw-zone.few {{ padding-inline: 5px; }}
-  .gw-zone > b {{ font-size: {theme.FS['xl']}px; }}
-  .gw-zone > div {{ display: block; }} .gw-zone i {{ margin-right: 1ch; }}
+  .gw-zone b {{ font-size: {theme.FS['xl']}px; }}
+  .gw-zone > .figs {{ display: block; margin-top: 4px; }} .gw-zone i {{ margin-right: 1ch; }}
   .gw-zone span::after {{ content: "\\A"; white-space: pre; }}
   .gw-zone .more {{ display: none; }}
 }}
@@ -120,14 +123,19 @@ def _place(depth: str, direction: str) -> str:
     return f"Behind the line, {direction}" if depth == "behind" else f"{depth.title()} {direction}"
 
 
-def _zone(z: pd.Series, measure: str) -> str:
-    few = z["attempts"] < SHADE_FLOOR
-    figures = [("attempts", f'{z["attempts"]:.0f}', "throw" if z["attempts"] == 1 else "throws"),
+def _unshaded(z: pd.Series, measure: str) -> bool:
+    """A rate needs a sample behind it; a share doesn't, since no throws there is a real 0%."""
+    return measure != "share" and z["attempts"] < SHADE_FLOOR
+
+
+def _zone(z: pd.Series, measure: str, unit: str) -> str:
+    few = _unshaded(z, measure)
+    figures = [("attempts", f'{z["attempts"]:.0f}', unit if z["attempts"] == 1 else f"{unit}s"),
                ("cmp", "–" if pd.isna(z["cmp"]) else f'{z["cmp"]:.0f}%', "complete"),
-               ("epa", "–" if pd.isna(z["epa"]) else f'{z["epa"]:z.2f}', "EPA each"),
-               ("share", "–" if pd.isna(z["share"]) else f'{z["share"]:.1f}%', "of throws")]
+               ("epa", "–" if pd.isna(z["epa"]) else f'{z["epa"]:+z.2f}', "EPA each"),
+               ("share", "–" if pd.isna(z["share"]) else f'{z["share"]:.1f}%', "share")]
     if not z["attempts"]:
-        figures = figures[:1]
+        figures = [figures[0], figures[3]] if measure == "share" else figures[:1]
     lines = ""
     for key, value, words in figures:
         # a phone keeps the sample and the measure being shaded
@@ -135,66 +143,82 @@ def _zone(z: pd.Series, measure: str) -> str:
         lines += f'<i class="{cls}">{value}</i><span class="{cls}">{words}</span>'
     style = "" if few else f' style="background:{fill(measure, z[f"{measure}_diff"])}"'
     return (f'<div class="gw-zone{" few" if few else ""}" role="group" aria-label="{escape(_place(*z.name))}"{style}>'
-            f'<b>{_gap(measure, z[f"{measure}_diff"])}</b><div>{lines}</div></div>')
+            f'<div><b>{_gap(measure, z[f"{measure}_diff"])}</b>'
+            f'{"" if pd.isna(z[f"{measure}_diff"]) else "<small>vs league</small>"}</div>'
+            f'<div class="figs">{lines}</div></div>')
 
 
-def field_html(cells: pd.DataFrame, measure: str) -> str:
+def field_html(cells: pd.DataFrame, measure: str, unit: str = "throw") -> str:
     parts = [CSS, '<div class="gw-field"><div class="corner"></div>'
              + "".join(f'<div class="dir">{d.title()}</div>' for d in DIRECTIONS)]
     # the yard line under each depth
     lines = {"deep": ("", "20 yards"), "medium": ("", "10 yards"), "short": (" los", "Scrimmage")}
     for depth, name, yards in DEPTHS:
         parts.append(f'<div class="depth"><b>{name}</b> {yards}</div>' + "".join(
-            f'<div class="cell {d}">{_zone(cells.loc[(depth, d)], measure)}</div>' for d in DIRECTIONS))
+            f'<div class="cell {d}">{_zone(cells.loc[(depth, d)], measure, unit)}</div>' for d in DIRECTIONS))
         if depth in lines:
             cls, label = lines[depth]
             parts.append(f'<div class="yard{cls}"><span>{label}</span></div>')
     return "".join(parts) + "</div>"
 
 
-def scale_html(measure: str) -> str:
+def scale_html(measure: str, unit: str = "throw") -> str:
     """The five steps, best first, and the unshaded zone."""
-    label, near, far, _ = MEASURES[measure]
-    near, far, unit = (f"{near:.2f}", f"{far:.2f}", "") if measure == "epa" else (f"{near:g}", f"{far:g}", " points")
-    names = [f"{far}{unit} or more above", f"{near} to {far}{unit} above", f"within {near} of the league",
-             f"{near} to {far}{unit} below", f"{far}{unit} or more below"]
+    _, near, far, _ = MEASURES[measure]
+    near, far, points = (f"{near:.2f}", f"{far:.2f}", "") if measure == "epa" else (f"{near:g}", f"{far:g}", " points")
+    names = [f"{far}{points} or more above", f"{near} to {far}{points} above", f"within {near} of the league",
+             f"{near} to {far}{points} below", f"{far}{points} or more below"]
     items = "".join(f'<li><i style="background:{f}"></i>{n}</li>' for (_, f), n in zip(reversed(theme.PCT_SCALE), names))
-    return (f'<div><small>{label}, against the league</small><ul>{items}'
-            f'<li><i class="few"></i>under {SHADE_FLOOR} throws, not shaded</li></ul></div>')
+    few = "" if measure == "share" else f'<li><i class="few"></i>under {SHADE_FLOOR} {unit}s, not shaded</li>'
+    label = {"epa": f"EPA per {unit}", "cmp": "Completion %", "share": f"Share of {unit}s"}[measure]
+    return f'<div><small>{label}, against the league</small><ul>{items}{few}</ul></div>'
 
 
-def standouts(cells: pd.DataFrame, measure: str) -> list[tuple[str, str, str]]:
-    """(heading, zone, sentence) for the furthest zones above and below the league, among
-    zones over the sample floor. One such zone, or none, is nothing to compare."""
-    d = cells[cells["attempts"] >= SHADE_FLOOR]
+def standouts(cells: pd.DataFrame, measure: str, unit: str = "throw") -> list[tuple[str, str, str]]:
+    """(heading, zone, sentence) for the furthest zones above and below the league.
+
+    A rate counts only zones over CALL_FLOOR; one such zone, or none, is nothing to compare.
+    A share counts every zone, so the least used can be one with no throws at all."""
+    share = measure == "share"
+    d = cells if share else cells[cells["attempts"] >= CALL_FLOOR]
     gap = f"{measure}_diff"
     if len(d) < 2:
         return []
-    share = measure == "share"
+    hi, lo = d[gap].idxmax(), d[gap].idxmin()
+    if share:
+        names = ("Used most, against the league", "Used least, against the league")
+    else:  # the best of a poor set isn't a strength, nor the worst of a good one a weakness
+        names = ("Strongest zone" if d.at[hi, gap] > 0 else "Closest to the league",
+                 "Weakest zone" if d.at[lo, gap] < 0 else "Smallest edge")
+    more, less = ("more", "less") if share else ("better", "worse")
     out = []
-    for heading, i in [("Used most, against the league" if share else "Strongest zone", d[gap].idxmax()),
-                       ("Used least, against the league" if share else "Weakest zone", d[gap].idxmin())]:
+    for heading, i in zip(names, (hi, lo)):
         z = d.loc[i]
-        value = {"epa": f'{z["epa"]:z.2f} EPA per attempt', "cmp": f'{z["cmp"]:.0f}% complete',
-                 "share": f'{z["share"]:.1f}% of throws'}[measure]
+        n = f'{z["attempts"]:.0f} {unit}{"" if z["attempts"] == 1 else "s"}'
+        value = {"epa": f'{z["epa"]:+z.2f} EPA per {unit}, on {n}', "cmp": f'{z["cmp"]:.0f}% complete, on {n}',
+                 "share": f'{z["share"]:.1f}% of {unit}s ({n})'}[measure]
         size = _gap(measure, z[gap])
-        side = ("level with the league" if not size.strip("+-0.") else
-                f'{size[1:]}{"" if measure == "epa" else " points"} {"above" if z[gap] > 0 else "below"} the league')
-        out.append((heading, _place(*i), f'{value}, {side}, on {z["attempts"]:.0f} throws'))
+        points = "" if measure == "epa" else " point" if size[1:] in ("1", "1.0") else " points"
+        side = ("Level with the league" if not size.strip("+-0.") else
+                f'{size[1:]}{points} {more if z[gap] > 0 else less} than the league')
+        out.append((heading, _place(*i), f"{side}: {value}"))
     return out
 
 
-def reading_html(cells: pd.DataFrame, measure: str) -> str:
-    found = "".join(f"<div><small>{h}</small><b>{zone}</b>{text}</div>" for h, zone, text in standouts(cells, measure))
+def reading_html(cells: pd.DataFrame, measure: str, unit: str = "throw") -> str:
+    found = "".join(f"<div><small>{h}</small><b>{zone}</b>{text}</div>" for h, zone, text in standouts(cells, measure, unit))
     if not found:
-        found = f"<div>Fewer than two zones have {SHADE_FLOOR} throws, too few to call one strong or weak.</div>"
-    return f'<div class="gw-read">{found}{scale_html(measure)}</div>'
+        top = cells["attempts"].idxmax()
+        n = cells.at[top, "attempts"]
+        found = (f"<div><small>Most used zone</small><b>{_place(*top)}</b>{n:.0f} {unit}{'' if n == 1 else 's'}. Fewer than two "
+                 f"zones have {CALL_FLOOR}, too few to call one strong or weak.</div>")
+    return f'<div class="gw-read">{found}{scale_html(measure, unit)}</div>'
 
 
 def render(zones: pd.DataFrame, role: str, player_id: str, season: int, key: str, slot=st) -> None:
     """The map and, beside it, how to read it. `slot` is where the shading control goes."""
     if season < FIRST_SEASON:
-        ui.note(f"Passing map: not recorded before {FIRST_SEASON}. The source has no throw depth or "
+        ui.note(f"{NAMES[role]}: not recorded before {FIRST_SEASON}. The source has no throw depth or "
                 f"direction for {season}.")
         return
     if zones.empty:
@@ -205,22 +229,22 @@ def render(zones: pd.DataFrame, role: str, player_id: str, season: int, key: str
     if total == 0:
         ui.note(f"No {'throws' if role == 'passer' else 'targets'} with a recorded zone in {season}.")
         return
+    unit = "throw" if role == "passer" else "target"
     measure = slot.segmented_control("Shade the zones by", list(MEASURES), default="epa", required=True, key=key,
-                                     format_func=lambda m: "EPA" if m == "epa" else MEASURES[m][0])
-    what, against = (("throw" if total == 1 else "throws", "all throws") if role == "passer" else
-                     (f"throw{'' if total == 1 else 's'} to this player", "all targeted throws, every position"))
-    big = {"epa": "[[EPA]] per attempt", "cmp": "completion %, in points", "share": "share of throws, in points"}[measure]
+                                     format_func={"epa": "EPA", "cmp": "Completion %", "share": f"Share of {unit}s"}.get)
+    against = "all throws" if role == "passer" else "all targeted throws, every position"
+    big = {"epa": f"[[EPA]] per {unit}", "cmp": "completion %, in points", "share": f"share of {unit}s, in points"}[measure]
     field, reading = st.columns([68, 32])
     with field:
-        ui.section("Passing map", f"big number = {big}, against the league in that zone")
-        st.markdown(field_html(cells, measure), unsafe_allow_html=True)
+        ui.section(NAMES[role], f"big number = {big}, against the league in that zone")
+        st.markdown(field_html(cells, measure, unit), unsafe_allow_html=True)
     with reading:
         ui.section("Reading the map")
-        st.markdown(reading_html(cells, measure), unsafe_allow_html=True)
+        st.markdown(reading_html(cells, measure, unit), unsafe_allow_html=True)
         missing = (f"{unknown} more had no recorded zone and {'is' if unknown == 1 else 'are'} left out."
-                   if unknown else "Every throw had a recorded zone.")
+                   if unknown else f"Every {unit} had a recorded zone.")
         ui.note(("Blue means more often and orange less often, not better or worse. " if measure == "share" else
                  "Blue is better than the league, orange is worse. ")
-                + "**Most zones hold few throws, so treat single zones as description, not skill.** "
+                + f"**Most zones hold few {unit}s, so treat single zones as description, not skill.** "
                 f"League = {against}, same season and zone. "
-                f"{total} {what} with a recorded zone, {season} regular season. {missing}")
+                f"{total} {unit}{'' if total == 1 else 's'} with a recorded zone, {season} regular season. {missing}")

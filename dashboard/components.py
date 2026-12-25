@@ -18,7 +18,7 @@ import streamlit as st
 
 import glossary
 import theme
-from warehouse import latest_snapshot
+from warehouse import latest_snapshot, season_table
 
 REPO_URL = "https://github.com/ayushnair2/Gridiron-Warehouse"
 
@@ -47,11 +47,13 @@ def top_bar(pages: dict[str, list], current, state: str) -> None:
         _html('<div class="brand">GRIDIRON WAREHOUSE</div>')
         with st.container(key="links", horizontal=True, gap=None):
             links(everything)
+            st.page_link(REPO_URL, label="Code")
         with st.container(key="menu"):
             with st.popover("Menu"):
                 for group, items in pages.items():
                     st.caption(group)
                     links(items)
+                st.page_link(REPO_URL, label="Code on GitHub")
         _html(f'<div class="state">{escape(state)}</div>')
 
 
@@ -103,8 +105,10 @@ def page(title: str, lead: str, kicker: str = "") -> None:
 
 
 def note(text: str) -> None:
-    """A caption under a pane. Takes [[term]] definitions, and **bold**."""
+    """A caption under a pane. Takes [[term]] definitions, **bold** and [words](page) links."""
     body = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", explain(text))
+    body = re.sub(r"\[([^\[\]]+)\]\((https://)?([\w./?=&;%-]+)\)",
+                  lambda m: f'<a href="{m[2] or ""}{m[3]}" target="{"_blank" if m[2] else "_self"}">{m[1]}</a>', body)
     _html(f'<div class="gw-note">{body}</div>')
 
 
@@ -254,9 +258,16 @@ def range_strip(rows: list[tuple[str, str, str, float, float, float, float]], fm
     _html(f'<div class="gw-ranges gw-bleed">{"".join(out)}</div>')
 
 
+def steps(items: list[tuple[str, str]]) -> None:
+    """(name, one or two sentences): a process in order, numbered, in one ruled strip."""
+    _html('<ol class="gw-steps gw-bleed">' + "".join(
+        f"<li><b>{i} {escape(name)}</b><span>{explain(text)}</span></li>"
+        for i, (name, text) in enumerate(items, start=1)) + "</ol>")
+
+
 def percentile_legend() -> None:
     labels = ["under 10", "10–29", "30–69", "70–89", "90 and up"]
-    items = "".join(f'<span><i style="background:{fill}"></i>{lab}</span>'
+    items = "".join(f'<span><i class="pct" style="background:{theme.tint(fill)}"></i>{lab}</span>'
                     for (_, fill), lab in zip(theme.PCT_SCALE, labels))
     _html(f'<div class="gw-legend"><span>{define("Percentile")}</span>{items}</div>')
 
@@ -271,6 +282,26 @@ def coverage_note() -> str:
                     f"season total only {lo_cov:.0%}–{hi_cov:.0%} of the time in past seasons.")
     return ("Season totals = stats to date + projected per-game rate × the team's remaining "
             "regular-season games, so **they assume the player misses no games**." + coverage)
+
+
+TD_FLOOR_NOTE = ("Touchdowns already scored can't be lost, so a touchdown range is shown from the total so far even where the "
+                 "model's own low end is under it. Yards and EPA can fall as well as rise.")
+
+
+def season_range(row: pd.Series, key: str) -> tuple[float, float]:
+    """The published 80% range for a season total (key: YARDS, TDS, EPA), as pages show it (see TD_FLOOR_NOTE)."""
+    lo, hi = row[f"PROJ_{key}_TOTAL_LO"], row[f"PROJ_{key}_TOTAL_HI"]
+    return (max(lo, row[f"TOTAL_{key}"]) if key == "TDS" else lo), hi
+
+
+def full_names(d: pd.DataFrame, season: int) -> pd.DataFrame:
+    """Rows keyed on PLAYER_ID with the names and teams the Explorer shows: the full name, every team
+    of a player who moved in TEAM, and the one played most for in MAIN_TEAM."""
+    s = season_table()
+    who = s[s["season"] == season].set_index("player_id")
+    return d.assign(PLAYER_NAME=d["PLAYER_ID"].map(who["player_name"]).fillna(d["PLAYER_NAME"]),
+                    TEAM=d["PLAYER_ID"].map(who["teams"]).fillna(d["TEAM"]),
+                    MAIN_TEAM=d["PLAYER_ID"].map(who["team"]).fillna(d["TEAM"]))
 
 
 def range_coverage(group: str) -> dict[str, float]:
@@ -293,11 +324,16 @@ class Col:
 
     ""       the formatted value
     "sign"   the value with its sign, blue above zero and orange below
-    "div"    a bar from zero, blue right and orange left; pair it with a number column
+    "div"    a bar from zero, blue right and orange left; pair it with a number column. With a
+             label, zero is the middle of the cell and the label is centred over it
     "bar"    a plain bar from zero for a value that can't be negative
     "dim"    secondary: grey
+    "pair"   two texts for what helps and what hurts: side by side, stacked on a phone. The
+             value is a (help, hurt) tuple and the label is "help|hurt"
     `phone` keeps the column on a phone; without any, the first four stay. The rest are one
     tap away. `term` names a glossary entry when the label alone doesn't find one.
+    `define` lets a text cell explain itself, as a header does. `full` is the value that fills
+    a "bar" (1 for a 0-100% scale); without it the longest bar does.
     """
     key: str
     label: str
@@ -306,6 +342,8 @@ class Col:
     kind: str = ""
     phone: bool = False
     term: str | None = None
+    define: bool = False
+    full: float | None = None
 
 
 PHONE_COLUMNS = 4
@@ -352,11 +390,21 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
 
     def cls(i, c, *extra):
         names = ["l" if c.left else "", "stick" if i == 0 else "", "wide" if i in hidden else "",
-                 "bar" if c.kind in ("div", "bar") else "", "dim" if c.kind == "dim" else "", *extra]
+                 "bar" if c.kind in ("div", "bar") else "", "mid" if c.kind == "div" and c.label else "",
+                 "dim" if c.kind == "dim" else "", *extra]
         return " ".join(n for n in names if n)
+
+    def pair(a, b):
+        return f'<span class="gw-pair"><span>{a}</span><span>{b}</span></span>'
     head = ('<th class="rk">#</th>' if rank else "") + "".join(
-        f'<th class="{cls(i, c)}">{define(c.label, c.term)}</th>' for i, c in enumerate(cols))
-    limits = {c.key: (df[c.key].min(), df[c.key].max()) for c in cols if c.kind in ("div", "bar")}
+        f'<th class="{cls(i, c)}">{pair(*map(escape, c.label.split("|"))) if c.kind == "pair" else define(c.label, c.term)}</th>' for i, c in enumerate(cols))
+
+    def limits(c):
+        lo, hi = df[c.key].min(), df[c.key].max()
+        if c.kind == "div" and c.label:
+            return -max(abs(lo), abs(hi)), max(abs(lo), abs(hi))
+        return lo, c.full or hi
+    limits = {i: limits(c) for i, c in enumerate(cols) if c.kind in ("div", "bar")}
     rows = []
     for n, (idx, r) in enumerate(df.iterrows(), start=1):
         cells = [f'<td class="rk">{n}</td>'] if rank else []
@@ -364,11 +412,13 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
             v = r[c.key]
             style, extra, names = "", "", []
             if c.kind in ("div", "bar"):
-                text = "" if pd.isna(v) else _bar_cell(v, *limits[c.key])
+                text = "" if pd.isna(v) else _bar_cell(v, *limits[i])
                 if c.kind == "bar":
                     text = text.replace(theme.POS, "#9A9A9A")
+            elif c.kind == "pair":
+                text = pair(f"+ {escape(v[0])}", f"− {escape(v[1])}")
             else:
-                text = escape(_fmt(v, c.fmt))
+                text = (define if c.define else escape)(_fmt(v, c.fmt))
                 if c.kind == "sign" and not pd.isna(v):
                     names.append(sign_class(v))
             if i == 0:
@@ -380,7 +430,7 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
                 p = pct.at[idx, c.key]
                 names.append("tinted")
                 style = f' style="background:{theme.tint(theme.pct_fill(p))}"'
-                extra = f'<span class="p {sign_class(p, 50)}">{int(round(p))}</span>'
+                extra = f'<span class="p">{int(round(p))}</span>'  # the cell's tint carries the side
             if bold is not None and c.key in bold.columns and bool(bold.at[idx, c.key]):
                 text = f"<b>{text}</b>"
             cells.append(f'<td class="{cls(i, c, *names)}"{style}>{text}{extra}</td>')
@@ -389,6 +439,9 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
         rows.append(f"<tr{f' class={chr(34)}{marks}{chr(34)}' if marks else ''}>{''.join(cells)}</tr>")
     extra_rows = max(len(df) - phone_rows, 0) if phone_rows else 0
     what = " and ".join([f"{len(hidden)} columns"] * bool(hidden) + [f"{extra_rows} rows"] * bool(extra_rows))
-    more = f'<details class="gw-more"><summary>+ {what}</summary></details>' if what else ""
+    fewer = " and ".join(["columns"] * bool(hidden) + ["rows"] * bool(extra_rows))
+    slide = "<i>slide the table sideways</i>" if hidden else ""
+    more = (f'<details class="gw-more"><summary><span class="more">+ {what}</span><span class="less">− fewer {fewer}</span>'
+            f"</summary>{slide}</details>" if what else "")
     _html(f'<div class="gw-table-wrap gw-bleed"><div class="gw-scroll"><table class="gw-table"><thead><tr>{head}</tr></thead>'
           f'<tbody>{"".join(rows)}</tbody></table></div>{more}</div>')

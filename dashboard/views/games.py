@@ -31,7 +31,7 @@ def date_text(day) -> str:
 
 def query_int(name: str) -> int | None:
     v = st.query_params.get(name) or ""
-    return int(v) if v.isascii() and v.isdigit() else None
+    return int(v) if v.isascii() and v.isdigit() and len(v) < 5 else None
 
 
 if requested not in by_id.index:
@@ -168,7 +168,7 @@ players = players[players["game_id"] == requested]
 # the player page covers players with a regular-season game
 has_page = set(season_table()["player_id"])
 ROLES = [
-    ("passing", "Passing", [Col("completions", "Cmp", ".0f"), Col("attempts", "Att", ".0f", phone=True),
+    ("passing", "Passing", [Col("cmp_att", "Cmp/Att", phone=True, term="completions"),
                             Col("passing_yards", "Yds", ",.0f", phone=True), Col("passing_tds", "TD", ".0f", phone=True),
                             Col("interceptions", "INT", ".0f", phone=True), Col("sacks", "Sacked", ".0f")]),
     ("rushing", "Rushing", [Col("carries", "Car", ".0f", phone=True), Col("rushing_yards", "Yds", ",.0f", phone=True),
@@ -183,6 +183,8 @@ for col, code in zip(st.columns(2), (away, home)):
             box = gp.player_box(players[players["team"] == code], role)
             if box.empty:
                 continue
+            if role == "passing":
+                box["cmp_att"] = [f"{c:.0f}/{a:.0f}" for c, a in zip(box["completions"], box["attempts"])]
             links = pd.Series({p: ui.link("player", player=p, season=season) if p in has_page else None
                                for p in box.index}, dtype=object)
             ui.table(box, [Col("player_name", title, left=True, phone=True)] + cols, links=links)

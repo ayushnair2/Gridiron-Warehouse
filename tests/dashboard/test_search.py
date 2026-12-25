@@ -341,9 +341,9 @@ def test_team_without_season_uses_current():
     ("x" * 300, "longer than 160"),
     ("??!!", "couldn't find any words"),
 ])
-def test_unsupported_questions_say_why_and_suggest(q, why):
+def test_unsupported_questions_say_why(q, why):
     a = ask(q)
-    assert a.kind == "unsupported" and why in a.headline and a.suggestions
+    assert a.kind == "unsupported" and why in a.headline
 
 
 @pytest.mark.parametrize("q", [

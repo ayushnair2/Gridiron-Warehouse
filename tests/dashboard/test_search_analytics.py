@@ -241,9 +241,12 @@ def test_existing_kinds_never_load_the_large_datasets():
 def test_deep_passing_against_the_league():
     a = ask("josh allen deep passing 2024")
     assert a.kind == "passing_map" and CALLS == [("passing_zones", 2024)]
-    assert "14 of 40 completed for 460 yards, 4 TD, 3 INT" in a.headline
     # league: 360 EPA on 1,800 deep throws
-    assert "EPA per throw +0.20 against the league's +0.20" in a.headline and "35.0% complete against 35.0%" in a.headline
+    assert a.headline == ("Josh Allen on deep throws in 2024: 14 of 40 completed, +0.20 EPA per throw against the league's +0.20.")
+    asked = a.table.iloc[0]
+    assert asked[["yards", "touchdowns", "interceptions"]].tolist() == [460, 4, 3]
+    assert asked["comp_pct"] == asked["lg_comp_pct"] == pytest.approx(35.0)
+    assert {"yards", "touchdowns", "interceptions", "comp_pct", "lg_comp_pct"} <= {k for k, _, _ in a.columns}
     assert "deep throws (20+ air yards)" in interp(a) and "throws by Josh Allen" in interp(a)
     assert a.table["zone"].tolist() == ["Deep throws", "Deep left", "Deep middle", "Deep right"]
     assert a.table["share"].iloc[0] == pytest.approx(40 / 90)  # of throws with a zone
@@ -294,8 +297,13 @@ def test_passing_maps_refuse_with_a_reason(q, why):
 def test_player_split_leads_with_plays_for_each_role():
     a = ask("josh allen third down 2024")
     assert a.kind == "split" and CALLS == [("splits", 2024)]
-    assert "passing 100 dropbacks, +0.25 EPA per play, 44% success, 60 of 96 completed" in a.headline
-    assert "rushing 1 carry, +2.00 EPA per play, 100% success, 1 yard, 9 TD." in a.headline
+    assert "passing 100 dropbacks, +0.25 EPA per play, 44% success; " in a.headline
+    assert a.headline.endswith("rushing 1 carry, +2.00 EPA per play, 100% success.")
+    asked = a.table[a.table["asked"]].set_index("role")
+    assert asked.loc["passing", ["completions", "pass_attempts", "yards", "touchdowns", "interceptions"]].tolist() == [60, 96, 700, 9, 2]
+    assert asked.loc["rushing", ["yards", "touchdowns"]].tolist() == [1, 9]
+    assert {"completions", "pass_attempts", "yards", "touchdowns", "interceptions"} <= {k for k, _, _ in a.columns}
+    assert "sack yards subtracted" in interp(a)
     t = a.table[a.table["role"] == "passing"]
     assert t["label"].tolist() == ["1st down", "3rd down", "All plays"] and t["plays"].tolist() == [200, 100, 300]
     assert t.loc[t["asked"], "label"].tolist() == ["3rd down"]
@@ -325,11 +333,15 @@ def test_a_defences_margin_is_its_own_not_the_opponents():
 
 
 def test_touchdowns_by_situation():
-    assert "2 INT, 9 TD" in ask("josh allen third down passing tds 2024").headline
+    a = ask("josh allen third down passing tds 2024")
+    assert a.table.loc[a.table["asked"], ["interceptions", "touchdowns"]].values.tolist() == [[2, 9]]
+    assert {"interceptions", "touchdowns"} <= {k for k, _, _ in a.columns}
 
 
 def test_former_names_agree_with_the_seed():
     seed = pd.read_csv(Path(__file__).resolve().parents[2] / "dbt/gridiron/seeds/team_names.csv")
+    seed = seed[seed["last_season"] >= 1999]  # search answers from 1999 on; the seed also names earlier teams
+    seed["first_season"] = seed["first_season"].clip(lower=1999)
     assert set(search.FORMER_NAMES) == set(seed[["team", "team_name", "first_season", "last_season"]].itertuples(index=False, name=None))
 
 
@@ -399,6 +411,7 @@ def test_similar_seasons(q):
     a = ask(q)
     assert a.kind == "similar" and CALLS == ["similar_seasons"]
     assert "is Ja'Marr Chase's 2024" in a.headline and "distance 0.41" in a.headline
+    assert "Randy Moss 2003: 1,632 rec yards, 17 rec TD in 16 games" in interp(a)
     assert a.table.index.tolist() == ["JC:2024", "AB:2018"] and "standard deviations" in interp(a)
 
 
@@ -500,13 +513,6 @@ def test_page_offers_the_question_again_for_each_option(run_app):  # noqa: F811
     assert "search?q=josh%20allen%20deep%20passing%202026" in html
 
 
-def test_every_example_parses_to_an_answer():
-    for q in search.EXAMPLES:
-        a = ask(q)
-        # names missing from this small league may come back unknown, but no example may be refused by rule
-        assert not re.search(r"outside|at a time|Say which", a.headline), (q, a.headline)
-
-
 def _page_examples():
     tree = ast.parse((Path(search.__file__).parent / "views/search.py").read_text())
     groups = next(ast.literal_eval(n.value) for n in tree.body
@@ -514,11 +520,17 @@ def _page_examples():
     return [(kind, e) for kind, (_, _, examples) in groups.items() for e in examples]
 
 
+# the examples' players and seasons that the small league above leaves out
+EXAMPLE_CTX = search.Context(metrics.prepare(pd.concat([SEASONS[["player_id", "player_name", "position", "season", "team", "teams", "last_team",
+                                                                 "team_games", "jersey_number", *metrics.COUNT_COLS]], pd.DataFrame([
+    _qb("LJ", "Lamar Jackson", 2024, "BAL", 4172), _qb("JA", "Josh Allen", 2025, "BUF", 3900),
+    _qb("PM", "Patrick Mahomes", 2023, "KC", 4183), _qb("PM", "Patrick Mahomes", 2025, "KC", 3587)])], ignore_index=True)),
+    TEAMS, teamstats.team_seasons(_team_games()), (2026, 15), CTX.loaders)
+
+
 @pytest.mark.parametrize("kind, q", _page_examples())
 def test_page_examples_are_the_kind_they_are_listed_under(kind, q):
-    a = ask(q)
-    if a.kind == "unknown_name" or "loaded" in a.headline or "couldn't match" in a.headline:
-        return  # names and seasons this small league doesn't have
+    a = ask(q, EXAMPLE_CTX)
     expected = {"player": {"player_season", "player_seasons"}, "teams": {"team_rank", "team_season"}, "throws": {"passing_map"},
                 "situations": {"split"}, "usage": {"usage", "leaders"}}.get(kind, {kind})
     assert a.kind in expected, (q, a.kind, a.headline)

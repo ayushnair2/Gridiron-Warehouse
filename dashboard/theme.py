@@ -110,9 +110,9 @@ header[data-testid="stHeader"] {{ display: none; }}
 [data-testid="stColumn"] {{ border-left: 1px solid var(--border); }}
 [data-testid="stColumn"]:first-child {{ border-left: 0; }}
 [data-testid="stHorizontalBlock"] {{ gap: 0; }}
-[data-testid="stMarkdownContainer"] a {{ color: var(--text) !important; text-decoration: none; }}
-[data-testid="stMarkdownContainer"] p a, .gw-foot a, .gw-lead a, .gw-links a, .gw-legend a {{ text-decoration: underline;
-  text-underline-offset: 3px; text-decoration-color: var(--text-2); }}
+/* a link is a thin solid underline everywhere; a dotted one is a definition */
+[data-testid="stMarkdownContainer"] a {{ color: var(--text) !important; text-decoration: underline solid {FIELD} 1px;
+  text-underline-offset: 3px; }}
 [data-testid="stMarkdownContainer"] a:hover, [data-testid="stMarkdownContainer"] a:focus-visible {{ background: var(--text);
   color: var(--bg) !important; outline: none; }}
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: var(--text-2); font-size: {FS['xs']}px;
@@ -120,18 +120,21 @@ header[data-testid="stHeader"] {{ display: none; }}
 [data-testid="stCaptionContainer"] {{ padding: 6px 0 14px; opacity: 1 !important; }}
 [data-testid="stElementContainer"]:has([data-testid="stButtonGroup"]) {{ padding-block: 10px 8px; }}
 [data-testid="stElementContainer"]:has([data-testid="stVegaLiteChart"]) {{ padding: 10px var(--pad) 8px; }}
+[data-testid="stElementToolbar"] {{ display: none; }}  /* on hover it covered the caption above the chart */
 
 /* --- top bar --- */
 .st-key-bar {{ background: var(--text); padding: 0 var(--pad); align-items: center; min-height: 36px; }}
 .st-key-bar [data-testid="stElementContainer"] {{ padding: 0; }}
 .st-key-bar .brand {{ font-weight: 700; color: var(--bg); white-space: nowrap; padding-right: 14px; letter-spacing: .02em; }}
 .st-key-bar, .st-key-links {{ flex-wrap: nowrap !important; }}
-.st-key-links {{ flex: 1 1 auto !important; min-width: 0; }}
+.st-key-links {{ flex: 1 1 auto !important; min-width: 0; align-items: stretch !important; }}
+.st-key-links > [data-testid="stElementContainer"] {{ margin: 0 !important; }}
 .st-key-links > div, .st-key-links [data-testid="stPageLink"] {{ width: auto !important; flex: none !important; }}
-.st-key-bar .here {{ background: var(--bg); color: var(--text); font-weight: 700; padding: 8px 11px; white-space: nowrap; }}
+.st-key-bar .here {{ background: var(--bg); color: var(--text); font-weight: 700; font-size: {FS['sm']}px; line-height: 20px; padding: 9px 11px;
+  white-space: nowrap; }}
 .st-key-bar .state {{ color: #2E2E2E; white-space: nowrap; font-size: {FS['xs']}px; }}
-.st-key-bar [data-testid="stPageLink"] a {{ padding: 8px 11px; min-height: 0; border-radius: 0; background: transparent; }}
-.st-key-bar [data-testid="stPageLink"] a p {{ color: var(--bg) !important; font-size: {FS['sm']}px; line-height: 1.45; }}
+.st-key-bar [data-testid="stPageLink"] a {{ padding: 9px 11px; margin: 0; min-height: 0; border-radius: 0; background: transparent; }}
+.st-key-bar [data-testid="stPageLink"] a p {{ color: var(--bg) !important; font-size: {FS['sm']}px; line-height: 20px; }}
 .st-key-bar [data-testid="stPageLink"] a:hover, .st-key-bar [data-testid="stPageLink"] a:focus-visible {{ background: #C2C2C2; }}
 .st-key-menu {{ display: none; margin-left: auto; }}
 .st-key-menu button {{ background: var(--bg) !important; color: var(--text) !important; border-radius: 0; min-height: 44px; white-space: nowrap; }}
@@ -155,7 +158,9 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 [class*="st-key-cmd"] [data-testid="stColumn"] > div, [class*="st-key-cmd"] > [data-testid="stElementContainer"] {{ padding-block: 8px 10px; }}
 [data-testid="stWidgetLabel"] {{ min-height: 0; margin-bottom: 3px; }}
 [data-testid="stWidgetLabel"] p {{ font-size: {FS['xs']}px; color: var(--text-2); text-transform: uppercase; letter-spacing: .03em; }}
-[data-testid="stTextInputRootElement"], [data-baseweb="select"] > div, [data-baseweb="input"] {{ border-radius: 0 !important; }}
+[data-testid="stTextInputRootElement"] {{ border-radius: 0 !important; }}
+/* a column of a control row that holds nothing draws no box */
+[class*="st-key-cmd"] [data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])) {{ border-left: 0; }}
 [data-tag] {{ border-radius: 0 !important; }}
 [data-tag], [data-tag] * {{ color: var(--bg) !important; }}
 .stApp input::placeholder {{ color: var(--text-2) !important; opacity: 1; }}
@@ -164,7 +169,7 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 [data-testid="stButtonGroup"] button[kind$="Active"], [data-testid="stButtonGroup"] button[aria-checked="true"] {{ background: var(--text) !important;
   border-color: var(--text) !important; }}
 [data-testid="stButtonGroup"] button[kind$="Active"] *, [data-testid="stButtonGroup"] button[aria-checked="true"] * {{ color: var(--bg) !important; font-weight: 700; }}
-[class*="st-key-cmd"] [data-testid="stElementContainer"]:has([data-testid="stButtonGroup"]) {{ padding-block: 0; }}
+[class*="st-key-cmd"] [data-testid="stColumn"] [data-testid="stElementContainer"]:has([data-testid="stButtonGroup"]) {{ padding-block: 0; }}
 [data-testid="InputInstructions"] {{ display: none; }}
 [data-testid="stAlert"] {{ padding: 10px 0; }}
 [data-testid="stAlertContainer"] {{ background: #141414 !important; color: var(--text) !important; border-left: 3px solid var(--text);
@@ -180,7 +185,6 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 .gw-section span.n {{ font-size: {FS['xs']}px; color: #B8B8B8; text-align: right; }}
 .gw-note {{ color: var(--text-2); font-size: {FS['xs']}px; padding: 2px 0 14px; max-width: 110ch; line-height: 1.55; }}
 .gw-note b {{ color: var(--text); }}
-.gw-pane {{ padding: 10px var(--pad) 14px; }}
 
 #vg-tooltip-element {{ font-family: {FONT} !important; font-size: {FS['xs']}px !important; background: {SURFACE} !important; color: var(--text) !important;
   border: 1px solid var(--text) !important; border-radius: 0 !important; box-shadow: none !important; opacity: 1 !important; }}
@@ -274,7 +278,14 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 
 /* --- tables --- */
 .gw-table-wrap {{ padding: 6px var(--pad) 12px; }}
-.gw-scroll {{ overflow-x: auto; }}
+/* a table wider than its pane shows a scrollbar, and a light edge on the side that has more */
+.gw-scroll {{ overflow-x: auto; scrollbar-width: auto; scrollbar-color: auto; background:
+  linear-gradient(90deg, var(--bg) 30%, transparent) left / 44px 100% no-repeat local,
+  linear-gradient(270deg, var(--bg) 30%, transparent) right / 44px 100% no-repeat local,
+  linear-gradient(90deg, #6A6A6A, transparent) left / 16px 100% no-repeat scroll,
+  linear-gradient(270deg, #6A6A6A, transparent) right / 16px 100% no-repeat scroll; }}
+.gw-scroll::-webkit-scrollbar {{ height: 8px; background: var(--line); }}
+.gw-scroll::-webkit-scrollbar-thumb {{ background: {FIELD}; }}
 table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; font-size: {FS['sm']}px; line-height: 24px; }}
 .gw-table th, .gw-table td {{ border: 0 !important; padding: 0 0 0 2ch !important; text-align: right; white-space: nowrap; color: var(--text);
   vertical-align: middle; }}
@@ -284,9 +295,12 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 .gw-table .l {{ text-align: left; }}
 .gw-table .rk, .gw-table .dim {{ color: var(--text-2); }}
 .gw-table .rk {{ width: 1%; }}
+.gw-table .mid {{ text-align: center; }}
 .gw-table .stick {{ position: sticky; left: 0; background: var(--bg); z-index: 1; }}
 .gw-table th.stick {{ z-index: 2; }}
-.gw-table th:has(.gw-def:hover), .gw-table th:has(.gw-def:focus) {{ z-index: 60; position: relative; }}
+/* a cell whose definition is open rises above the sticky cells around it */
+.gw-table :is(th, td):has(.gw-def:hover, .gw-def:focus) {{ z-index: 60; }}
+.gw-table :is(th, td):not(.stick):has(.gw-def:hover, .gw-def:focus) {{ position: relative; }}
 .gw-table tbody tr:hover td {{ background: var(--line); }}
 .gw-table tr.hl td {{ background: var(--text) !important; color: var(--bg); font-weight: 700; }}
 .gw-table tr.hl td a, .gw-table tr.hl .pos, .gw-table tr.hl .neg {{ color: var(--bg) !important; }}
@@ -300,8 +314,15 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 .gw-sw {{ display: inline-block; width: 9px; height: 9px; margin-right: 1ch; }}
 .gw-dim {{ color: var(--text-2); }}
 
+.gw-pair {{ display: grid; grid-template-columns: 1fr 1fr; gap: 0 2ch; }}
+.gw-steps {{ list-style: none; margin: 0 !important; padding: 0 !important; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  overflow: hidden; }}
+.gw-steps li {{ margin: 0 0 0 -1px !important; padding: 9px var(--pad) 13px !important; border-left: 1px solid var(--border); font-size: {FS['xs']}px;
+  line-height: 1.55; color: var(--text-2); }}
+.gw-steps b {{ display: block; font-size: {FS['sm']}px; color: var(--text); }}
 .gw-legend {{ display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: {FS['xs']}px; color: var(--text-2); padding: 6px 0 10px; }}
 .gw-legend i {{ display: inline-block; width: 10px; height: 10px; margin-right: 6px; }}
+.gw-legend i.pct {{ width: 16px; height: 14px; box-sizing: border-box; border: 1px solid {AXIS}; vertical-align: -2px; }}
 .gw-answer {{ font-size: {FS['xxl']}px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; margin: 0 0 16px; max-width: 70ch; }}
 .gw-options {{ margin: 0 0 12px; padding: 0; list-style: none; }}
 .gw-options li {{ margin: 0; padding: 0; }}
@@ -315,8 +336,21 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 /* the footer is drawn first (see app.py) and shown last */
 [data-testid="stElementContainer"]:has(.gw-foot) {{ order: 9999; }}
 
-@media (max-width: 1100px) {{ .st-key-bar .state {{ display: none; }} }}
-@media (max-width: 900px) {{
+@media (max-width: 1240px) {{
+  .st-key-bar .state {{ display: none; }}
+  .gw-pair {{ grid-template-columns: 1fr; line-height: 20px; padding: 3px 0; }}
+}}
+/* side-by-side panes take the full width each; a pair inside a pane stays a pair */
+@media (min-width: 641px) and (max-width: 1100px) {{
+  [data-testid="stColumn"]:not([class*="st-key-cmd"] *):not([data-testid="stColumn"] *) {{ flex: 1 1 100% !important; width: 100% !important;
+    min-width: 100% !important; border-left: 0; }}
+  /* five or more inputs in one row take two rows, three to a row */
+  [class*="st-key-cmd"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(5)) > [data-testid="stColumn"] {{
+    flex: 1 1 33.3% !important; width: 33.3% !important; min-width: 33.3% !important; }}
+  [class*="st-key-cmd"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(5)) > [data-testid="stColumn"]:nth-child(3n+1) {{
+    border-left: 0; }}
+}}
+@media (max-width: 1080px) {{
   [data-testid="stLayoutWrapper"]:has(> .st-key-links), [data-testid="stElementContainer"]:has(.state) {{ display: none !important; }}
   .st-key-menu {{ display: flex; align-items: flex-end; }}
   .st-key-bar {{ padding-right: 0; }}
@@ -360,12 +394,16 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   .gw-bar {{ grid-template-columns: 1fr 8ch 4ch; gap: 0 10px; }}
   .gw-bar .gw-trk {{ grid-column: 1 / -1; grid-row: 2; }}
   .gw-table {{ line-height: 32px !important; }}
+  .gw-pair {{ padding: 5px 0; white-space: normal; }}
+  .gw-table:has(.gw-pair) .rk {{ display: none; }}  /* the words need the room, and the order is the rank */
   .gw-table .wide, .gw-table tr.late {{ display: none; }}
   .gw-table-wrap:has(details[open]) .wide {{ display: table-cell; }}
   .gw-table-wrap:has(details[open]) tr.late {{ display: table-row; }}
   .gw-more {{ display: block; padding: 8px 0 2px; font-size: {FS['sm']}px; color: var(--text); }}
   .gw-more summary {{ cursor: pointer; list-style: none; display: inline-block; border: 1px solid var(--border); padding: 7px 12px; }}
   .gw-more[open] summary {{ background: var(--text); color: var(--bg); }}
+  .gw-more .less, .gw-more[open] .more {{ display: none; }} .gw-more[open] .less {{ display: inline; }}
+  .gw-more i {{ font-style: normal; color: var(--text-2); font-size: {FS['xs']}px; margin-left: 1ch; }}
   .gw-foot span {{ display: block; }}
   .gw-foot span + span::before {{ content: ""; }}
 }}

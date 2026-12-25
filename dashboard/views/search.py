@@ -70,7 +70,8 @@ ctx = context(warehouse.data_version())
 with ui.controls():
     q = st.text_input("Question", value=st.query_params.get("q", ""), max_chars=search.MAX_LEN,
                       placeholder="type a question and press Enter", icon=":material/chevron_right:", key="search_q")
-st.query_params["q"] = q
+if q != st.query_params.get("q", ""):  # rewriting the same question would add a step to the back button
+    st.query_params["q"] = q
 with top:
     if q.strip():
         ui.page("Search", "Ask about a player, a team, a season or a game in plain words.")
@@ -205,7 +206,7 @@ DIM = {"teams", "games", "games_with_target", "date"}
 TERMS = {"distance": "gap", "depth_of_target": "depth", "lg_epa_att": "epa", "epa_att": "epa",
          "rec_epa_per_target": "epa", "rush_epa_per_carry": "epa", "off_epa_play": "epa_play",
          "def_epa_play": "epa_defence"}
-PHONE = {"passing_map": {"attempts", "comp_pct", "epa_att"}, "similar": {"season", "distance"},
+PHONE = {"passing_map": {"attempts", "epa_att", "lg_epa_att"}, "similar": {"season", "distance"},
          "games": {"matchup", "score"}, "team_rank": {"off_epa_play", "def_epa_play", "net_epa_play"}}
 asked = a.chart["x" if a.chart["kind"] == "bar" else "y"] if a.chart else None
 title = a.chart["title"][0].upper() + a.chart["title"][1:] if a.chart else ""

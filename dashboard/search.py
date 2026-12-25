@@ -24,10 +24,6 @@ import pandas as pd
 import metrics
 
 MAX_LEN = 160
-EXAMPLES = ["most passing yards 2024", "Lamar Jackson EPA by season", "Mahomes deep passing 2023",
-            "best offense 2001", "Bills vs Chiefs 2021", "Allen vs Mahomes 2025",
-            "Eagles defense third down 2024", "top target share 2024", "seasons like Randy Moss 2003",
-            "top 5 rushing tds 2002", "Peyton Manning 2004", "worst defense 2024", "super bowl 2016"]
 
 # stat phrase -> (season-table column, label, format, position group it belongs to)
 STATS = {
@@ -236,7 +232,6 @@ class Answer:
     columns: list[tuple[str, str, str]] = field(default_factory=list)  # (key, label, fmt)
     chart: dict | None = None        # {"x":..., "y":..., "kind": "bar"} for the view to draw
     options: list[tuple[str, str]] = field(default_factory=list)       # (player_id or team, label)
-    suggestions: list[str] = field(default_factory=list)
     links: dict = field(default_factory=dict)
     # option player_id -> the same question with that player's full name in it
     followups: dict[str, str] = field(default_factory=dict)
@@ -468,7 +463,7 @@ def _label(pid: str, ctx: Context, row: pd.Series | None = None) -> str:
 
 
 def _unsupported(reason: str, notes: list[str] | None = None) -> Answer:
-    return Answer("unsupported", interpretation=notes or [], headline=reason, suggestions=EXAMPLES[:5])
+    return Answer("unsupported", interpretation=notes or [], headline=reason)
 
 
 def parse(question: str, ctx: Context) -> Answer:
@@ -917,18 +912,17 @@ def _player_season(pid, season, stat, ctx, notes) -> Answer:
         head = f"{name} in {season}{_so_far(season, ctx)}: {_qty(format(r[col], fmt), label)} in {_qty(str(int(r['games'])), 'games')}."
     else:
         notes.insert(0, f"Player season · {name} · {season}")
-        bits = {"QB": [("passing_yards", "pass yards", ",.0f"), ("passing_tds", "pass TD", ".0f"),
-                       ("interceptions", "INT", ".0f")],
-                "RB": [("rushing_yards", "rush yards", ",.0f"), ("rushing_tds", "rush TD", ".0f"),
-                       ("receiving_yards", "rec yards", ",.0f")]}.get(
-            group, [("receptions", "receptions", ".0f"), ("receiving_yards", "rec yards", ",.0f"),
-                    ("receiving_tds", "rec TD", ".0f")])
-        head = (f"{name} in {season}{_so_far(season, ctx)}: "
-                + ", ".join(_qty(format(r[c], f), lab) for c, lab, f in bits)
-                + f", {r['total_epa']:.1f} total EPA in {_qty(str(int(r['games'])), 'games')}.")
+        yards, tds = {"QB": (("passing_yards", "pass yards"), ("passing_tds", "pass TD")),
+                      "RB": (("rushing_yards", "rush yards"), ("rushing_tds", "rush TD"))}.get(
+            group, (("receiving_yards", "rec yards"), ("receiving_tds", "rec TD")))
+        head = (f"{name} in {season}{_so_far(season, ctx)}: {_qty(format(r[yards[0]], ',.0f'), yards[1])} and "
+                f"{_qty(format(r[tds[0]], '.0f'), tds[1])} in {_qty(str(int(r['games'])), 'games')}.")
+    # the count the headline leaves out, then the rates
+    label, count, fmt = {"QB": ("INT", "interceptions", ".0f"), "RB": ("Rec yards", "receiving_yards", ",.0f")}.get(
+        group, ("Receptions", "receptions", ".0f"))
     keys = metrics.POSITION_METRICS.get(group, ["total_epa", "epa_per_play"])
-    table = pd.DataFrame({"stat": [metrics.METRICS[k].label for k in keys],
-                          "value": [metrics.METRICS[k].fmt_value(r[k]) for k in keys]})
+    table = pd.DataFrame({"stat": [label, *(metrics.METRICS[k].label for k in keys)],
+                          "value": [format(r[count], fmt), *(metrics.METRICS[k].fmt_value(r[k]) for k in keys)]})
     return Answer("player_season", interpretation=notes, headline=head, table=table,
                   columns=[("stat", "Stat", ""), ("value", "Value", "")],
                   links={"player": pid, "season": season})
@@ -1101,12 +1095,11 @@ def _passing_map(pid, season, depth, direction, roles, ctx, notes) -> Answer:
                  for dirn in ([direction] if direction else DIRECTIONS)]
     n, c = int(asked["attempts"]), int(asked["completions"])
     caught = f"{c} of {n} completed" if passer else f"{_qty(str(c), 'receptions')} on {_qty(str(n), 'targets')}"
-    head = (f"{name} on {zone} in {season}{_so_far(season, ctx)}: {caught} for "
-            f"{_qty(format(asked['yards'], ',.0f'), 'yards')}, {asked['touchdowns']:.0f} TD, "
-            f"{asked['interceptions']:.0f} INT. EPA per {unit} {asked['epa_att']:+.2f} against the league's "
-            f"{asked['lg_epa_att']:+.2f}; {asked['comp_pct']:.1f}% complete against {asked['lg_comp_pct']:.1f}%.")
+    head = (f"{name} on {zone} in {season}{_so_far(season, ctx)}: {caught}, {asked['epa_att']:+.2f} EPA per {unit} "
+            f"against the league's {asked['lg_epa_att']:+.2f}.")
     return Answer("passing_map", interpretation=notes, headline=head, table=pd.DataFrame(rows), links=links,
                   columns=[("zone", "Zone", ""), ("attempts", f"{unit}s".capitalize(), ".0f"), ("share", "Share", ".0%"),
+                           ("yards", "Yards", ",.0f"),
                            ("comp_pct", "Comp %", ".1f"), ("lg_comp_pct", "League comp %", ".1f"),
                            ("ypa", f"Yds/{unit}", ".1f"), ("lg_ypa", f"League yds/{unit}", ".1f"),
                            ("epa_att", f"EPA/{unit}", "+.2f"), ("lg_epa_att", f"League EPA/{unit}", "+.2f"),
@@ -1156,22 +1149,20 @@ def _split_answer(who, links, entity, entity_id, season, situation, roles, ctx, 
         r = hit.iloc[0]
         plays = int(r["plays"])
         text = (f"{role} {plays:,} {one if plays == 1 else many}, {r['epa_play']:+.2f} EPA per play"
-                f"{' allowed' if role == 'defence' else ''}, {r['success']:.0f}% success, ")
-        yards = _qty(format(r["yards"], ",.0f"), "yards")
-        if role == "passing":
-            text += (f"{r['completions']:.0f} of {r['pass_attempts']:.0f} completed for {yards} after sacks, "
-                     f"{r['interceptions']:.0f} INT")
-        elif role == "receiving":
-            text += f"{_qty(format(r['completions'], '.0f'), 'receptions')} for {yards}"
-        else:
-            text += yards
-        clauses.append(f"{text}, {r['touchdowns']:.0f} TD")
+                f"{' allowed' if role == 'defence' else ''}, {r['success']:.0f}% success")
+        clauses.append(text)
     head = f"{who} {phrase} in {season}{_so_far(season, ctx)}: {'; '.join(clauses)}."
+    # a run has no completions: only a table with passes or catches in it gets the column
+    caught = [("completions", "Rec" if order == ["receiving"] else "Cmp", ",.0f")] if set(order) - {"rushing"} else []
+    if "passing" in order or entity == "team":
+        caught += [("pass_attempts", "Att", ",.0f"), ("interceptions", "INT", ".0f")]
+    if "passing" in order:
+        notes.append("yards on passing plays have sack yards subtracted")
     cols = [("label", "Situation", "")] + ([("role_label", "Role", "")] if len(order) > 1 else [])
     return Answer("split", interpretation=notes, headline=head, table=t, links=links,
                   columns=cols + [("plays", "Plays", ",.0f"), ("epa_play", "EPA/play", "+.3f"),
                                   ("success", "Success %", ".1f"), ("yards", "Yards", ",.0f"),
-                                  ("yards_play", "Yards/play", ".1f"), ("touchdowns", "TD", ".0f"), ("first_downs", "First downs", ".0f")])
+                                  ("yards_play", "Yards/play", ".1f"), ("touchdowns", "TD", ".0f"), ("first_downs", "First downs", ".0f"), *caught])
 
 
 def _player_split(pid, season, situation, roles, stat, ctx, notes) -> Answer:
@@ -1327,9 +1318,9 @@ def _similar(pid, season, ctx, notes) -> Answer:
     def line(r):
         return ", ".join(f"{format(r[c], f)} {lab[0].lower() + lab[1:]}" for c, lab, f in stats[1:])
 
-    head = (f"The season most like {name}'s {season} ({line(me)} in {_qty(str(int(me['games'])), 'games')}) is "
-            f"{first['player_name']}'s {int(first['season'])} ({line(first)} in {_qty(str(int(first['games'])), 'games')}), "
-            f"distance {first['distance']:.2f}.")
+    notes.insert(1, f"{name} {season}: {line(me)} in {_qty(str(int(me['games'])), 'games')}")
+    head = (f"The season most like {name}'s {season} is {first['player_name']}'s {int(first['season'])}: "
+            f"distance {first['distance']:.2f}, where 0 is identical.")
     return Answer("similar", interpretation=notes, headline=head, table=d,
                   columns=[("player_name", "Player", ""), ("season", "Season", "d"), ("teams", "Team", ""),
                            ("distance", "Distance", ".2f"), ("games", "G", ".0f"), *stats, ("total_epa", "Total EPA", ".1f")],

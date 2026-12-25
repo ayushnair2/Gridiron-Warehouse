@@ -29,6 +29,7 @@ PLAYER_ROLES = {"passing": "Passing", "rushing": "Rushing", "receiving": "Receiv
 TEAM_ROLES = {"offence": "Offence", "defence": "Defence"}
 PLAY_WORD = {"passing": "dropbacks", "rushing": "carries", "receiving": "targets",
              "offence": "plays", "defence": "plays faced"}
+PLAY_TERM = {"passing": "dropback", "rushing": "carries", "receiving": "target"}
 TOTALS = ["plays", "epa", "successes", "pass_attempts", "completions"]
 
 
@@ -83,6 +84,20 @@ def grouped(t: pd.DataFrame, better: int = 1) -> tuple[pd.DataFrame, pd.DataFram
     return out, out[["heading"]].rename(columns={"heading": "situation"})
 
 
+def ends(big: pd.DataFrame, plays: str) -> list[tuple[str, str, str]]:
+    """Tiles for the situations furthest above and below the league. `edge` is positive when
+    better, for a defence too. A best that is still behind the league isn't called one."""
+    hi, lo = big.loc[big["edge"].idxmax()], big.loc[big["edge"].idxmin()]
+
+    def says(r):
+        size = f"{abs(r['edge']):.3f}"
+        gap = "level with the league" if not size.strip("0.") else \
+            f"{size} EPA a play {'better' if r['edge'] > 0 else 'worse'} than the league"
+        return f"{gap}, on {r['plays']} {plays}"
+    return [("Best situation" if hi["edge"] > 0 else "Closest to the league", hi["situation"], says(hi)),
+            ("Worst situation" if lo["edge"] < 0 else "Smallest edge", lo["situation"], says(lo))]
+
+
 def render(splits: pd.DataFrame, entity: str, role: str, entity_id: str, season: int) -> None:
     t = compare(splits, entity, role, entity_id)
     if t.empty:
@@ -90,23 +105,25 @@ def render(splits: pd.DataFrame, entity: str, role: str, entity_id: str, season:
         return
     defence = role == "defence"
     rows, bold = grouped(t, -1 if defence else 1)
-    cols = [Col("situation", "Situation", left=True, phone=True), Col("plays", PLAY_WORD[role].capitalize(), phone=True),
-            Col("epa_play", "EPA/play", phone=True), Col("epa_play_diff", "vs league", phone=True),
-            Col("edge", "← worse, better →", kind="div"),
+    # a phone keeps the gap and its bar, which is what the pane is about
+    cols = [Col("situation", "Situation", left=True, phone=True), Col("plays", "Plays", phone=True, term=PLAY_TERM.get(role)),
+            Col("epa_play", "EPA/play"), Col("epa_play_diff", "vs league", phone=True),
+            Col("edge", "← worse, better →", kind="div", phone=True),
             Col("success", "Success %"), Col("success_diff", "vs league")]
     if role != "rushing":
         cols += [Col("cmp", "Cmp %"), Col("cmp_diff", "vs league")]
     table, reading = st.columns([68, 32])
     with table:
-        ui.section({**PLAYER_ROLES, **TEAM_ROLES}[role] + " by situation", "bar = [[EPA per play]] against the league")
+        ui.section({**PLAYER_ROLES, **TEAM_ROLES}[role] + " by situation",
+                   f"bar = [[EPA per play]] against the league · plays = {PLAY_WORD[role]}" if role in PLAY_TERM else
+                   "bar = [[EPA per play]] against the league")
         ui.table(rows, cols, bold=bold)
     with reading:
         ui.section("Reading the splits")
         big = rows.dropna(subset=["edge"])
         if len(big) > 1:
-            ends = [("Best situation", big.loc[big["edge"].idxmax()]), ("Worst situation", big.loc[big["edge"].idxmin()])]
-            ui.stat_tiles([(label, r["situation"], f"{r['epa_play_diff']} EPA a play against the league, on "
-                            f"{r['plays']} {PLAY_WORD[role]}") for label, r in ends])
+            ui.stat_tiles(ends(big, PLAY_WORD[role]))
+            ui.note(f"Picked from situations with at least {SMALL} {PLAY_WORD[role]}.")
         who = f"all {TEAM_ROLES[role].lower()}s" if entity == "team" else f"all {PLAY_WORD[role]}"
         ui.note("Defence rows are what the opponents did, so below the league is better. The bars are turned to match: "
                 "**right, in blue, is better than the league**; left, in orange, is worse." if defence else

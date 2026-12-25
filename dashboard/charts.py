@@ -31,7 +31,8 @@ def spread(values: list[float], gap: float) -> list[float]:
 
 def cumulative(d: pd.DataFrame, named: list[str], last: int, y_title: str, height: int = 300) -> alt.LayerChart:
     """Running totals as step lines: `named` ids bright and labelled at the end (the first is
-    the subject), the rest a grey field. `d` has id, name, week and cum."""
+    the subject), the rest a grey field. Two names mean the subject against the best of the
+    others, and the label says so. `d` has id, name, week and cum."""
     tip = [alt.Tooltip("name:N", title="Player"), alt.Tooltip("week:Q", title="Through week"),
            alt.Tooltip("cum:Q", title=y_title, format=".1f")]
     x, y = week_axis(last), alt.Y("cum:Q", title=y_title, axis=alt.Axis(tickCount=6))
@@ -46,9 +47,16 @@ def cumulative(d: pd.DataFrame, named: list[str], last: int, y_title: str, heigh
     ends = front[front["week"] == last].sort_values("cum", ascending=False)
     ends = ends.assign(at=spread(ends["cum"].tolist(), 0.075 * ((d["cum"].max() - d["cum"].min()) or 1)),
                        text=[f"{n.split(' ', 1)[-1]} {v:.0f}" for n, v in zip(ends["name"], ends["cum"])])
-    labels = alt.Chart(ends).mark_text(align="left", dx=6).encode(x="week:Q", y="at:Q", text="text:N")
+    if len(named) == 2 and len(ends) == 2:
+        subject = ends.set_index("id").at[named[0], "cum"]
+        ends["text"] = [t if i == named[0] else f"{'best' if v >= subject else 'next'}: {t}"
+                        for i, v, t in zip(ends["id"], ends["cum"], ends["text"])]
+    # labels are pushed apart where lines finish together, so a thin leader ties each to its own line
+    leaders = alt.Chart(ends).mark_rule(color=theme.FIELD, xOffset=2, x2Offset=17).encode(
+        x="week:Q", x2="week:Q", y="cum:Q", y2="at:Q")
+    labels = alt.Chart(ends).mark_text(align="left", dx=21).encode(x="week:Q", y="at:Q", text="text:N")
     zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=theme.AXIS).encode(y="y:Q")
-    return (field + zero + lines + labels).properties(height=height)
+    return (field + zero + lines + leaders + labels).properties(height=height)
 
 
 def legend_html(items: list[tuple[str, str]], note: str = "") -> str:
@@ -83,15 +91,19 @@ def scatter(d: pd.DataFrame, x: str, y: str, x_title: str, y_title: str, color: 
         x=xs, y=ys, color=alt.Color(f"{color}:N", scale=None), tooltip=tooltip)
     if select is not None:
         dots = dots.add_params(select)
-    text = base.transform_filter(f"datum['{label}'] != ''").mark_text(
-        align="left", dx=8, dy=-6, fontSize=13, color=theme.TEXT).encode(x=xs, y=ys, text=f"{label}:N")
+    # a name near the right edge runs back over the plot, or it would be cut off
+    edge = d[x].min() + 0.85 * (d[x].max() - d[x].min())
+    named = base.transform_filter(f"datum['{label}'] != ''")
+    text = [named.transform_filter(f"datum['{x}'] {side} {edge}").mark_text(
+        align=align, dx=dx, dy=-6, fontSize=13, color=theme.TEXT).encode(x=xs, y=ys, text=f"{label}:N")
+        for side, align, dx in (("<=", "left", 8), (">", "right", -8))]
     med = alt.Chart(pd.DataFrame({"x": [mx], "y": [my], "t": ["median"]}))
     rule = dict(color=theme.TEXT_2, strokeDash=[4, 4], opacity=0.6)
     vline = med.mark_rule(**rule).encode(x="x:Q")
     hline = med.mark_rule(**rule).encode(y="y:Q")
     vtag = med.mark_text(align="left", baseline="top", dx=4, dy=2, fontSize=13, color=theme.TEXT_2).encode(
         x="x:Q", y=alt.value(0), text="t:N")
-    layers = [vline, hline, vtag, dots, text]
+    layers = [vline, hline, vtag, dots, *text]
     return alt.layer(*layers).properties(height=height)
 
 

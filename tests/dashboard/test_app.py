@@ -21,6 +21,7 @@ PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py"
          "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
          "views/methods.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
+REPO = "https://github.com/ayushnair2/Gridiron-Warehouse"
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
                      "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes"]
@@ -252,7 +253,8 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     totals = _season_totals()
     team_games = _team_games()
     games = _games(team_games)
-    return {"team_games": team_games, "player_games": _player_games(totals), "games": games,
+    player_games = _player_games(totals)
+    return {"team_games": team_games, "player_games": player_games, "games": games,
             "game_plays": _game_plays(games), "passing_zones": _passing_zones(totals),
             "splits": _splits(totals), "receiver_usage": _receiver_usage(totals),
             "similar_seasons": _similar(totals),
@@ -388,6 +390,21 @@ def _words(at) -> str:
     return " ".join(unescape(re.sub(r"<[^>]+>", " ", text)).replace("**", "").split())
 
 
+def _pane(at, title: str) -> str:
+    """The visible text of one pane: no footer, no hidden definitions, no other pane."""
+    parts = [""]
+    for m in at.markdown:
+        if "<style>" in m.value or "gw-foot" in m.value:
+            continue
+        if 'class="gw-section' in m.value:
+            parts.append("")
+        shown = re.sub(r'<span class="gw-tip".*?</span>', "", m.value)
+        parts[-1] += " " + unescape(re.sub(r"<[^>]+>", " ", shown))
+    found = [t for t in (" ".join(x.split()) for x in parts) if t.startswith(title)]
+    assert len(found) == 1, (title, [x[:40] for x in parts])
+    return found[0]
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_every_page_renders(run_app, page):
     at = run_app(page, params={"player": ALLEN})
@@ -401,6 +418,16 @@ def test_explorer_shades_against_the_qualified_group_and_states_it(run_app):
     assert 'class="gw-table"' in html
     # the kicker states the comparison group and its qualifier above the data
     assert "qualified (14 attempts per team game)" in html
+
+
+@pytest.mark.parametrize("key", ["ex_x_QB", "ex_y_QB"])
+def test_explorer_plots_a_stat_against_itself(run_app, key):
+    at = run_app("views/explorer.py")
+    other = at.selectbox(key="ex_y_QB" if key == "ex_x_QB" else "ex_x_QB").value
+    at.selectbox(key=key).set_value(other).run()
+    assert not _errors(at), _errors(at)
+    assert at.selectbox(key="ex_x_QB").value == at.selectbox(key="ex_y_QB").value
+    assert "Josh Allen" in _pane(at, "Leaderboard")
 
 
 def test_explorer_empty_result_shows_a_message(run_app):
@@ -505,6 +532,27 @@ def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_
     assert "only 65%–88% of the time" in captions
 
 
+def test_projections_hide_small_samples_and_floor_touchdowns(run_app, monkeypatch):
+    real = _warehouse
+    def small():
+        d = real()
+        p = d["PLAYER_PROJECTIONS"]
+        extra = p[p["PLAYER_ID"] == ALLEN].assign(PLAYER_ID="QB1", GAMES_TO_DATE=2, TOTAL_TDS=1.0, PROJ_TDS_TOTAL=3.0,
+                                                  PROJ_TDS_TOTAL_LO=-2.0, PROJ_TDS_TOTAL_HI=6.0)
+        d["PLAYER_PROJECTIONS"] = pd.concat([p, extra], ignore_index=True)
+        return d
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", small)
+    at = run_app("views/projections.py")
+    every = _pane(at, "Every projection")
+    assert "Josh Allen" in every and "Passer 1" not in every  # full names, and two games is under the floor
+    assert "1 of 2 quarterbacks: those with 4 or more games" in every
+    at.slider(key="proj_games").set_value(1).run()
+    every = _pane(at, "Every projection")
+    assert "Passer 1" in every and "1.0–6.0" in every and "-2.0 to 6.0" not in every
+    assert "Touchdowns already scored can't be lost" in every
+    assert 'href="methods"' in _html(at)
+
+
 def test_mvp_race_warns_about_non_quarterback_estimates(run_app):
     at = run_app("views/awards.py")
     at.segmented_control(key="award").set_value("MVP").run()
@@ -526,8 +574,16 @@ def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
     html = _html(at)
     assert "data updated" in html and "Dec 23, 2026 08:54 UTC" in html
     assert "Passing yards" in html and "Josh Allen" in html
-    assert "MVP race" in html and "model estimates" in html
+    assert "model estimates as of week 15" in _pane(at, "MVP race")
+    for award in ("Offensive player", "Offensive rookie"):
+        assert "Model est." in _pane(at, award) and "60.0%" in _pane(at, award)
+    # the runner-up's bar is as long as its chance, not as long as its share of the leader's
+    assert "width:30.0%" in html.split("Offensive rookie")[1].split("Team board")[0]
+    assert "nflverse play-by-play → Snowflake → dbt → this app" in _words(at)
+    assert 'href="methods"' in html and f'href="{REPO}"' in html.split("gw-foot gw-bleed")[-1].split("</div>", 1)[1]
     # Passer 0 jumps in the last four weeks and must lead the risers
+    assert "regular role in that same span" in _pane(at, "Rising")
+    assert re.search(r"[+-]\d\.\d{3} → [+-]\d\.\d{3}", _pane(at, "Rising"))
     risers = html.split("Rising")[1]
     assert re.search(r'player\?player=[^"]+"[^>]*>([^<]+)</a>', risers).group(1) == "Passer 0"
 
@@ -563,7 +619,10 @@ def test_team_page_has_tiles_trend_and_top_players(run_app):
     html = _html(at)
     assert "Defence EPA / play allowed" in html and "of 8" in html
     assert "Passer 0" in html  # KC players listed under their main team
-    assert "allowed" in _words(at)
+    # the note itself: the tile above is labelled "allowed" whether or not anything explains it
+    notes = " ".join(m.value for m in at.markdown if 'class="gw-note"' in m.value)
+    assert "offensive EPA per play in the same games (EPA allowed), so lower is better" in re.sub(
+        r'<span class="gw-tip".*?</span>|<[^>]+>', "", unescape(notes))
 
 
 def test_a_team_goes_by_its_name_of_the_season(run_app):
@@ -604,9 +663,20 @@ def test_award_races_label_estimates_and_show_factors(run_app):
     at = run_app("views/awards.py")
     assert not _errors(at), _errors(at)
     html = _html(at)
-    assert "percentages are model estimates" in html and "Model estimate" in html
-    assert "EPA vs position" in html  # main factors column
+    kicker = next(m.value for m in at.markdown if "gw-kicker" in m.value and "<style>" not in m.value)
+    assert "percentages are model estimates" in kicker
+    why = _pane(at, "Why")
+    assert "Model est." in why
+    # words, not signs on a label: the fake field's best and worst EPA, and a team that wins 70%
+    assert "+ high EPA" in why and "Biggest drag" in why and "− low EPA" in why
+    assert "nothing much" in why  # the first candidate has nothing pulling against it
     assert "Small sample" in _words(at)
+
+
+def test_award_page_says_why_the_model_is_used_over_a_simple_rule(run_app):
+    # the fake EPA ranking never wins a count, so the page must not claim that it does
+    trust = _pane(run_app("views/awards.py"), "How far to trust it")
+    assert "The model did at least as well on every count here" in trust and "1.40 against 1.50" in trust
 
 
 def test_opoy_says_its_top_pick_is_right_less_often_than_the_older_model(run_app):
@@ -636,6 +706,8 @@ def test_methods_has_backtests_and_the_regression(run_app):
     assert not _errors(at), _errors(at)
     html = _html(at)
     assert "Ridge MAE" in html and "Winner 1st" in html and "Slope" in html
+    built = _pane(at, "How it's built")
+    assert "Snowflake" in built and "dbt tests each table" in built and "2025–2026" in built
 
 
 def test_search_without_a_question_offers_examples(run_app):

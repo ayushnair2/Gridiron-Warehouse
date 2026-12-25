@@ -17,6 +17,27 @@ def older_model(races: pd.DataFrame) -> bool:
     return not mvp.empty and (mvp["POSITION_GROUP"] == "QB").all()
 
 
+def why_model(full: pd.Series, live: pd.Series | None) -> str:
+    """Why the model is shown although ranking by EPA alone beats it on some counts: the counts themselves.
+
+    `full` is the award's full-season backtest row, `live` the row for the latest tested week.
+    """
+    rows = [("full seasons", full)] + ([(f"week {int(live['WEEK'])}", live)] if live is not None else [])
+    lost = [f"from {when} it had the winner {place} more often ({int(r[f'{k}_EPA'])} of {int(r['SEASONS'])} against {int(r[f'{k}_MODEL'])})"
+            for when, r in rows for k, place in (("TOP1", "first"), ("TOP3", "in its top 3")) if r[f"{k}_EPA"] > r[f"{k}_MODEL"]]
+    won = [f"from {when} the winner was {place} more often ({int(r[f'{k}_MODEL'])} of {int(r['SEASONS'])} against {int(r[f'{k}_EPA'])})"
+           for when, r in rows[::-1] for k, place in (("TOP3", "in its top 3"), ("TOP1", "its first pick")) if r[f"{k}_MODEL"] > r[f"{k}_EPA"]]
+    m, e = full["LOGLOSS_MODEL"], full["LOGLOSS_EPA"]
+    if m < e:
+        won.insert(0, f"on full seasons its [[log loss]] is lower ({m:.2f} against {e:.2f})")
+    text = "**Why not just rank by EPA?** "
+    if not won:
+        return text + "On these counts the simple rule did at least as well as the model."
+    if lost:
+        return text + f"The simple rule does win on some counts: {'; '.join(lost)}. The model is used because {' and '.join(won[:2])}."
+    return text + f"The model did at least as well on every count here, and {won[0]}."
+
+
 def opoy_note(backtest: pd.DataFrame) -> str:
     """Says the OPOY model's first pick is right less often than the older model's, while that is so."""
     row = backtest[backtest["AWARD"] == "OPOY"]
