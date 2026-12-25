@@ -72,7 +72,7 @@ def _plays(wps, *, qtr=None, clock=None, scores=None, text="(1:00) 1-A.Runner up
 
 @pytest.mark.parametrize("home, away, end", [(24, 20, 1.0), (20, 24, 0.0), (20, 20, 0.5)])
 def test_line_ends_at_the_result(home, away, end):
-    line = gp.wp_line(_plays([0.55, 0.6, 0.7], final=end), home, away)
+    line = gp.wp_line(_plays([0.55, 0.6, 0.7], final=0.93), home, away)  # the score settles it, not the last estimate
     assert len(line) == 4
     last = line.iloc[-1]
     assert last["is_final"] and last["home_wp"] == end and last["elapsed_seconds"] == 900
@@ -101,9 +101,28 @@ def test_biggest_plays_are_ranked_and_numbered():
 def test_badges_do_not_overlap_at_phone_width():
     p = _plays([0.5, 0.4, 0.3, 0.2, 0.1, 0.05], qtr=[4] * 6, clock=[30, 25, 20, 15, 10, 5], final=0.0)
     big = gp.biggest_plays(gp.wp_line(p, 20, 24))
-    ys = sorted(gp._place(big, 0, 3600))
+    at = gp._place(big, 0, 3600)
+    ys = sorted(y for _, y in at)
     assert all(b - a >= 0.0799 for a, b in zip(ys, ys[1:]))
     assert min(ys) >= -0.02 and max(ys) <= 1.02
+    # beside the end of the line, not over it, in the order of the points they mark
+    assert all(x > 3600 for x, _ in at)
+    by_height = big.assign(y=[y for _, y in at]).sort_values("home_wp_after")
+    assert by_height["y"].is_monotonic_increasing
+
+
+def test_an_early_badge_stays_with_its_play():
+    p = _plays([0.5, 0.7, 0.72, 0.4], qtr=[1, 2, 3, 4], clock=[800, 700, 600, 20])
+    big = gp.biggest_plays(gp.wp_line(p, 24, 20))
+    beside = [x > 3600 for x, _ in gp._place(big, 0, 3600)]
+    assert beside == (big["elapsed_seconds"] > 3600 - 264).tolist() and set(beside) == {True, False}
+
+
+@pytest.mark.parametrize("home, away, says", [(24, 20, "Bills win"), (20, 24, "Jets win"), (20, 20, "Tie")])
+def test_chart_says_who_won_where_the_line_ends(home, away, says):
+    line = gp.wp_line(_plays([0.5, 0.6]), home, away)
+    spec = str(gp.wp_chart(line, gp.biggest_plays(line), "Bills", "Jets").to_dict())
+    assert f"'t': '{says}'" in spec
 
 
 def test_chart_names_both_sides_and_every_period():
@@ -143,7 +162,7 @@ def test_box_scores():
 
 
 def _game(**kw):
-    return pd.Series({"game_id": "g", "game_type": "REG", "home_team": "BUF", "away_team": "NYJ", "home_score": 24,
+    return pd.Series({"game_id": "2026_13_NYJ_BUF", "game_type": "REG", "home_team": "BUF", "away_team": "NYJ", "home_score": 24,
                       "away_score": 20, "overtime": False, "has_plays": True, "gameday": "2026-12-06"} | kw)
 
 
@@ -159,6 +178,12 @@ def test_scoreline_and_slate_mark_the_winner_and_escape_names():
     slate = gp.slate_html([_game(has_plays=False)], names, ["games?game=g"], {})
     assert '<span class="won">Bills</span><span class="p won">24</span>' in slate
     assert "&lt;b&gt;Jets" in slate and "BUF by 4 · Sun 6 Dec 2026 · no play-by-play" in slate
+
+
+def test_a_result_uses_the_code_of_its_time():
+    g = _game()
+    g["game_id"], g["home_team"] = "1999_01_NYJ_STL", "LA"
+    assert gp.result_text(g) == "STL by 4"
 
 
 # --- the page ---------------------------------------------------------------------

@@ -13,6 +13,7 @@ import altair as alt
 import pandas as pd
 
 import theme
+from charts import spread
 
 ROUNDS = {"WC": "Wild Card round", "DIV": "Divisional round", "CON": "Conference championships",
           "SB": "Super Bowl"}
@@ -102,7 +103,7 @@ def wp_line(plays: pd.DataFrame, home_score: float, away_score: float) -> pd.Dat
     # a clock that ran out ends the line at the end of its period; a winning score in
     # overtime ends it on the play itself
     sudden = last["qtr"] > 4 and not tied
-    final = {"qtr": last["qtr"], "home_wp": last["home_wp_after"],
+    final = {"qtr": last["qtr"], "home_wp": 0.5 if tied else float(home_score > away_score),
              "elapsed_seconds": last["elapsed_seconds"] + (0 if sudden else last["quarter_seconds_remaining"]),
              "quarter_seconds_remaining": last["quarter_seconds_remaining"] if sudden else 0,
              "home_score_before": home_score, "away_score_before": away_score, "is_final": True}
@@ -128,17 +129,30 @@ def points_moved(swing: float) -> str:
     return f"{n} point{'' if n == 1 else 's'}"
 
 
-def _place(big: pd.DataFrame, start: float, end: float) -> list[float]:
-    """Heights for the number badges so that none overlap at phone width."""
-    dx, dy = 22 / 300 * (end - start), 0.08  # a badge's size there, in seconds and probability
-    placed: list[tuple[float, float]] = []
-    for _, r in big.iterrows():
+def _place(big: pd.DataFrame, start: float, end: float) -> list[tuple[float, float]]:
+    """Where each number badge sits, in seconds and probability, so that none overlap at phone width.
+
+    A badge stands over or under its own play. Plays in the last few minutes crowd together, and
+    their badges would hide how the line ends: those stand to the right of it, in the order of
+    the heights they point to, each with a line back to its play.
+    """
+    dx, dy = 22 / 300 * (end - start), 0.08  # a badge's size there
+    late = big["elapsed_seconds"] > end - dx
+    placed: dict[int, tuple[float, float]] = {}
+    for i, r in big[~late].iterrows():
         way = 1 if r["swing"] > 0 else -1
         tries = [r["home_wp_after"] + s * k * dy for k in range(1, 14) for s in (way, -way)]
         free = [y for y in tries if -0.02 <= y <= 1.02
-                and all(abs(r["elapsed_seconds"] - a) >= dx or abs(y - b) >= dy for a, b in placed)]
-        placed.append((r["elapsed_seconds"], free[0] if free else r["home_wp_after"]))
-    return [y for _, y in placed]
+                and all(abs(r["elapsed_seconds"] - a) >= dx or abs(y - b) >= dy for a, b in placed.values())]
+        placed[i] = (r["elapsed_seconds"], free[0] if free else r["home_wp_after"])
+    beside = big[late].sort_values(["home_wp_after", "elapsed_seconds"], ascending=[False, True])
+    ys = spread(beside["home_wp_after"].tolist(), dy)
+    if ys:  # pushed apart downwards; if that ran off the foot of the chart, close up from there
+        ys[-1] = max(ys[-1], 0)
+        for k in range(len(ys) - 2, -1, -1):
+            ys[k] = max(ys[k], ys[k + 1] + dy)
+    placed |= {i: (end + 0.9 * dx, y) for i, y in zip(beside.index, ys)}
+    return [placed[i] for i in big.index]
 
 
 def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height: int = 460) -> alt.LayerChart:
@@ -162,7 +176,10 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
     starts = {q: ends[q - 1] if q > 1 else 0 for q in ends}
     mids = {(starts[q] + min(ends[q], stop)) / 2: quarter(q) for q in ends}
 
-    x = alt.X("elapsed_seconds:Q", title=None, scale=alt.Scale(domain=[0, 1.02 * stop], nice=False),
+    # badges for the last plays stand beside the end of the line
+    places = _place(big, 0, stop)
+    x = alt.X("elapsed_seconds:Q", title=None,
+              scale=alt.Scale(domain=[0, (1.11 if any(at > stop for at, _ in places) else 1.02) * stop], nice=False),
               axis=alt.Axis(values=list(mids), labelOverlap=False, labelExpr="{%s}[datum.value]" % ",".join(
                   f"'{m:g}': '{name}'" for m, name in mids.items())))
     y = alt.Y("home_wp:Q", title=None, scale=alt.Scale(domain=[-0.12, 1.12], nice=False),
@@ -174,8 +191,16 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
     even = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(color=theme.TEXT_2).encode(y="y:Q")
     # the names sit above and below the 0-100% range, where the line never runs
     sides = alt.Chart(pd.DataFrame({"x": [0, 0], "y": [1.07, -0.07], "t": [
-        f"↑ {home} more likely to win", f"↓ {away} more likely to win"]})).mark_text(
+        f"{arrow} {side} more likely{' to win' if len(side) <= 9 else ''}" for arrow, side in (("↑", home), ("↓", away))]})).mark_text(
         align="left", dx=6, fontSize=14, fontWeight="bold", color=theme.TEXT).encode(x="x:Q", y="y:Q", text="t:N")
+    # (a longer name leaves "to win" out, or it would meet the result on a phone)
+    # how it ended, in the same rows at the other end, and a dot where the line stops
+    ended = d[d["is_final"]].tail(1)[["elapsed_seconds", "home_wp"]]
+    result = ended["home_wp"].iloc[0]
+    ended = ended.assign(y=-0.07 if result == 0 else 1.07, t="Tie" if result == 0.5 else f"{home if result else away} win")
+    finish = [alt.Chart(ended).mark_circle(size=90, color=theme.TEXT, opacity=1).encode(x="elapsed_seconds:Q", y="home_wp:Q"),
+              alt.Chart(ended).mark_text(align="right", fontSize=14, fontWeight="bold", color=theme.TEXT).encode(
+                  x=alt.value(alt.expr("width")), y="y:Q", text="t:N")]
 
     hover = alt.selection_point(name="wp_hover", nearest=True, on="pointerover", clear="pointerout",
                                 encodings=["x"], empty=False)
@@ -188,23 +213,23 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
         tooltip=[alt.Tooltip("when:N", title="Time"), alt.Tooltip("score:N", title="Score"),
                  alt.Tooltip("home_wp:Q", title=home, format=".0%"),
                  alt.Tooltip("away_wp:Q", title=away, format=".0%")]).add_params(hover)
-    layers = [fill, periods, even, sides, curve, points]
+    layers = [fill, periods, even, sides, curve, *finish, points]
 
     if not big.empty:
         b = big.copy()
-        b["badge_y"] = _place(b, 0, stop)
+        b["badge_x"], b["badge_y"] = zip(*places)
         b["when"] = [f"{quarter(q)} {clock(s)}" for q, s in zip(b["qtr"], b["quarter_seconds_remaining"])]
         b["score"] = [score_text(away, a, home, h) for a, h in zip(b["away_score_before"], b["home_score_before"])]
         b["moved"] = [f"{points_moved(s)} toward {home if s > 0 else away}" for s in b["swing"]]
         tip = [alt.Tooltip("when:N", title="Time"), alt.Tooltip("text:N", title="Play"),
                alt.Tooltip("score:N", title="Score before"), alt.Tooltip("moved:N", title="Moved")]
         marks = alt.Chart(b).encode(x=alt.X("elapsed_seconds:Q"), tooltip=tip)
+        badges = alt.Chart(b).encode(x=alt.X("badge_x:Q"), y="badge_y:Q", tooltip=tip)
         layers += [
-            marks.mark_rule(color=theme.TEXT_2, strokeWidth=1).encode(y="home_wp_after:Q", y2="badge_y:Q"),
+            marks.mark_rule(color=theme.TEXT_2, strokeWidth=1).encode(x2="badge_x:Q", y="home_wp_after:Q", y2="badge_y:Q"),
             marks.mark_rule(color=theme.TEXT, strokeWidth=6).encode(y="home_wp:Q", y2="home_wp_after:Q"),
-            marks.mark_square(size=440, color=theme.TEXT, opacity=1, stroke=theme.BG, strokeWidth=2).encode(y="badge_y:Q"),
-            marks.mark_text(fontSize=14, fontWeight="bold", color=theme.BG, baseline="middle").encode(
-                y="badge_y:Q", text="number:Q"),
+            badges.mark_square(size=440, color=theme.TEXT, opacity=1, stroke=theme.BG, strokeWidth=2),
+            badges.mark_text(fontSize=14, fontWeight="bold", color=theme.BG, baseline="middle").encode(text="number:Q"),
         ]
     return alt.layer(*layers).properties(height=height)
 
@@ -350,5 +375,6 @@ def player_box(rows: pd.DataFrame, role: str) -> pd.DataFrame:
 
 def result_text(g) -> str:
     margin = int(g.home_score - g.away_score)
-    text = f"{g.home_team if margin > 0 else g.away_team} by {abs(margin)}" if margin else "Tie"
+    away, home = g.game_id.split("_")[2:]  # the id keeps the codes of the time: STL, not LA
+    text = f"{home if margin > 0 else away} by {abs(margin)}" if margin else "Tie"
     return text + (" (OT)" if g.overtime else "")

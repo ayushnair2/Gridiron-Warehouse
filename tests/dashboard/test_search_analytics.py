@@ -144,7 +144,7 @@ def test_early_season_leaders_and_players():
 
 def test_team_ranking_counts_that_seasons_teams():
     a = ask("best offense 1999")
-    assert "31 teams" in interp(a) and "current names" in interp(a) and a.table.iloc[0]["team"] == "LA"
+    assert "31 teams" in interp(a) and "shown by their 1999 names" in interp(a) and a.table.iloc[0]["name"] == "St. Louis Rams" and a.table.iloc[0]["team"] == "LA"
     assert "32 teams" in interp(ask("best offense 2024"))
 
 

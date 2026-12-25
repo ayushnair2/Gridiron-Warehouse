@@ -392,3 +392,37 @@ def test_a_rate_cannot_be_per_game():
 
 def test_per_game_needs_a_stat():
     assert "Say which stat" in ask("most per game 2024").headline
+
+
+# --- a position without a stat, and awards ---------------------------------------------
+
+@pytest.mark.parametrize("q", ["best quarterback 2024", "who was the best quarterback in 2024", "best qb 2024"])
+def test_best_at_a_position_reads_as_total_epa_and_says_so(q):
+    a = ask(q)
+    assert a.kind == "leaders" and a.table.iloc[0]["player_name"] == "Lamar Jackson"
+    assert a.table["total_epa"].is_monotonic_decreasing and set(a.table["group"]) == {"QB"}
+    assert "total EPA · 2024" in interp(a) and "read as most total EPA" in interp(a)
+
+
+def test_best_running_back_and_the_current_season():
+    a = ask("best running back 2024")
+    assert set(a.table["group"]) == {"RB"} and "led RBs in total EPA" in a.headline and "'best running back'" in interp(a)
+    a = ask("who is the best quarterback")
+    assert a.links["season"] == 2025 and "no season given" in interp(a)
+    assert ask("best quarterback ever").kind == "unsupported"
+    assert "completion %" in interp(ask("best completion percentage qb 2024"))  # a named stat still wins
+
+
+@pytest.mark.parametrize("q, award", [
+    ("mvp 2025", "MVP"), ("who will win mvp", "MVP"), ("mvp odds", "MVP"), ("most valuable player", "MVP"), ("opoy", "OPOY"),
+    ("who will win offensive player of the year", "OPOY"), ("oroy 2025", "OROY"), ("offensive rookie of the year 2025", "OROY")])
+def test_award_questions_point_to_award_races_without_a_number(q, award):
+    a = ask(q)
+    assert a.kind == "award" and a.links == {"award": award} and "Award Races" in a.headline
+    assert "%" not in a.headline and a.table is None and "not used" not in interp(a)
+
+
+def test_awards_the_site_does_not_cover():
+    assert "past winners aren't held" in ask("mvp 2023").headline
+    assert ask("defensive rookie of the year").kind == ask("defensive player of the year").kind == "unsupported"
+    assert ask("super bowl mvp 2023").kind == "unsupported"

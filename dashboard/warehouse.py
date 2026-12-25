@@ -212,15 +212,25 @@ def latest_snapshot(table: str) -> pd.DataFrame:
     return pd.DataFrame() if df is None else df
 
 
+def stamp(ts) -> str:
+    """The one way a time of day is printed on this site."""
+    return f"{pd.Timestamp(ts):%-d %b %Y, %H:%M} UTC"
+
+
 def snapshot_caption(df: pd.DataFrame) -> str:
+    """The model run behind a page. A date only: the footer has the page's one time of day."""
     r = df.iloc[0]
     return (f"{int(r['SEASON'])} season as of week {int(r['AS_OF_WEEK'])} · "
-            f"model {r['MODEL_VERSION']} · published {pd.Timestamp(r['RUN_TS']):%Y-%m-%d %H:%M} UTC")
+            f"model {r['MODEL_VERSION']} · published {pd.Timestamp(r['RUN_TS']):%-d %b %Y}")
 
 
 @st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
 def _season_table(version: str) -> pd.DataFrame:
-    return metrics.prepare(_lower(dataset("season_totals")))
+    s = metrics.prepare(_lower(dataset("season_totals")))
+    # links and joins use the franchise's current code; what a page prints is that season's
+    for col in ("teams", "last_team"):
+        s[f"{col}_then"] = [team_then(t, y) for t, y in zip(s[col], s["season"])]
+    return s
 
 
 def season_table() -> pd.DataFrame:
@@ -299,6 +309,20 @@ def teams_in(season: int) -> pd.DataFrame:
 
 
 @st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
+def _codes_then(version: str) -> dict[tuple[str, int], str]:
+    """(team, season) -> the code the team used then, where it wasn't today's. Game ids keep it."""
+    g = team_games().drop_duplicates(["team", "season"])
+    then = [i.split("_")[3 if h == t else 2] for t, h, i in zip(g["team"], g["home_team"], g["game_id"])]
+    return {(t, int(y)): c for t, y, c in zip(g["team"], g["season"], then) if c != t}
+
+
+def team_then(codes: str, season: int) -> str:
+    """Team codes as they were in that season, for display: "LA/SF" in 1999 is "STL/SF"."""
+    old = _codes_then(data_version())
+    return "/".join(old.get((t, int(season)), t) for t in codes.split("/"))
+
+
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
 def _team_games(version: str) -> pd.DataFrame:
     g = _lower(dataset("team_games"))
     opp = g[["game_id", "team", "plays", "total_epa", "success_rate"]].rename(columns={
@@ -345,7 +369,6 @@ def data_date() -> str:
         m = snapshot_status().manifest
         if m is None:
             return "No data loaded"
-        return (f"Data through week {m['week']} of {m['season']}, exported "
-                f"{pd.Timestamp(m['exported_at']):%Y-%m-%d %H:%M} UTC")
+        return f"Data through week {m['week']} of {m['season']}, exported {stamp(m['exported_at'])}"
     updated = last_updated()
-    return "No data loaded" if updated is None else f"Data updated {updated:%Y-%m-%d %H:%M} UTC"
+    return "No data loaded" if updated is None else f"Data updated {stamp(updated)}"

@@ -2,7 +2,7 @@
 
 Percentile tints compare each value with the NFL-qualified players at the position
 that season, whatever the filters show, so a cell's colour doesn't change when the
-team filter does. Names link to the player page; clicking a dot opens it too.
+team filter does. Names link to the player page; a dot names its player and offers the same link.
 """
 
 import altair as alt
@@ -14,7 +14,7 @@ import components as ui
 import metrics
 import theme
 from components import Col
-from warehouse import season_table, teams
+from warehouse import season_table, team_then, teams
 
 DEFAULT_XY = {"QB": ("epa_per_dropback", "pass_yds_pg"), "RB": ("rush_epa_per_carry", "rush_yds_pg"),
               "WR": ("rec_epa_per_target", "targets_pg"), "TE": ("rec_epa_per_target", "targets_pg")}
@@ -38,7 +38,8 @@ with ui.controls():
     c = st.columns([1, 1.7, 1.7, 1.8, 1.7, 1.7], vertical_alignment="bottom")
 season = c[0].selectbox("Season", sorted(seasons["season"].unique(), reverse=True), key="ex_season")
 group = c[1].segmented_control("Position", metrics.GROUPS, default="QB", key="ex_group") or "QB"
-team_filter = c[2].multiselect("Team", sorted(team_info.index), placeholder="All teams", key="ex_team")
+team_filter = c[2].multiselect("Team", sorted(team_info.index), placeholder="All teams", key="ex_team", wrap=True,
+                              format_func=lambda t: team_then(t, season))
 vol_col, rate = metrics.QUALIFIER[group]
 min_rate = c[3].slider(f"Min. {vol_col} per team game", 0.0, round(rate * 3, 2), rate, step=rate / 8,
                        key=f"ex_min_{group}", help=f"NFL qualifier: {metrics.qualifier_text(group)}")
@@ -68,7 +69,7 @@ if shown.empty:
 
 # --- scatter -------------------------------------------------------------------
 better = f"{'Up' if up[y_key] else 'Down'} and {'right' if up[x_key] else 'left'} is better"
-ui.section(f"{label_of[y_key]} against {label_of[x_key]}", f"{better} · dashed lines are the middle player")
+ui.section(f"{label_of[y_key]} against {label_of[x_key]}", f"{better} · dashed lines are the middle player · select a dot to name it")
 
 d = shown.dropna(subset=[x_key, y_key]).copy()
 named = charts.standouts(d, x_key, y_key, MAX_LABELS, up[x_key], up[y_key])
@@ -99,8 +100,8 @@ def axis_title(k):
     return label_of[k] + ("" if up[k] else " (lower is better)")
 
 
-pick = alt.selection_point(fields=["player_id"], name="pick")
-tip = [alt.Tooltip("player_name:N", title="Player"), alt.Tooltip("teams:N", title="Team"),
+pick = alt.selection_point(fields=["player_id"], name="pick", nearest=True)  # a dot is too small for a thumb
+tip = [alt.Tooltip("player_name:N", title="Player"), alt.Tooltip("teams_then:N", title="Team"),
        alt.Tooltip("games:Q", title="Games"), alt.Tooltip(f"{vol_col}:Q", title=vol_col.capitalize()),
        alt.Tooltip(f"{x_key}:Q", title=label_of[x_key], format=metrics.METRICS[x_key].fmt),
        alt.Tooltip(f"{y_key}:Q", title=label_of[y_key], format=metrics.METRICS[y_key].fmt)]
@@ -108,10 +109,13 @@ chart = charts.scatter(d, x_key, y_key, axis_title(x_key), axis_title(y_key), "d
                        select=pick, height=440)
 event = st.altair_chart(chart, theme=None, width="stretch", on_select="rerun", key=f"ex_scatter_{group}")
 picked = event.selection.get("pick") if event and event.selection else None
-if picked:
-    st.switch_page("views/player.py", query_params={"player": picked[0]["player_id"], "season": str(season)})
+if picked and (dot := d[d["player_id"] == picked[0]["player_id"]]).shape[0]:
+    p = dot.iloc[0]
+    ui.picked(p["player_name"], f"{p['teams_then']} · " + ", ".join(
+        f"{label_of[k]} {metrics.METRICS[k].fmt_value(p[k])}" for k in dict.fromkeys((y_key, x_key))),
+        ui.link("player", player=p["player_id"], season=season), "open the player page")
 
-ui.note("Each dot is one player; the bright, named ones stand out most from the middle. Click a dot to open that player. "
+ui.note("Each dot is one player; the bright, named ones stand out most from the middle. Select a dot to name its player and get a link to the page. "
         "The dashed lines are the medians of the players shown.")
 
 # --- leaderboard ---------------------------------------------------------------
@@ -126,7 +130,7 @@ pct = metrics.percentiles(table, ref, keys)
 phone = {sort_key, next(k for k in PHONE_METRICS[group] if k != sort_key)}
 ui.table(
     table,
-    [Col("player_name", "Player", left=True, phone=True), Col("teams", "Team", left=True, kind="dim")]
+    [Col("player_name", "Player", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim")]
     + [Col(k, label_of[k], metrics.METRICS[k].fmt, phone=k in phone) for k in keys]
     + [Col("games", "G", ".0f", kind="dim"), Col(vol_col, vol_col.capitalize(), ",.0f", kind="dim")],
     pct=pct, rank=True,

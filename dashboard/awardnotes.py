@@ -7,6 +7,9 @@ POSITION_RULE = (
     "(quarterbacks 24 times, running backs 4), so there is nothing to base another position's chance on. "
     "A receiver could still win in reality. The other two awards consider every position."
 )
+# why the in-season test covers fewer races than the full-season one
+FEWER_SEASONS = ("These cover 10 seasons, not 12: they need projections for the season being scored, and those are tested on "
+                 "2016–2025 only. Full-season scores need no projection and cover 2014–2025.")
 # award-logit-v2's result on the same test seasons (docs/model-spec-v4.md)
 OLDER_OPOY_TOP1 = 7
 

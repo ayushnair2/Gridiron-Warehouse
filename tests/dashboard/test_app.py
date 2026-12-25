@@ -529,7 +529,8 @@ def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_
     at = run_app("views/projections.py")
     captions = _words(at)
     assert "misses no games" in captions
-    assert "only 65%–88% of the time" in captions
+    assert "contained the real season total 65%–88% of the time" in captions
+    assert "some under the 80% they aim for and some over" in captions  # 88% is over it, so "only" would mislead
 
 
 def test_projections_hide_small_samples_and_floor_touchdowns(run_app, monkeypatch):
@@ -570,9 +571,10 @@ def test_every_page_handles_an_empty_warehouse(run_app, page):
 def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
     at = run_app("views/home.py")
     assert not _errors(at), _errors(at)
-    assert at.title[0].value == "2026 season · week 14"
+    assert at.title[0].value == "NFL analytics since 1999"
+    assert "the 2026 regular season through week 14" in _words(at)
     html = _html(at)
-    assert "data updated" in html and "Dec 23, 2026 08:54 UTC" in html
+    assert len(re.findall(r"\d\d:\d\d UTC", html)) == 1 and "23 Dec 2026, 08:54 UTC" in _footer(at)
     assert "Passing yards" in html and "Josh Allen" in html
     assert "model estimates as of week 15" in _pane(at, "MVP race")
     for award in ("Offensive player", "Offensive rookie"):
@@ -582,7 +584,7 @@ def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
     assert "nflverse play-by-play → Snowflake → dbt → this app" in _words(at)
     assert 'href="methods"' in html and f'href="{REPO}"' in html.split("gw-foot gw-bleed")[-1].split("</div>", 1)[1]
     # Passer 0 jumps in the last four weeks and must lead the risers
-    assert "regular role in that same span" in _pane(at, "Rising")
+    assert re.search(r"For example: in weeks 1–10, Passer 0 was at percentile \d+ .* among the \d+ QBs", _pane(at, "Rising"))
     assert re.search(r"[+-]\d\.\d{3} → [+-]\d\.\d{3}", _pane(at, "Rising"))
     risers = html.split("Rising")[1]
     assert re.search(r'player\?player=[^"]+"[^>]*>([^<]+)</a>', risers).group(1) == "Passer 0"
@@ -595,8 +597,7 @@ def test_freshness_is_converted_to_utc(run_app, monkeypatch):
     real = _warehouse
     monkeypatch.setattr(sys.modules[__name__], "_warehouse", lambda: {**real(), "last_updated": pacific})
     at = run_app("views/home.py")
-    assert "Dec 24, 2026 03:06 UTC" in _html(at)
-    assert "Data updated 2026-12-24 03:06 UTC" in _footer(at)
+    assert "Data updated 24 Dec 2026, 03:06 UTC" in _footer(at)
 
 
 def test_home_search_box_is_there(run_app):
@@ -793,7 +794,7 @@ SEARCH_QUESTIONS = [
     "josh allen passing yards 2025", "mike williams 2026", "sammy moves 2026",
     "sammy moves vs mike williams 2026", "josh allen vs sammy moves 2026", "solo back 2026",
     "patrik mahomes", "josh allen deep passing 2026", "josh allen third down 2026", "chiefs defense red zone 2026",
-    "sammy moves target share 2026", "top target share 2026", "seasons like josh allen 2025", "bills vs chiefs 2026", "kicker stats 2026", "'; drop table fct_player_game; --",
+    "sammy moves target share 2026", "top target share 2026", "seasons like josh allen 2025", "best quarterback 2026", "who will win mvp", "bills vs chiefs 2026", "kicker stats 2026", "'; drop table fct_player_game; --",
 ]
 
 
@@ -825,9 +826,9 @@ def test_every_page_has_the_footer(run_app, published, page):
 
 
 def test_footer_shows_the_data_date_of_each_source(run_app, published):
-    assert "Data updated 2026-12-23 08:54 UTC" in _footer(run_app("views/home.py"))
+    assert "Data updated 23 Dec 2026, 08:54 UTC" in _footer(run_app("views/home.py"))
     snap = _footer(run_app("views/home.py", snapshot_from=published))
-    assert re.search(r"Data through week 14 of 2026, exported \d{4}-\d\d-\d\d \d\d:\d\d UTC", snap)
+    assert re.search(r"Data through week 14 of 2026, exported \d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d UTC", snap)
 
 
 def test_snapshot_unreachable_with_no_copy_says_so(run_app, tmp_path):
@@ -869,3 +870,99 @@ def test_a_file_the_release_dropped_is_found_through_the_new_manifest(run_app, p
     entry = m["files"]["splits/2026"]
     wh.snapshot_status().manifest["files"]["splits/2026"] = {**entry, "file": "splits.2026.gone.parquet", "sha256": "0"}
     assert len(wh.splits(2026)) == entry["rows"]
+
+
+# --- the menu, the award factors, and codes of the time ---------------------------------
+
+def _proto_ids(at, kind: str) -> list[str]:
+    out = []
+
+    def walk(node):
+        block = getattr(node, "proto", None)
+        if block is not None and hasattr(block, "WhichOneof") and kind in str(block):
+            out.append(str(block))
+        for k in (getattr(node, "children", None) or {}).values():
+            walk(k)
+    walk(at._tree)
+    return out
+
+
+def test_the_menu_is_a_new_popover_on_every_page(run_app):
+    """Keyed by page, so the browser mounts it closed after a page is chosen from it."""
+    menus = {tuple(p for p in _proto_ids(run_app(page), "popover") if "Menu" in p) for page in ("views/teams.py", "views/games.py")}
+    assert len(menus) == 2 and all(len(m) == 1 for m in menus)
+    assert "menu-teams" in str(menus) and "menu-games" in str(menus)
+
+
+_real_warehouse = _warehouse
+
+
+def _races():
+    """Three OPOY candidates with the contributions of a real one: position is two switches in the model."""
+    data = _real_warehouse()
+    base = data["AWARD_PROBABILITIES"].drop(columns=["CONTRIB_EPA_Z", "CONTRIB_WIN_PCT", "CONTRIB_IS_QB"])
+    base = base.assign(POSITION=["QB", "RB", "WR"] * 3, POSITION_GROUP=["QB", "RB", "WRTE"] * 3)
+    data["AWARD_PROBABILITIES"] = base.assign(
+        CONTRIB_YARDS_Z=[1.0, 7.9, 9.9] * 3, CONTRIB_WIN_PCT=0.5,
+        CONTRIB_IS_QB=[3.27, -0.99, -0.99] * 3, CONTRIB_IS_RB=[-0.95, 2.65, -0.95] * 3)
+    return data
+
+
+def test_position_is_one_factor_that_never_pulls_both_ways(run_app, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", _races)
+    at = run_app("views/awards.py", {"award": "OPOY"})
+    assert not _errors(at) and at.segmented_control(key="award").value == "OPOY"
+    pairs = re.findall(r"\+ (.+?) − (.+?)(?= \d| Player|$)", _pane(at, "Why").split("The average candidate")[0])
+    # 3.27 - 0.95 is a quarterback's largest help; 2.65 - 0.99 is not a running back's, and is no drag
+    assert [h for h, _ in pairs][0] == "plays quarterback" and pairs[1][1].startswith("nothing much")
+    assert pairs[2][1].startswith("plays wide receiver")
+    assert "not a " not in _pane(at, "Why")
+
+
+def _kc_was_kcx():
+    """Kansas City under another code in 2025, kept only by the game ids, as with the Rams' STL."""
+    data = _real_warehouse()
+    for name in ("team_games", "games", "game_plays", "player_games"):
+        d = data[name]
+        d["GAME_ID"] = [i.replace("KC", "KCX") if s == 2025 else i for i, s in zip(d["GAME_ID"], d["SEASON"])]
+    t = data["season_totals"]
+    old = t["PLAYER_ID"].isin([ALLEN]) & (t["SEASON"] == 2025)
+    t.loc[old, ["TEAM", "TEAMS", "LAST_TEAM"]] = ["KC", "BUF/KC", "KC"]
+    g = data["player_games"]
+    g.loc[(g["PLAYER_ID"] == ALLEN) & (g["SEASON"] == 2025), "OPPONENT"] = "KC"
+    return data
+
+
+def test_a_past_season_prints_the_codes_of_its_time_and_links_with_todays(run_app, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", _kc_was_kcx)
+    at = run_app("views/player.py", {"player": ALLEN, "season": "2025"})
+    assert not _errors(at), _errors(at)
+    assert ">BUF/KCX</td>" in _html(at) and "played for BUF, then KCX" in _words(at)
+    assert "@KCX" in _pane(at, "Game log")
+    assert 'href="teams?team=KC&amp;season=2025"' in _html(at)  # the header's team opens that season
+    assert ">BUF</td>" in _html(at)  # 2026 in the career table keeps its own
+    wh = sys.modules["warehouse"]
+    assert (wh.team_then("BUF/KC", 2025), wh.team_then("BUF/KC", 2026)) == ("BUF/KCX", "BUF/KC")
+    at = run_app("views/compare.py", {"pos": "QB", "p": f"{ALLEN}:2026,{ALLEN}:2025"})
+    assert "Josh Allen · KCX 2025" in at.multiselect(key="cmp_sel_QB").options and "BUF/KCX" in _html(at)
+    assert "BUF/KCX" in _html(run_app("views/search.py", {"q": "josh allen by season"}))
+    team = run_app("views/teams.py", {"season": "2025"})
+    assert "KCX" in str((team.get("vega_lite_chart") or team.get("arrow_vega_lite_chart"))[0].proto)
+
+
+def test_top_players_need_a_minimum_of_plays_and_say_so(run_app):
+    at = run_app("views/teams.py", {"team": "NYG", "season": "2026"})  # one back, with 11 plays in a season
+    assert "at least 2 plays per team game" in _words(at) and "Solo Back" not in _html(at)
+
+
+def test_qb_efficiency_shows_the_bar_before_cpoe_on_a_phone(run_app):
+    html = _html(run_app("views/qb.py"))
+    heads = re.findall(r'<th class="([^"]*)">', html)
+    assert "wide" not in heads[4].split() and "bar" in heads[4].split()  # rank, player, team, EPA, bar, CPOE
+    assert "wide" in heads[5].split()
+
+
+def test_search_award_answer_links_to_the_race(run_app):
+    at = run_app("views/search.py", {"q": "opoy 2026"})
+    assert 'href="awards?award=OPOY"' in _html(at) and "Read as: Award race" in _words(at)
+    assert not re.search(r"\d%", _pane(at, "See more"))

@@ -173,3 +173,29 @@ def test_identical_search_labels_get_the_id_appended():
     idx = metrics.player_index(metrics.prepare(rows))
     assert idx["label"].is_unique
     assert all(pid in idx.at[pid, "label"] for pid in ["A1", "B2"])
+
+
+def test_the_sideways_hint_is_above_the_table_it_is_about(monkeypatch):
+    df = pd.DataFrame({k: [1] for k in "abcdefg"})
+    html = _markup(monkeypatch, lambda: ui.table(df, [ui.Col(k, k) for k in "abcdefg"]))
+    assert html.index("slide the table sideways") < html.index("<table")
+    html = _markup(monkeypatch, lambda: ui.table(df, [ui.Col("a", "a")]))
+    assert "sideways" not in html  # nothing hidden, nothing to slide
+
+
+def test_epa_per_play_always_has_its_sign():
+    for key in ("epa_per_play", "epa_per_dropback", "rush_epa_per_carry", "rec_epa_per_target"):
+        assert metrics.METRICS[key].fmt_value(0.1234) == "+0.123", key
+
+
+def test_a_tapped_dot_is_named_with_a_link_and_the_explorer_does_not_jump(monkeypatch):
+    html = _markup(monkeypatch, lambda: ui.picked("<b>Al", "BUF · EPA +0.1", "player?player=A&season=2026", "open the player page"))
+    assert "&lt;b&gt;Al" in html and 'href="player?player=A&amp;season=2026"' in html
+    explorer = (ROOT / "dashboard/views/explorer.py").read_text()
+    assert "ui.picked(" in explorer and "switch_page" not in explorer
+
+
+def test_the_headline_figure_has_its_own_row_up_to_900px_and_never_wraps():
+    narrow = theme.CSS.split("@media (max-width: 900px) {")[1].split("\n}")[0]
+    assert ".gw-hero > div:first-child { grid-column: 1 / -1" in narrow
+    assert "white-space: nowrap" in theme.CSS.split(".gw-hero strong {")[1].split("}")[0]

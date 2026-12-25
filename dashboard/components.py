@@ -49,7 +49,8 @@ def top_bar(pages: dict[str, list], current, state: str) -> None:
             links(everything)
             st.page_link(REPO_URL, label="Code")
         with st.container(key="menu"):
-            with st.popover("Menu"):
+            # keyed by page, so choosing one remounts it closed
+            with st.popover("Menu", key=f"menu-{current.url_path or 'home'}"):
                 for group, items in pages.items():
                     st.caption(group)
                     links(items)
@@ -140,8 +141,8 @@ def team_swatch(team: str, teams: pd.DataFrame) -> str:
     return f'<i class="gw-sw" style="background:{c}"></i>'
 
 
-def player_header(name: str, number, team: str, team_row: pd.Series | None, meta: str) -> None:
-    """Name, a jersey-number badge in team colours, and one line of context."""
+def player_header(name: str, number, team: str, team_row: pd.Series | None, meta: str, href: str = "") -> None:
+    """Name, a jersey-number badge in team colours, and one line of context. `href` is the team's page."""
     if team_row is not None:
         fill = team_row["color"]
         ink = theme.text_on(fill)
@@ -151,11 +152,19 @@ def player_header(name: str, number, team: str, team_row: pd.Series | None, meta
         team_name = team_row["team_name"]
     else:
         fill, ink, ring, team_name = theme.SURFACE, theme.TEXT, theme.BORDER, team
+    club = f'<a href="{escape(href)}" target="_self">{escape(team_name)}</a>' if href else escape(team_name)
     digits = "–" if pd.isna(number) else str(int(number))
     badge = (f'<div class="gw-badge" style="background:{fill};color:{ink};border:3px solid {ring}" '
              f'aria-label="Jersey number {digits}">{digits}</div>')
     _html(f'<div class="gw-header gw-bleed">{badge}<div><div class="gw-name">{escape(name)}</div>'
-          f'<div class="gw-meta"><b>{escape(team_name)}</b> · {escape(meta)}</div></div></div>')
+          f'<div class="gw-meta"><b>{club}</b> · {escape(meta)}</div></div></div>')
+
+
+def picked(name: str, facts: str, href: str, action: str) -> None:
+    """What a tapped dot is, under its chart. Named here rather than opened at once: a tap has no
+    hover to say which dot it is."""
+    _html(f'<div class="gw-lead" role="status"><b>{escape(name)}</b> · {escape(facts)} · '
+          f'<a href="{escape(href)}" target="_self">{escape(action)}</a></div>')
 
 
 def _ranked(sub: str) -> str:
@@ -278,10 +287,12 @@ def coverage_note() -> str:
     coverage = ""
     if not totals_bt.empty:
         lo_cov, hi_cov = totals_bt["COVERAGE_80"].min(), totals_bt["COVERAGE_80"].max()
-        coverage = (f" Because players do miss games, these 80% ranges contained the actual "
-                    f"season total only {lo_cov:.0%}–{hi_cov:.0%} of the time in past seasons.")
+        sides = ", some under the 80% they aim for and some over" if lo_cov < 0.8 < hi_cov else ", against an aim of 80%"
+        coverage = (f" In past seasons the 80% ranges contained the real season total {lo_cov:.0%}–{hi_cov:.0%} of the time, "
+                    f"depending on the position and stat{sides}.")
     return ("Season totals = stats to date + projected per-game rate × the team's remaining "
-            "regular-season games, so **they assume the player misses no games**." + coverage)
+            "regular-season games, so **they assume the player misses no games**. A player who does miss some "
+            "tends to finish below the projection." + coverage)
 
 
 TD_FLOOR_NOTE = ("Touchdowns already scored can't be lost, so a touchdown range is shown from the total so far even where the "
@@ -300,7 +311,7 @@ def full_names(d: pd.DataFrame, season: int) -> pd.DataFrame:
     s = season_table()
     who = s[s["season"] == season].set_index("player_id")
     return d.assign(PLAYER_NAME=d["PLAYER_ID"].map(who["player_name"]).fillna(d["PLAYER_NAME"]),
-                    TEAM=d["PLAYER_ID"].map(who["teams"]).fillna(d["TEAM"]),
+                    TEAM=d["PLAYER_ID"].map(who["teams_then"]).fillna(d["TEAM"]),
                     MAIN_TEAM=d["PLAYER_ID"].map(who["team"]).fillna(d["TEAM"]))
 
 
@@ -440,8 +451,8 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
     extra_rows = max(len(df) - phone_rows, 0) if phone_rows else 0
     what = " and ".join([f"{len(hidden)} columns"] * bool(hidden) + [f"{extra_rows} rows"] * bool(extra_rows))
     fewer = " and ".join(["columns"] * bool(hidden) + ["rows"] * bool(extra_rows))
-    slide = "<i>slide the table sideways</i>" if hidden else ""
+    slide = '<div class="gw-slide">slide the table sideways to see every column</div>' if hidden else ""
     more = (f'<details class="gw-more"><summary><span class="more">+ {what}</span><span class="less">− fewer {fewer}</span>'
-            f"</summary>{slide}</details>" if what else "")
-    _html(f'<div class="gw-table-wrap gw-bleed"><div class="gw-scroll"><table class="gw-table"><thead><tr>{head}</tr></thead>'
+            f"</summary></details>" if what else "")
+    _html(f'<div class="gw-table-wrap gw-bleed">{slide}<div class="gw-scroll"><table class="gw-table"><thead><tr>{head}</tr></thead>'
           f'<tbody>{"".join(rows)}</tbody></table></div>{more}</div>')

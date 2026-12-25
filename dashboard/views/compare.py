@@ -13,7 +13,7 @@ import charts
 import components as ui
 import metrics
 from components import Col
-from warehouse import game_log, season_table
+from warehouse import game_log, season_table, team_then
 
 MAX = 4
 CLASSIC = ["00-0010346:2004", "00-0019596:2007"]  # Peyton Manning's and Tom Brady's record years
@@ -52,7 +52,7 @@ with pos_box:
     pos = st.segmented_control("Position", metrics.GROUPS, default=default_pos, key="cmp_pos") or default_pos
 
 pool = keyed[keyed["group"] == pos].sort_values(["season", "plays"], ascending=[False, False])
-label = pool["player_name"] + " · " + pool["last_team"] + " " + pool["season"].astype(str)
+label = pool["player_name"] + " · " + pool["last_team_then"] + " " + pool["season"].astype(str)
 dup = label.duplicated(keep=False)
 label[dup] = label[dup] + " · " + pool.loc[dup, "player_id"]
 labels = label.to_dict()
@@ -63,7 +63,7 @@ if len(valid) < len(requested):
                "so they were left out. A comparison stays within one position.")
 with sel_box:
     sel = st.multiselect("Player-seasons", pool.index.tolist(), default=valid, max_selections=MAX,
-                         format_func=labels.get, key=f"cmp_sel_{pos}",
+                         format_func=labels.get, key=f"cmp_sel_{pos}", wrap=True,
                          placeholder="Add 2 to 4: type a name, then pick the season")
 st.query_params.update({"pos": pos, "p": ",".join(sel)})
 if len(sel) < 2:
@@ -103,7 +103,7 @@ def verdict() -> str:
     head = f"{total[0]} leads in total EPA ({top})"
     if not rate:
         return head + "."
-    best = f"{rows[column].max():.3f}"
+    best = f"{rows[column].max():+.3f}"
     if len(rate) > 1:
         return f"{head}; level {words} ({best})."
     return f"{head} and {words} ({best})." if rate == total else f"{head}, {rate[0]} {words} ({best})."
@@ -115,7 +115,7 @@ def side_by_side():
     spec = ([("games", "Games", ".0f", True)] + [(c, lab, f, c not in FEWER) for c, lab, f in COUNTS[pos]]
             + [(k, metrics.METRICS[k].label, metrics.METRICS[k].fmt, metrics.METRICS[k].higher_is_better) for k in keys])
     # the season and team are rows of their own, so a phone fits four short headings
-    cells = {"Season": rows["season"].astype(str).to_dict(), "Team": rows["teams"].to_dict()}
+    cells = {"Season": rows["season"].astype(str).to_dict(), "Team": rows["teams_then"].to_dict()}
     best = pd.DataFrame(False, index=["Season", "Team", *(lab for _, lab, _, _ in spec)], columns=sel)
     for col, lab, fmt, up in spec:
         vals = rows[col]
@@ -158,7 +158,7 @@ def epa_trend(height: int):
         g["game_no"] = range(1, len(g) + 1)
         g["rolling"] = g["epa"].rolling(ROLLING, min_periods=1).mean()
         g["series"] = names[k]
-        g["opp"] = g["venue"] + " " + g["opponent"]
+        g["opp"] = g["venue"] + " " + g["opponent"].map(lambda t, y=int(rows.at[k, "season"]): team_then(t, y))
         frames.append(g[["game_no", "week", "opp", "epa", "rolling", "series"]])
     if not frames:
         ui.note("No regular-season games found for these player-seasons.")

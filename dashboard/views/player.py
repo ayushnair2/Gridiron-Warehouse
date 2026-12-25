@@ -16,7 +16,7 @@ import passingmap
 import situations
 from components import Col
 from warehouse import (game_log, latest_snapshot, passing_zones, player_weeks, receiver_usage, season_table, similar_seasons,
-                       snapshot_caption, splits, teams_in)
+                       snapshot_caption, splits, team_then, teams_in)
 
 ROLLING = 4
 
@@ -28,7 +28,7 @@ index = metrics.player_index(seasons)
 # the header has the team of the season shown, so a team here only tells namesakes apart
 names = index["player_name"] + " · " + index["position"].fillna("?")
 shared = names.duplicated(keep=False)
-names[shared] += " · last with " + index.loc[shared, "last_team"] + " " + index.loc[shared, "season"].astype(str)
+names[shared] += " · last with " + index.loc[shared, "last_team_then"] + " " + index.loc[shared, "season"].astype(str)
 names = names.where(~names.duplicated(keep=False), index["label"]).to_dict()
 
 requested = st.query_params.get("player")
@@ -50,8 +50,8 @@ if pid is None:
     now = seasons[seasons["season"] == seasons["season"].max()]
     ui.section(f"{seasons['season'].max()}'s leaders", "most [[total EPA|epa]] at each position")
     best = now.sort_values("total_epa", ascending=False).drop_duplicates("group").dropna(subset=["group"]).set_index("player_id")
-    ui.table(best, [Col("player_name", "Player", left=True), Col("position", "Position", left=True), Col("teams", "Team", left=True),
-                    Col("total_epa", "Total EPA", "+.1f")],
+    ui.table(best, [Col("player_name", "Player", left=True), Col("position", "Position", left=True), Col("teams_then", "Team", left=True),
+                    Col("total_epa", "Total EPA", ".1f")],
              links=pd.Series({p: ui.link("player", player=p, season=y) for p, y in best["season"].items()}))
     st.stop()
 
@@ -69,8 +69,9 @@ team_row = team_info.loc[row["last_team"]] if row["last_team"] in team_info.inde
 moved = "/" in row["teams"]
 meta = (f"{row['position'] or '?'} · {season} · {int(row['games'])} "
         f"game{'s' if row['games'] != 1 else ''}"
-        + (f" · played for {row['teams'].replace('/', ', then ')}" if moved else ""))
-ui.player_header(row["player_name"], row["jersey_number"], row["last_team"], team_row, meta)
+        + (f" · played for {row['teams_then'].replace('/', ', then ')}" if moved else ""))
+ui.player_header(row["player_name"], row["jersey_number"], row["last_team_then"], team_row, meta,
+                 ui.link("teams", team=row["last_team"], season=season) if team_row is not None else "")
 
 ref = metrics.comparison_group(seasons, season, group) if group else pd.DataFrame()
 # the latest season is the only one that can be unfinished, and has had 17 games since 2021
@@ -86,12 +87,12 @@ def rk(column, higher=True):
 
 
 def tiles(r: pd.Series, grp: str | None) -> list[tuple[str, str, str]]:
-    epa = ("Total EPA", n(r["total_epa"], ".1f"), rk("total_epa") or f"{n(r['epa_per_play'], '.3f')} per play")
+    epa = ("Total EPA", n(r["total_epa"], ".1f"), rk("total_epa") or f"{n(r['epa_per_play'], '+.3f')} per play")
     if grp == "QB":
         return [
             ("Pass yards", n(r["passing_yards"]), rk("passing_yards") or f"{n(r['pass_yds_pg'], '.1f')} per game"),
             ("Pass TD", n(r["passing_tds"]), rk("passing_tds") or f"{n(r['interceptions'])} INT"),
-            ("EPA / dropback", n(r["epa_per_dropback"], ".3f"), rk("epa_per_dropback") or f"{n(r['dropbacks'])} dropbacks"),
+            ("EPA / dropback", n(r["epa_per_dropback"], "+.3f"), rk("epa_per_dropback") or f"{n(r['dropbacks'])} dropbacks"),
             ("Completion", f"{r['completion_pct']:.1f}%" if r["attempts"] else "–", f"{n(r['completions'])} of {n(r['attempts'])}"),
             epa,
             ("Rush yards", n(r["rushing_yards"]), f"{n(r['carries'])} carries · {n(r['rushing_tds'])} TD"),
@@ -112,7 +113,7 @@ def tiles(r: pd.Series, grp: str | None) -> list[tuple[str, str, str]]:
             ("Rec TD", n(r["receiving_tds"]), rk("receiving_tds") or f"{n(r['total_tds'])} total TD"),
             ("Yards / target", n(r["yards_per_target"], ".2f"), rk("yards_per_target") or f"{n(r['receptions'])} of {n(r['targets'])} caught"),
             epa,
-            ("EPA / target", n(r["rec_epa_per_target"], ".3f"), rk("rec_epa_per_target") or "receiving only"),
+            ("EPA / target", n(r["rec_epa_per_target"], "+.3f"), rk("rec_epa_per_target") or "receiving only"),
         ]
     return [("Games", n(r["games"]), ""), epa,
             ("Scrimmage yards", n(r["rushing_yards"] + r["receiving_yards"]), "")]
@@ -146,7 +147,7 @@ def games_pane():
         post = (g["season_type"] == "POST").cumsum()
         g["wk"] = ["W" + str(w) if t == "REG" else "P" + str(k) for w, t, k in zip(g["week"], g["season_type"], post)]
         # one linked column, padded with no-break spaces so the opponents line up
-        g["game"] = [f"{w:<3} ".replace(" ", "\u00a0") + "@" * (v == "@") + o
+        g["game"] = [f"{w:<3} ".replace(" ", "\u00a0") + "@" * (v == "@") + team_then(o, season)
                      for w, v, o in zip(g["wk"], g["venue"], g["opponent"])]
         g["rolling"] = g["epa"].rolling(ROLLING, min_periods=1).mean()
         g["cmp"] = [f"{c:.0f}/{d - k:.0f}" for c, d, k in zip(g["completions"], g["dropbacks"], g["sacks"])]
@@ -215,7 +216,7 @@ CAREER_COLS = {
     "QB": [Col("dropbacks", "DB", ",.0f"), Col("completion_pct", "Cmp %", ".1f"),
            Col("passing_yards", "Pass yds", ",.0f", phone=True), Col("passing_tds", "TD", ".0f"),
            Col("interceptions", "INT", ".0f"), Col("yards_per_attempt", "Y/A", ".2f"),
-           Col("epa_per_dropback", "EPA/db", ".3f"), Col("rushing_yards", "Rush", ",.0f")],
+           Col("epa_per_dropback", "EPA/db", "+.3f"), Col("rushing_yards", "Rush", ",.0f")],
     "RB": [Col("carries", "Car", ",.0f"), Col("rushing_yards", "Rush yds", ",.0f", phone=True),
            Col("yards_per_carry", "Y/C", ".2f"), Col("rushing_tds", "Rush TD", ".0f"),
            Col("receptions", "Rec", ".0f"), Col("receiving_yards", "Rec yds", ",.0f"),
@@ -223,7 +224,7 @@ CAREER_COLS = {
     "WR": [Col("targets", "Tgt", ".0f"), Col("receptions", "Rec", ".0f"),
            Col("receiving_yards", "Rec yds", ",.0f", phone=True), Col("receiving_tds", "TD", ".0f"),
            Col("catch_rate", "Catch %", ".1f"), Col("yards_per_target", "Y/Tgt", ".2f"),
-           Col("rec_epa_per_target", "EPA/tgt", ".3f")],
+           Col("rec_epa_per_target", "EPA/tgt", "+.3f")],
 }
 CAREER_COLS["TE"] = CAREER_COLS["WR"]
 
@@ -321,7 +322,7 @@ def similar(_):
                   ignore_index=True)
     t["who"] = t["player_name"] + " " + t["season"].astype(int).astype(str)
     ui.table(t, [Col("who", "Player-season", left=True, phone=True), Col("distance", "Gap (SD)", ".2f", phone=True, term="gap"),
-                 Col("teams", "Team", left=True), Col("games", "G", ".0f")] + CAREER_COLS[group],
+                 Col("teams_then", "Team", left=True), Col("games", "G", ".0f")] + CAREER_COLS[group],
              links=pd.Series([ui.link("player", player=p, season=int(y)) for p, y in zip(t["player_id"], t["season"])]),
              highlight=pd.Series(t.index == 0))
     ui.note("Closest first, under the season being matched. Gap = how far apart the two seasons are on a "
@@ -402,9 +403,9 @@ def projection_and_career():
 
     ui.section("Career", "regular season · rates are season totals over season totals")
     career = mine.sort_values("season", ascending=False).set_index("season", drop=False)
-    ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams", "Team", left=True, kind="dim"),
+    ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
                       Col("games", "G", ".0f", kind="dim", phone=True)] + CAREER_COLS[career_grp]
-             + [Col("total_epa", "EPA", ".1f", phone=True), Col("epa_per_play", "EPA/play", ".3f")],
+             + [Col("total_epa", "EPA", ".1f", phone=True), Col("epa_per_play", "EPA/play", "+.3f")],
              links=pd.Series({y: ui.link("player", player=pid, season=y) for y in career.index}),
              highlight=pd.Series(career.index == season, index=career.index))
 
