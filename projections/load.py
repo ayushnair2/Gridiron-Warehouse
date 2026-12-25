@@ -71,6 +71,7 @@ TEAM_CODE_MAP = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
 AWARD_WINNERS_SQL = """
     select season, award, player_id, player_name, position, team
     from NFL_ANALYTICS.ANALYTICS.AWARD_WINNERS
+    where award in ('MVP', 'OPOY', 'OROY')
 """
 
 TABLES = {

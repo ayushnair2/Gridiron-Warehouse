@@ -11,3 +11,7 @@ sources:
       - name: rosters
       - name: schedules
       - name: players
+      - name: snap_counts
+      - name: pfr_defense
+      - name: injuries
+      - name: draft_picks

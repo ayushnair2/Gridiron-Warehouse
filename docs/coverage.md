@@ -41,6 +41,9 @@ Other things that differ in old seasons:
 - Two placeholder ids in nflverse's player stats (`0`, 42 rows; `XX-0000001`, 1 row) are
   shared by different people and left out of the comparison below.
 
+Defensive, kicking, injury and draft data: when each stat starts and how the totals were checked
+is in [datasets.md](datasets.md).
+
 ## Coverage and parity by season
 
 Parity compares each player's season totals built from play-by-play with nflverse's official

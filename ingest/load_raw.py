@@ -1,15 +1,16 @@
-"""Load nflverse play-by-play, player stats, rosters, schedules and players into RAW.
+"""Load nflverse data into RAW: play-by-play, player stats, rosters, schedules, snap counts,
+coverage and pressure stats, injury reports, players and draft picks.
 
     python ingest/load_raw.py                  # weekly: replace this season and last
     python ingest/load_raw.py --full-refresh   # reload every season since 1999
 
 A season finishes changing soon after it ends, so a weekly run downloads only the
-current and previous seasons. Any season missing from RAW is added to the batch, which
-makes the first run a backfill with no special case. nflverse does revise old seasons
+current and previous seasons. Any season a table is missing is added to that table's
+batch, which makes the first run a backfill with no special case. nflverse does revise old seasons
 occasionally; --full-refresh (or INGEST_FULL_REFRESH=true) picks those up.
 
 Publishing is atomic across all the tables: the batch lands in staging tables, is
-checked, and then one transaction deletes the batch's seasons from RAW and inserts the
+checked, and then one transaction deletes each table's loaded seasons from RAW and inserts the
 new rows. A failure at any point leaves RAW as it was.
 """
 
@@ -19,6 +20,7 @@ import re
 
 import nflreadpy as nfl
 import polars as pl
+from nflreadpy.downloader import get_downloader
 from snowflake.connector.pandas_tools import write_pandas
 from db import connect
 
@@ -38,10 +40,15 @@ def _schema():
 
 
 DATABASE, SCHEMA = "NFL_ANALYTICS", _schema()
-SEASON_TABLES = ["PBP", "PLAYER_STATS", "ROSTERS", "SCHEDULES"]
-# one row per player for all time, no season: small, and replaced whole every run
-WHOLE_TABLES = ["PLAYERS"]
-TABLES = SEASON_TABLES + WHOLE_TABLES
+# table -> the first season nflverse has it for, measured from the files (docs/datasets.md)
+SEASON_TABLES = {"PBP": 1999, "PLAYER_STATS": 1999, "ROSTERS": 1999, "SCHEDULES": 1999,
+                 "SNAP_COUNTS": 2012, "PFR_DEFENSE": 2018, "INJURIES": 2009}
+# published some days after the games, so in week 1 the new season may not exist yet. RAW
+# then keeps what it has; every other season is still required
+LATE_TABLES = {"SNAP_COUNTS", "PFR_DEFENSE", "INJURIES"}
+# small, and replaced whole every run
+WHOLE_TABLES = ["PLAYERS", "DRAFT_PICKS"]
+TABLES = [*SEASON_TABLES, *WHOLE_TABLES]
 # every source loads here first; RAW is only touched once all of them have loaded and
 # passed their checks
 STAGING_SUFFIX = "__LOADING"
@@ -56,13 +63,13 @@ def staging(table):
 
 
 def seasons_to_load(live_seasons, full_refresh):
-    """This season, last season, and any season a RAW table doesn't hold yet."""
-    if full_refresh:
-        return ALL_SEASONS
-    batch = {CURRENT_SEASON, CURRENT_SEASON - 1}
-    for held in live_seasons.values():
-        batch |= set(ALL_SEASONS) - set(held)
-    return sorted(batch)
+    """{table: seasons}: this season, last season, and any the table doesn't hold yet."""
+    batch = {}
+    for table, first in SEASON_TABLES.items():
+        every = range(first, CURRENT_SEASON + 1)
+        held = set() if full_refresh else set(live_seasons[table])
+        batch[table] = [s for s in every if s >= CURRENT_SEASON - 1 or s not in held]
+    return batch
 
 
 def live_seasons(cur):
@@ -147,14 +154,46 @@ def load_schedules(conn, seasons):
     return write(conn, nfl.load_schedules(seasons), staging("SCHEDULES"))
 
 
+def load_late(conn, table, seasons, read):
+    """A table in LATE_TABLES: one file per season, and the current one may not exist yet."""
+    frames = []
+    for season in seasons:
+        try:
+            frames.append(read(season).with_columns(pl.col("season", "week").cast(pl.Int32)))
+        except ConnectionError as err:
+            if season != CURRENT_SEASON or "404" not in str(err):
+                raise
+            print(f"{table}: nflverse has no {season} file yet, keeping what {SCHEMA} holds")
+    return write(conn, pl.concat(frames, how="diagonal_relaxed"), staging(table), use_logical_type=True)
+
+
+def read_snap_counts(season):
+    # load_snap_counts() reads snap_counts_{season}, which is empty for 2012 and has no gsis
+    # ids. this file, in the same release, has both
+    return get_downloader().download("nflverse-data", f"snap_counts/snap_counts_new_{season}")
+
+
+def read_pfr_defense(season):
+    return nfl.load_pfr_advstats([season], stat_type="def", summary_level="week")
+
+
 def load_players(conn):
     return write(conn, nfl.load_players(), staging("PLAYERS"))
 
 
-def verify(cur, expected, seasons):
+def load_draft_picks(conn):
+    # `to`, the last season played, is a reserved word in Snowflake
+    return write(conn, nfl.load_draft_picks(True).rename({"to": "last_season"}), staging("DRAFT_PICKS"))
+
+
+def verify(cur, expected, batch):
     """Every staging table must hold exactly the rows its loader reported writing, and
-    every season of the batch: publishing deletes a season before inserting it,
-    so a season the source returned nothing for would otherwise vanish."""
+    every season of its batch: publishing deletes a season before inserting it,
+    so a season the source returned nothing for would otherwise vanish.
+
+    Returns the seasons each table will replace: its batch, less a current season a late
+    table doesn't have yet."""
+    replace = {}
     for table, rows in expected.items():
         cur.execute(f"select count(*) from {DATABASE}.{SCHEMA}.{staging(table)}")
         found = cur.fetchone()[0]
@@ -163,9 +202,14 @@ def verify(cur, expected, seasons):
         if table in WHOLE_TABLES:
             continue
         cur.execute(f"select distinct season from {DATABASE}.{SCHEMA}.{staging(table)}")
-        gone = set(seasons) - {int(r[0]) for r in cur.fetchall()}
+        staged = {int(r[0]) for r in cur.fetchall()}
+        gone = set(batch[table]) - staged
+        if table in LATE_TABLES:
+            gone -= {CURRENT_SEASON}
         if gone:
             raise RuntimeError(f"{staging(table)} has no rows for {sorted(gone)}; RAW left unchanged")
+        replace[table] = sorted(staged)
+    return replace
 
 
 def columns(cur, table):
@@ -203,8 +247,8 @@ def check_columns(cur, tables):
     return added
 
 
-def publish(cur, tables, seasons, added=None):
-    """Replace the batch's seasons in every table, in one transaction.
+def publish(cur, tables, replace, added=None):
+    """Replace the loaded seasons (`replace`, per table) in every table, in one transaction.
 
     DDL commits an open transaction in Snowflake, so creating a table on the first ever
     load and adding a new source column both happen before it starts. Neither changes a
@@ -219,12 +263,12 @@ def publish(cur, tables, seasons, added=None):
             cur.execute(f"alter table {target} add column {column} {dtype}")
 
     names = {table: ", ".join(sorted(columns(cur, staging(table)))) for table in tables}
-    batch = ", ".join(str(int(s)) for s in seasons)
     try:
         cur.execute("begin")
         for table in tables:
             target = f"{DATABASE}.{SCHEMA}.{table}"
-            where = "" if table in WHOLE_TABLES else f" where season in ({batch})"
+            where = ("" if table in WHOLE_TABLES
+                     else f" where season in ({', '.join(str(int(s)) for s in replace[table])})")
             cur.execute(f"delete from {target}{where}")
             cur.execute(f"insert into {target} ({names[table]}) "
                         f"select {names[table]} from {DATABASE}.{SCHEMA}.{staging(table)}")
@@ -249,20 +293,25 @@ def main():
     conn = connect()
     try:
         cur = conn.cursor()
-        seasons = seasons_to_load(live_seasons(cur), args.full_refresh)
-        print(f"{SCHEMA}: loading {len(seasons)} season(s), {seasons[0]}-{seasons[-1]}"
-              f"{' (full refresh)' if args.full_refresh else ''}")
+        batch = seasons_to_load(live_seasons(cur), args.full_refresh)
+        print(f"{SCHEMA}: loading{' (full refresh)' if args.full_refresh else ''}")
+        for table, seasons in batch.items():
+            print(f"  {table}: {len(seasons)} season(s), {seasons[0]}-{seasons[-1]}")
         expected = {
-            "PBP": load_pbp(conn, seasons),
-            "PLAYER_STATS": load_player_stats(conn, seasons),
-            "ROSTERS": load_rosters(conn, seasons),
-            "SCHEDULES": load_schedules(conn, seasons),
+            "PBP": load_pbp(conn, batch["PBP"]),
+            "PLAYER_STATS": load_player_stats(conn, batch["PLAYER_STATS"]),
+            "ROSTERS": load_rosters(conn, batch["ROSTERS"]),
+            "SCHEDULES": load_schedules(conn, batch["SCHEDULES"]),
+            "SNAP_COUNTS": load_late(conn, "SNAP_COUNTS", batch["SNAP_COUNTS"], read_snap_counts),
+            "PFR_DEFENSE": load_late(conn, "PFR_DEFENSE", batch["PFR_DEFENSE"], read_pfr_defense),
+            "INJURIES": load_late(conn, "INJURIES", batch["INJURIES"], lambda s: nfl.load_injuries([s])),
             "PLAYERS": load_players(conn),
+            "DRAFT_PICKS": load_draft_picks(conn),
         }
         # every check runs on every table before any row is published; a failure
         # raises, so the process exits non-zero and RAW keeps last week's data
-        verify(cur, expected, seasons)
-        publish(cur, TABLES, seasons, check_columns(cur, TABLES))
+        replace = verify(cur, expected, batch)
+        publish(cur, TABLES, replace, check_columns(cur, TABLES))
     finally:
         conn.close()
 

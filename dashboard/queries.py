@@ -134,6 +134,87 @@ from {A}.FCT_SIMILAR_SEASON
 order by player_id, season, similarity_rank
 """
 
+# every season in one file, for the Stat Finder and Records: a question about "since 2010"
+# can't be answered one season at a time. position is that season's, as on the leaderboards
+ALL_PLAYER_GAMES = f"""
+-- q:all_player_games
+select g.* exclude (position), coalesce(ps.position, g.position) as position
+from ({PLAYER_GAMES}) g
+left join {A}.DIM_PLAYER_SEASON ps using (player_id, season)
+order by g.season, g.game_id, g.player_id
+"""
+
+DEFENDER_GAMES = f"""
+-- q:defender_games
+select g.* exclude (snap_share), round(g.snap_share, 2) as snap_share, p.player_name,
+       coalesce(ps.position, p.position) as position,
+       iff(t.home_team = g.team, 'vs', '@') as venue
+from {A}.FCT_DEFENDER_GAME g
+join {A}.DIM_PLAYER p using (player_id)
+left join {A}.DIM_PLAYER_SEASON ps using (player_id, season)
+left join {A}.DIM_GAME t on t.game_id = g.game_id
+order by g.season, g.game_id, g.player_id
+"""
+
+KICKER_GAMES = f"""
+-- q:kicker_games
+select g.*, p.player_name, iff(t.home_team = g.team, 'vs', '@') as venue
+from {A}.FCT_KICKER_GAME g
+join {A}.DIM_PLAYER p using (player_id)
+left join {A}.DIM_GAME t on t.game_id = g.game_id
+order by g.season, g.game_id, g.player_id
+"""
+
+DEFENDER_SEASONS = f"""
+-- q:defender_seasons
+select * from {A}.FCT_DEFENDER_SEASON
+order by season, player_id
+"""
+
+KICKER_SEASONS = f"""
+-- q:kicker_seasons
+select * from {A}.FCT_KICKER_SEASON
+order by season, player_id
+"""
+
+TEAM_SEASONS = f"""
+-- q:team_seasons
+select * from {A}.FCT_TEAM_SEASON
+order by season, team
+"""
+
+AWARD_WINNERS = f"""
+-- q:award_winners
+select season, award, player_id, player_name, position, team
+from {A}.AWARD_WINNERS
+order by season, award, player_name
+"""
+
+DRAFT_PICKS = f"""
+-- q:draft_picks
+select * from {A}.FCT_DRAFT_PICK
+order by season, pick
+"""
+
+UPCOMING_GAMES = f"""
+-- q:upcoming_games
+select g.game_id, g.season, g.week, g.game_type, g.gameday, s.gametime, g.home_team, g.away_team,
+       s.location = 'Neutral' as neutral, s.stadium, s.roof, s.home_rest, s.away_rest
+from {A}.DIM_GAME g
+join {A}.STG_SCHEDULES s using (game_id)
+where not g.is_played and g.season = (select max(season) from {A}.DIM_GAME where is_played)
+order by g.gameday, s.gametime, g.game_id
+"""
+
+# the newest report only: that is the one for the games still to come
+INJURIES = f"""
+-- q:injuries
+select season, week, team, player_id, player_name, position, injury, status, practice_status
+from {A}.FCT_INJURY_REPORT
+qualify dense_rank() over (order by season desc, week desc) = 1
+order by team, player_name
+"""
+
 # cpoe is stored as a per-game mean, so it is reweighted by that game's attempts.
 # this is an approximation: cpoe is undefined on ~9% of dropbacks (sacks,
 # throwaways), so attempts is not exactly its denominator. measured against
@@ -242,10 +323,22 @@ DATASETS = {
     "last_updated": LAST_UPDATED,
     "receiver_usage": RECEIVER_USAGE,
     "similar_seasons": SIMILAR_SEASONS,
+    "all_player_games": ALL_PLAYER_GAMES,
+    "defender_games": DEFENDER_GAMES,
+    "kicker_games": KICKER_GAMES,
+    "defender_seasons": DEFENDER_SEASONS,
+    "kicker_seasons": KICKER_SEASONS,
+    "team_seasons": TEAM_SEASONS,
+    "award_winners": AWARD_WINNERS,
+    "draft_picks": DRAFT_PICKS,
+    "upcoming_games": UPCOMING_GAMES,
+    "injuries": INJURIES,
     **{t: latest_snapshot_sql(t) for t in PREDICTION_TABLES},
 }
-# whole tables only one section of one page reads: downloaded on first use, not at startup
-LAZY = {"receiver_usage", "similar_seasons"}
+# whole tables only some pages read: downloaded on first use, not at startup
+LAZY = {"receiver_usage", "similar_seasons", "all_player_games", "defender_games", "kicker_games",
+        "defender_seasons", "kicker_seasons", "team_seasons", "award_winners", "draft_picks",
+        "upcoming_games", "injuries"}
 
 # name -> (query, sort key). the sort, and rounding sums whose last bits vary between
 # builds, make an unchanged season export to the same bytes, so its file keeps its name and

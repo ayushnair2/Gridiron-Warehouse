@@ -16,6 +16,8 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+from fake_extras import extras
+
 APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
 PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
          "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
@@ -24,7 +26,7 @@ TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 REPO = "https://github.com/ayushnair2/Gridiron-Warehouse"
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
-                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes"]
+                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes", "finder"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
@@ -254,7 +256,7 @@ def _warehouse() -> dict[str, pd.DataFrame]:
     team_games = _team_games()
     games = _games(team_games)
     player_games = _player_games(totals)
-    return {"team_games": team_games, "player_games": player_games, "games": games,
+    return {**extras(player_games), "team_games": team_games, "player_games": player_games, "games": games,
             "game_plays": _game_plays(games), "passing_zones": _passing_zones(totals),
             "splits": _splits(totals), "receiver_usage": _receiver_usage(totals),
             "similar_seasons": _similar(totals),
@@ -295,7 +297,9 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
     data = _warehouse()
     if empty:  # a fresh warehouse: tables exist, no rows
         for name in ["season_totals", "team_games", "player_games", "qbs", "splits", "team_halves", "games",
-                     "game_plays", "passing_zones", "receiver_usage", "similar_seasons"]:
+                     "game_plays", "passing_zones", "receiver_usage", "similar_seasons", "all_player_games",
+                     "defender_games", "kicker_games", "defender_seasons", "kicker_seasons", "team_seasons",
+                     "award_winners", "draft_picks", "upcoming_games", "injuries"]:
             data[name] = data[name].iloc[0:0]
 
     class Cursor:

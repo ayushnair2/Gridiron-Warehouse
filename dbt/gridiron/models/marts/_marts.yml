@@ -342,3 +342,150 @@ models:
               arguments:
                 min_value: 0
                 max_value: 20
+
+  - name: fct_defender_game
+    description: >
+      One row per player and game with a recorded defensive stat or, since 2012, a defensive
+      snap. Any player can appear (a receiver who made a tackle does). A stat is null, never
+      zero, for a game its source didn't cover: snaps before 2012, tackles for loss 2003-2011,
+      QB hits 2003-2005, coverage and pressures before 2018. Tackles are counted by each
+      stadium's stat crew, so they are official but not consistent between teams.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, game_id]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+      - name: sacks
+        description: Half sacks are shared. The record for a game is 7.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 7
+      - name: snap_share
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: fct_kicker_game
+    description: >
+      One row per player and game with a field goal or extra point attempt, since 1999.
+      Attempts count makes, misses and blocks, so the three distance bands add up to the total.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, game_id]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+
+  - name: fct_defender_season
+    description: >
+      Regular-season defensive totals. is_qualified is the pool for ranks and percentiles: a
+      defensive line, linebacker or defensive back position and a stat recorded in at least
+      60% of the team's games.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, season]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+
+  - name: fct_kicker_season
+    description: Regular-season kicking totals. is_qualified is one field goal attempt per team game.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, season]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+
+  - name: fct_team_season
+    description: >
+      Regular-season record from the schedule and how far the team went in the playoffs, per
+      team and season since 1999. Division and conference are the ones of that season (the
+      league realigned in 2002). playoff_result is null while a season is running.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [team, season]
+    columns:
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+      - name: win_pct
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: fct_draft_pick
+    description: >
+      Every draft pick since 1980 with the career so far. career_value is Pro Football
+      Reference's weighted Approximate Value, null for a player who never appeared in a game.
+      slot_value is what the pick's slot usually returns, scaled to the class; null for the
+      last two classes.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [season, pick]
+    columns:
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+
+  - name: fct_injury_report
+    description: Weekly injury report since 2009, one row per player, team and week.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, season, week, team]

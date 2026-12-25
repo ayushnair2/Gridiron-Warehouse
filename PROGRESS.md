@@ -808,3 +808,35 @@ sections. The new code was run against that snapshot with no errors.
 - Clean app from main, no secrets: 20 pages, 0 errors, 382 MB peak.
 - Dropped RAW_DEV_TMP, RAW_DEV_FULL and ANALYTICS_DEV_FULL after listing them and finding no
   reference from any view, file or setting.
+
+# Progress — feature/redesign (2026-12-24)
+
+- Direction: dense analytics terminal on every page, through shared theme, components and
+  glossary. Pushed, not merged.
+- Critique 1 (an agent that built none of it, as a first-time visitor and as a recruiter) and an
+  independent code review: findings being fixed. Then critique 2, checks, after screenshots.
+
+# Progress — feature/studio (started 2026-12-25)
+
+## Part 1: more data — done
+
+- All nflverse datasets measured from the files: docs/datasets.md (loaded, skipped and why,
+  licences, when each stat starts, how totals were checked).
+- Defensive and kicking stats since 1999 were already in RAW.PLAYER_STATS. New in RAW:
+  SNAP_COUNTS (2012), PFR_DEFENSE (2018), INJURIES (2009), DRAFT_PICKS (1980). RAW_DEV only so far.
+- Ingest batches are per table now, so adding a table backfills that table and not 28 seasons of
+  plays. Snap counts, coverage and injuries may lack the season that has just started; nothing
+  else may.
+- False zeros nulled: tackles for loss 2003-2011, QB hits 2003-2005.
+- Marts: fct_defender_game/_season, fct_kicker_game/_season, fct_team_season, fct_draft_pick,
+  fct_injury_report. Seeds: team_divisions (the 1999-2001 divisions too), four more awards
+  (109 rows, each checked on two pages), franchise names back to 1980.
+- dbt build in ANALYTICS_DEV: 148 of 148. New checks against Pro Football Reference and against
+  final scores.
+- dashboard/finder.py: one query engine for the Stat Finder, Records and the Studio.
+
+## Decisions to review
+
+1. nflverse licenses its compilation as CC BY 4.0, but snaps, coverage stats and draft careers
+   originate at Pro Football Reference. Approximate Value (Draft page) is their own measure.
+2. FTN data (share-alike) isn't used, so nothing here has to be published as share-alike.

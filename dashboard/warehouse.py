@@ -15,6 +15,8 @@ from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import streamlit as st
 
 import metrics
@@ -135,6 +137,20 @@ def _cached_file(name: str, _entry: dict) -> pd.DataFrame:
     # keyed by the content-hashed file name, so new data is a new cache entry. few
     # entries: parquet re-reads from disk in milliseconds
     return pd.read_parquet(snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, _entry))
+
+
+def _load_file(entry: dict, coded: bool = False) -> pd.DataFrame:
+    try:
+        path = snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, entry)
+        if not coded:
+            return pd.read_parquet(path)
+        # repeated text stays as codes from the file on, so loading never holds it all as strings
+        text = [f.name for f in pq.read_schema(path) if pa.types.is_string(f.type)]
+        return pq.read_table(path, read_dictionary=text).to_pandas(self_destruct=True, split_blocks=True)
+    except (OSError, ValueError) as err:
+        # the release may have moved on: the next run looks again
+        _snapshot_status.clear()
+        raise DataUnavailable(entry["file"]) from err
 
 
 def _read_file(name: str, entry: dict) -> pd.DataFrame:
@@ -287,6 +303,74 @@ def receiver_usage() -> pd.DataFrame:
 
 def similar_seasons() -> pd.DataFrame:
     return _optional("similar_seasons")
+
+
+def _compact(df: pd.DataFrame) -> pd.DataFrame:
+    """The same values in a fraction of the memory: codes for repeated text, small integers.
+
+    The all-seasons tables have hundreds of thousands of rows and stay loaded for every
+    visitor, so this is what keeps them affordable on a small host. EPA stays float64."""
+    out = {}
+    for c, col in df.items():
+        if col.dtype == object or isinstance(col.dtype, pd.StringDtype):
+            first = col.dropna()
+            if len(first) and isinstance(first.iloc[0], str):
+                col = col.astype("category")
+        if c not in ("epa", "snap_share") and pd.api.types.is_numeric_dtype(col) and not pd.api.types.is_bool_dtype(col):
+            # a column with gaps can't be an integer, but whole numbers and half sacks fit float32
+            col = (col.astype("float32") if col.isna().any() or (col % 1 != 0).any()
+                   else pd.to_numeric(col, downcast="integer"))
+        out[c] = col
+    return pd.DataFrame(out, copy=False)
+
+
+@st.cache_resource(ttl=TTL, max_entries=6, show_spinner=False)
+def _all_seasons(name: str, version: str) -> pd.DataFrame:
+    if SOURCE == "snapshot":
+        # not through _read_file: its cache would hold the uncompacted copy as well
+        entry = snapshot_status().manifest["files"].get(name)
+        if entry is None:
+            return pd.DataFrame()
+        return _compact(_lower(_load_file(entry, coded=True)))
+    return _compact(_optional(name))
+
+
+def all_games(table: str) -> pd.DataFrame:
+    """Every player-game since 1999, all season types. table: offence, defence or kicking.
+
+    Empty if the snapshot being served predates it."""
+    return _shared(_all_seasons({"offence": "all_player_games", "defence": "defender_games",
+                                 "kicking": "kicker_games"}[table], data_version()))
+
+
+def defender_seasons() -> pd.DataFrame:
+    return _optional("defender_seasons")
+
+
+def kicker_seasons() -> pd.DataFrame:
+    return _optional("kicker_seasons")
+
+
+def team_seasons() -> pd.DataFrame:
+    """Records and playoff results per team and season."""
+    return _optional("team_seasons")
+
+
+def award_winners() -> pd.DataFrame:
+    return _optional("award_winners")
+
+
+def draft_picks() -> pd.DataFrame:
+    return _optional("draft_picks")
+
+
+def upcoming_games() -> pd.DataFrame:
+    return _optional("upcoming_games")
+
+
+def injuries() -> pd.DataFrame:
+    """The latest week's injury report."""
+    return _optional("injuries")
 
 
 def teams_in(season: int) -> pd.DataFrame:

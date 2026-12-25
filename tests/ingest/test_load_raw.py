@@ -44,23 +44,32 @@ class FakeCursor:
 
 # --- which seasons --------------------------------------------------------------------
 
+def all_held():
+    return {t: list(range(first, NOW + 1)) for t, first in load_raw.SEASON_TABLES.items()}
+
+
 def test_a_weekly_run_loads_only_this_season_and_last():
-    held = {t: load_raw.ALL_SEASONS for t in load_raw.SEASON_TABLES}
-    assert load_raw.seasons_to_load(held, full_refresh=False) == [NOW - 1, NOW]
+    batch = load_raw.seasons_to_load(all_held(), full_refresh=False)
+    assert set(batch) == set(load_raw.SEASON_TABLES)
+    assert all(seasons == [NOW - 1, NOW] for seasons in batch.values())
 
 
-def test_missing_history_is_backfilled_even_if_only_one_table_lacks_it():
-    held = {t: load_raw.ALL_SEASONS for t in load_raw.SEASON_TABLES}
-    held["ROSTERS"] = [y for y in load_raw.ALL_SEASONS if y != 2003]
-    assert load_raw.seasons_to_load(held, full_refresh=False) == [2003, NOW - 1, NOW]
+def test_missing_history_is_backfilled_only_in_the_table_that_lacks_it():
+    held = all_held()
+    held["ROSTERS"].remove(2003)
+    held["SNAP_COUNTS"] = []
+    batch = load_raw.seasons_to_load(held, full_refresh=False)
+    assert batch["ROSTERS"] == [2003, NOW - 1, NOW]
+    assert batch["PBP"] == [NOW - 1, NOW]  # a new small table must not reload 28 seasons of plays
+    assert batch["SNAP_COUNTS"] == list(range(2012, NOW + 1))
     held["PBP"] = []
-    assert load_raw.seasons_to_load(held, full_refresh=False) == load_raw.ALL_SEASONS
+    assert load_raw.seasons_to_load(held, full_refresh=False)["PBP"] == load_raw.ALL_SEASONS
 
 
-def test_full_refresh_loads_every_season_since_1999():
-    held = {t: load_raw.ALL_SEASONS for t in load_raw.SEASON_TABLES}
-    seasons = load_raw.seasons_to_load(held, full_refresh=True)
-    assert seasons[0] == 1999 and seasons[-1] == NOW and len(seasons) == NOW - 1998
+def test_full_refresh_loads_every_season_each_table_has():
+    batch = load_raw.seasons_to_load(all_held(), full_refresh=True)
+    assert batch["PBP"][0] == 1999 and batch["PBP"][-1] == NOW and len(batch["PBP"]) == NOW - 1998
+    assert batch["INJURIES"][0] == 2009 and batch["PFR_DEFENSE"][0] == 2018
 
 
 def test_a_table_that_does_not_exist_holds_no_seasons():
@@ -81,27 +90,53 @@ def test_roster_types_do_not_depend_on_the_season():
 def test_count_mismatch_stops_before_anything_is_published():
     cur = FakeCursor(counts={"PBP__LOADING": 100}, seasons={"PBP__LOADING": [NOW]})
     with pytest.raises(RuntimeError, match="RAW left unchanged"):
-        load_raw.verify(cur, {"PBP": 120}, [NOW])
+        load_raw.verify(cur, {"PBP": 120}, {"PBP": [NOW]})
     assert not any("delete" in s or "insert" in s for s in cur.sql)
 
 
 def test_empty_staging_table_is_rejected():
     cur = FakeCursor(counts={"PBP__LOADING": 0})
     with pytest.raises(RuntimeError):
-        load_raw.verify(cur, {"PBP": 0}, [NOW])
+        load_raw.verify(cur, {"PBP": 0}, {"PBP": [NOW]})
 
 
 def test_a_finished_season_the_source_dropped_is_rejected():
     # publishing deletes the batch's seasons first, so a season with no new rows would vanish
     cur = FakeCursor(counts={"PBP__LOADING": 5}, seasons={"PBP__LOADING": [NOW]})
     with pytest.raises(RuntimeError, match=str(NOW - 1)):
-        load_raw.verify(cur, {"PBP": 5}, [NOW - 1, NOW])
+        load_raw.verify(cur, {"PBP": 5}, {"PBP": [NOW - 1, NOW]})
 
 
 def test_a_missing_current_season_is_rejected_too():
     cur = FakeCursor(counts={"SCHEDULES__LOADING": 5}, seasons={"SCHEDULES__LOADING": [NOW - 1]})
     with pytest.raises(RuntimeError, match=str(NOW)):
-        load_raw.verify(cur, {"SCHEDULES": 5}, [NOW - 1, NOW])
+        load_raw.verify(cur, {"SCHEDULES": 5}, {"SCHEDULES": [NOW - 1, NOW]})
+
+
+def test_a_late_table_may_miss_the_current_season_and_then_keeps_its_rows():
+    # published days after the games. only the seasons that arrived may be deleted from RAW
+    cur = FakeCursor(counts={"INJURIES__LOADING": 5}, seasons={"INJURIES__LOADING": [NOW - 1]})
+    assert load_raw.verify(cur, {"INJURIES": 5}, {"INJURIES": [NOW - 1, NOW]}) == {"INJURIES": [NOW - 1]}
+    with pytest.raises(RuntimeError, match=str(NOW - 2)):  # an older season is still required
+        load_raw.verify(cur, {"INJURIES": 5}, {"INJURIES": [NOW - 2, NOW - 1, NOW]})
+
+
+def test_a_late_file_is_skipped_only_when_it_is_the_current_season_and_does_not_exist(monkeypatch):
+    written = []
+    monkeypatch.setattr(load_raw, "write", lambda conn, df, t, **k: written.append(df["season"].to_list()) or 1)
+
+    def read(missing, message="404 Client Error"):
+        def f(season):
+            if season == missing:
+                raise ConnectionError(message)
+            return pl.DataFrame({"season": [float(season)], "week": [1.0]})
+        return f
+    load_raw.load_late(None, "INJURIES", [NOW - 1, NOW], read(NOW))
+    assert written == [[NOW - 1]]
+    with pytest.raises(ConnectionError):
+        load_raw.load_late(None, "INJURIES", [NOW - 1, NOW], read(NOW - 1))
+    with pytest.raises(ConnectionError):  # an outage is a failure, not a missing file
+        load_raw.load_late(None, "INJURIES", [NOW - 1, NOW], read(NOW, "timed out"))
 
 
 def test_play_by_play_is_staged_newest_season_first(monkeypatch):
@@ -116,7 +151,8 @@ def test_matching_counts_pass():
     both = [NOW - 1, NOW]
     cur = FakeCursor(counts={"PBP__LOADING": 5, "ROSTERS__LOADING": 7},
                      seasons={"PBP__LOADING": both, "ROSTERS__LOADING": both})
-    load_raw.verify(cur, {"PBP": 5, "ROSTERS": 7}, both)
+    assert load_raw.verify(cur, {"PBP": 5, "ROSTERS": 7}, {"PBP": both, "ROSTERS": both}) == {
+        "PBP": both, "ROSTERS": both}
 
 
 # --- publishing -------------------------------------------------------------------------
@@ -126,11 +162,12 @@ COLS = {"PBP__LOADING": {"SEASON": "NUMBER"}, "ROSTERS__LOADING": {"SEASON": "NU
 
 def test_all_tables_are_replaced_in_one_transaction_then_staging_dropped():
     cur = FakeCursor(existing=["PBP", "ROSTERS"], cols=COLS)
-    load_raw.publish(cur, ["PBP", "ROSTERS"], [2025, 2026])
+    load_raw.publish(cur, ["PBP", "ROSTERS"], {"PBP": [2025, 2026], "ROSTERS": [2003, 2026]})
     begin, commit = cur.sql.index("begin"), cur.sql.index("commit")
     inside = cur.sql[begin + 1:commit]
     assert [s.split()[0] for s in inside] == ["delete", "insert", "delete", "insert"]
-    assert all("where season in (2025, 2026)" in s for s in inside if s.startswith("delete"))
+    assert [s.split(" where ")[1] for s in inside if s.startswith("delete")] == [
+        "season in (2025, 2026)", "season in (2003, 2026)"]  # each table its own seasons
     assert [s for s in cur.sql if s.startswith("drop")] == [
         "drop table NFL_ANALYTICS.RAW.PBP__LOADING", "drop table NFL_ANALYTICS.RAW.ROSTERS__LOADING"]
     assert cur.sql.index("drop table NFL_ANALYTICS.RAW.PBP__LOADING") > commit
@@ -140,14 +177,14 @@ def test_a_failure_part_way_rolls_back_and_keeps_staging():
     cur = FakeCursor(existing=["PBP", "ROSTERS"], cols=COLS,
                      fail_on="insert into NFL_ANALYTICS.RAW.ROSTERS")
     with pytest.raises(RuntimeError, match="simulated"):
-        load_raw.publish(cur, ["PBP", "ROSTERS"], [2026])
+        load_raw.publish(cur, ["PBP", "ROSTERS"], {"PBP": [2026], "ROSTERS": [2026]})
     assert cur.sql[-1] == "rollback" and "commit" not in cur.sql
 
 
 def test_ddl_happens_before_the_transaction():
     # DDL inside it would commit the deletes on their own
     cur = FakeCursor(existing=["PBP"], cols=COLS)
-    load_raw.publish(cur, ["PBP", "ROSTERS"], [2026], {"PBP": {"NEW_COL": "FLOAT"}})
+    load_raw.publish(cur, ["PBP", "ROSTERS"], {"PBP": [2026], "ROSTERS": [2026]}, {"PBP": {"NEW_COL": "FLOAT"}})
     begin, commit = cur.sql.index("begin"), cur.sql.index("commit")
     create = next(i for i, s in enumerate(cur.sql) if s.startswith("create table"))
     alter = next(i for i, s in enumerate(cur.sql) if s.startswith("alter table"))
@@ -158,8 +195,8 @@ def test_ddl_happens_before_the_transaction():
 def test_the_players_table_is_replaced_whole():
     cur = FakeCursor(existing=["PLAYERS"], cols={"PLAYERS__LOADING": {"GSIS_ID": "TEXT"}},
                      counts={"PLAYERS__LOADING": 9})
-    load_raw.verify(cur, {"PLAYERS": 9}, [2026])  # no season column to check
-    load_raw.publish(cur, ["PLAYERS"], [2026])
+    load_raw.verify(cur, {"PLAYERS": 9}, {})  # no season column to check
+    load_raw.publish(cur, ["PLAYERS"], {})
     assert "delete from NFL_ANALYTICS.RAW.PLAYERS" in cur.sql
 
 

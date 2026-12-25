@@ -2,6 +2,7 @@
 -- rookie season for everyone (1999-2001 rosters have none)
 select
     gsis_id,
+    pfr_id,
     display_name,
     position,
     birth_date::date as birth_date,
