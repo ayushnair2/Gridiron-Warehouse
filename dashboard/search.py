@@ -235,6 +235,8 @@ class Answer:
     links: dict = field(default_factory=dict)
     # option player_id -> the same question with that player's full name in it
     followups: dict[str, str] = field(default_factory=dict)
+    # everyone a ranking considered, in order: (rows, column, lowest first). `table` is its top
+    ranked: tuple[pd.DataFrame, str, bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -865,7 +867,7 @@ def _leaders(stat, season, group, n, down, ctx, notes) -> Answer:
                   columns=[("player_name", "Player", ""), ("teams", "Team", ""), ("games", "G", ".0f"),
                            (col, label.capitalize(), fmt)],
                   chart={"kind": "bar", "x": col, "y": "player_name", "title": label},
-                  links={"season": season})
+                  links={"season": season}, ranked=(d, col, down))
 
 
 def _player_seasons(pid, stat, ctx, notes) -> Answer:
@@ -1017,7 +1019,7 @@ def _team_rank(side, down, season, n, ctx, notes) -> Answer:
     return Answer("team_rank", interpretation=notes, headline=head, table=t.head(n),
                   columns=[("name", "Team", ""), ("off_epa_play", "Off EPA/play", ".3f"),
                            ("def_epa_play", "Def EPA/play allowed", ".3f"), ("net_epa_play", "Net", "+.3f")],
-                  links={"season": season})
+                  links={"season": season}, ranked=(t, col, ascending))
 
 
 def _team_season(code, season, ctx, notes) -> Answer:
@@ -1114,7 +1116,7 @@ def _split_table(rows: pd.DataFrame, roles: list[str], split: str, value: str) -
     for role in roles:
         r = rows[rows["role"] == role].set_index("value")
         for v in (v for sp, v in SPLIT_TEXT if sp == split and v in r.index):
-            out.append({"role": role, "value": v, "label": SPLIT_TEXT[split, v][0], **r.loc[v, sums]})
+            out.append({"role": role, "value": v, "label": SPLIT_TEXT[split, v][0], "split": split, **r.loc[v, sums]})
         out.append({"role": role, "value": "all", "label": "All plays", **r[sums].sum()})
     t = pd.DataFrame(out)
     t["epa_play"], t["success"] = t["epa"] / t["plays"], 100 * t["successes"] / t["plays"]
@@ -1232,7 +1234,7 @@ def _usage_leaders(col, season, group, n, down, ctx, notes) -> Answer:
                            ("targets", "Targets", ".0f"), (col, label.capitalize(), fmt)],
                   chart={"kind": "bar", "x": col, "y": "player_name", "title": label,
                          "format": ".0%" if fmt.endswith("%") else ""},
-                  links={"season": season})
+                  links={"season": season}, ranked=(d, col, down))
 
 
 USAGE_TABLE = [("season", "Season", "d"), ("teams", "Team", ""), ("games_with_target", "G", ".0f"),

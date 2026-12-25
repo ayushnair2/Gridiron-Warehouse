@@ -113,7 +113,8 @@ def leaderboard() -> None:
     ui.hero(lead)
 
     ui.section("Leaderboard", f"by {defence.lower(sort)} · each cell is the value, then its [[percentile]] · names open the kicker",
-               graphic=ui.graphic("kickers", season=season, by=sort.key))
+               graphic=ui.graphic("kickers", season=season, by=sort.key, team=team,
+                              who="everyone" if who == "Everyone" else None))
     ui.percentile_legend()
     table = table.set_index("player_id", drop=False)
     pct = defence.percentiles(table, seasons, season, stats)

@@ -45,6 +45,14 @@ def current_week(games: pd.DataFrame) -> tuple[int, int]:
     return season, int(reg.loc[reg["season"] == season, "week"].max())
 
 
+def running_epa(weeks: pd.DataFrame, ids: list[str], last: int) -> pd.DataFrame:
+    """Each player's EPA added up week by week: id, week and cum. A week not played adds nothing."""
+    return (weeks[weeks["player_id"].isin(ids)]
+            .pivot_table(index="player_id", columns="week", values="epa", aggfunc="sum")
+            .reindex(index=list(dict.fromkeys(ids)), columns=range(1, last + 1)).fillna(0).cumsum(axis=1)
+            .rename_axis("id").reset_index().melt("id", var_name="week", value_name="cum").astype({"week": int}))
+
+
 # plays (dropbacks + carries + targets) per week a player needs in a span to be
 # compared in it: a starter-level role at each position
 RISER_MIN_PER_WEEK = {"QB": 25, "RB": 10, "WR": 6, "TE": 5}

@@ -116,7 +116,8 @@ def render(splits: pd.DataFrame, entity: str, role: str, entity_id: str, season:
     with table:
         ui.section({**PLAYER_ROLES, **TEAM_ROLES}[role] + " by situation",
                    f"bar = [[EPA per play]] against the league · plays = {PLAY_WORD[role]}" if role in PLAY_TERM else
-                   "bar = [[EPA per play]] against the league")
+                   "bar = [[EPA per play]] against the league",
+                   graphic=ui.graphic("situations", **{entity: entity_id}, season=season, role=role))
         ui.table(rows, cols, bold=bold)
     with reading:
         ui.section("Reading the splits")

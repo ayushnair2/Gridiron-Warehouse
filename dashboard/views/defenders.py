@@ -122,7 +122,8 @@ def leaderboard() -> None:
     ui.hero(lead)
 
     ui.section("Leaderboard", f"by {defence.lower(sort)} · each cell is the value, then its [[percentile]] · names open the player",
-               graphic=ui.graphic("defenders", season=season, group=group, by=sort.key))
+               graphic=ui.graphic("defenders", season=season, group=group, by=sort.key, team=team,
+                              who="everyone" if who == "Everyone" else None))
     size = TOP
     if len(table) > TOP:
         with ui.controls("rows"):

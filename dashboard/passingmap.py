@@ -236,7 +236,8 @@ def render(zones: pd.DataFrame, role: str, player_id: str, season: int, key: str
     big = {"epa": f"[[EPA]] per {unit}", "cmp": "completion %, in points", "share": f"share of {unit}s, in points"}[measure]
     field, reading = st.columns([68, 32])
     with field:
-        ui.section(NAMES[role], f"big number = {big}, against the league in that zone")
+        ui.section(NAMES[role], f"big number = {big}, against the league in that zone",
+                   graphic=ui.graphic("player", player=player_id, season=season, t="map", by=None if measure == "epa" else measure))
         st.markdown(field_html(cells, measure, unit), unsafe_allow_html=True)
     with reading:
         ui.section("Reading the map")

@@ -18,19 +18,8 @@ from warehouse import game_log, season_table
 MAX = 4
 CLASSIC = ["00-0010346:2004", "00-0019596:2007"]  # Peyton Manning's and Tom Brady's record years
 ROLLING = 4
-COUNTS = {
-    "QB": [("passing_yards", "Pass yards", ",.0f"), ("passing_tds", "Pass TD", ".0f"),
-           ("interceptions", "INT", ".0f"), ("rushing_yards", "Rush yards", ",.0f")],
-    "RB": [("rushing_yards", "Rush yards", ",.0f"), ("rushing_tds", "Rush TD", ".0f"),
-           ("receptions", "Receptions", ".0f"), ("receiving_yards", "Rec yards", ",.0f")],
-    "WR": [("receptions", "Receptions", ".0f"), ("receiving_yards", "Rec yards", ",.0f"),
-           ("receiving_tds", "Rec TD", ".0f"), ("targets", "Targets", ".0f")],
-}
-COUNTS["TE"] = COUNTS["WR"]
 PER_PLAY = {"QB": ("epa_per_dropback", "per dropback"), "RB": ("rush_epa_per_carry", "per carry"),
             "WR": ("rec_epa_per_target", "per target"), "TE": ("rec_epa_per_target", "per target")}
-# counting stats where fewer is better
-FEWER = {"interceptions"}
 
 ui.page("Compare", "Two to four player-seasons at one position, side by side: who was better, and at what. "
         "Any seasons since 1999 can meet, and the same player can meet a younger self.")
@@ -111,9 +100,9 @@ def verdict() -> str:
 
 def side_by_side():
     """Each stat as a row, the best of it marked: with an arrow, not only by weight."""
-    ui.section("Side by side", "▸ = best in the row")
-    spec = ([("games", "Games", ".0f", True)] + [(c, lab, f, c not in FEWER) for c, lab, f in COUNTS[pos]]
-            + [(k, metrics.METRICS[k].label, metrics.METRICS[k].fmt, metrics.METRICS[k].higher_is_better) for k in keys])
+    ui.section("Side by side", "▸ = best in the row",
+               graphic=ui.graphic("compare", p=",".join(sel), t="versus" if len(sel) == 2 else "leaderboard"))
+    spec = metrics.compare_rows(pos)
     # the season and team are rows of their own, so a phone fits four short headings
     cells = {"Season": rows["season"].astype(str).to_dict(), "Team": rows["teams"].to_dict()}
     best = pd.DataFrame(False, index=["Season", "Team", *(lab for _, lab, _, _ in spec)], columns=sel)
@@ -147,7 +136,8 @@ def against_peers(k: str):
 
 
 def epa_trend(height: int):
-    ui.section("EPA trend", f"average [[EPA]] of the last {ROLLING} games, regular season")
+    ui.section("EPA trend", f"average [[EPA]] of the last {ROLLING} games, regular season",
+               graphic=ui.graphic("compare", p=",".join(sel), t="trend"))
     frames = []
     for k in sel:
         g = game_log(rows.at[k, "player_id"], int(rows.at[k, "season"]))

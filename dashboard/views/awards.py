@@ -58,7 +58,8 @@ if races.empty:
 
 ui.page("Award Races", LEAD, f"{snapshot_caption(races)} · <b>percentages are model estimates</b>, not betting odds or polls")
 with ui.controls():
-    award = st.segmented_control("Award", list(AWARD_LABELS), default="MVP", key="award") or "MVP"
+    award = st.segmented_control("Award", list(AWARD_LABELS), key="award",
+                                 default=st.query_params.get("award") if st.query_params.get("award") in AWARD_LABELS else "MVP") or "MVP"
 r = races[races["AWARD"] == award].sort_values("PROB", ascending=False)
 if r.empty:
     st.info(f"No candidates published for {AWARD_LABELS[award]}.")
@@ -74,7 +75,8 @@ def player(pid):
 
 
 # --- focal point: the race -----------------------------------------------------------------
-ui.section(AWARD_LABELS[award], f"top {min(RACING, len(r))} of {len(r)} candidates · bars run from 0 to 100%")
+ui.section(AWARD_LABELS[award], f"top {min(RACING, len(r))} of {len(r)} candidates · bars run from 0 to 100%",
+           graphic=ui.graphic("awards", award=award))
 ui.race([(c.PLAYER_NAME, f"{c.POSITION} {c.TEAM}", c.PROB, player(c.PLAYER_ID)) for c in r.head(RACING).itertuples()])
 if award == "MVP" and old_model:
     st.info(QB_ONLY_SNAPSHOT)

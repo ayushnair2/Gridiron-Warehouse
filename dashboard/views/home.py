@@ -67,7 +67,8 @@ else:
 
     def leaders(award, n):
         return races[races["AWARD"] == award].sort_values("PROB", ascending=False).head(n)
-    ui.section("MVP race", f"[[model estimates|estimate]] as of week {as_of} · bars run from 0 to 100%")
+    ui.section("MVP race", f"[[model estimates|estimate]] as of week {as_of} · bars run from 0 to 100%",
+               graphic=ui.graphic("awards", award="MVP"))
     ui.race([(r.PLAYER_NAME, f"{r.POSITION} {r.TEAM}", r.PROB, ui.link("player", player=r.PLAYER_ID, season=season))
              for r in leaders("MVP", 4).itertuples()])
 
@@ -78,7 +79,7 @@ with left:
     for pair in (BOARDS[:2], BOARDS[2:]):
         for box, (key, label, fmt) in zip(st.columns(2), pair):
             with box:
-                ui.section(label, f"{season}, top 10")
+                ui.section(label, f"{season}, top 10", graphic=ui.graphic("leaders", pos="ALL", season=season, by=key))
                 top = now.nlargest(10, key) if not now.empty else now
                 if top.empty:
                     ui.note("No games yet.")
@@ -89,13 +90,14 @@ with left:
     if not races.empty:
         for box, (award, name) in zip(st.columns(2), [("OPOY", "Offensive player"), ("OROY", "Offensive rookie")]):
             with box:
-                ui.section(name, "of the year · bars run from 0 to 100%")
+                ui.section(name, "of the year · bars run from 0 to 100%", graphic=ui.graphic("awards", award=award))
                 r = leaders(award, 5).set_index("PLAYER_ID", drop=False)
                 ui.table(r, [Col("PLAYER_NAME", "Player", left=True), Col("TEAM", "Team", left=True, kind="dim"),
                              Col("PROB", "Model est.", ".1%"), Col("PROB", "", kind="bar", full=1)], links=player_links(r.index))
 
 with right:
-    ui.section("Team board", "[[EPA per play|epa_play]], offence minus defence")
+    ui.section("Team board", "[[EPA per play|epa_play]], offence minus defence",
+               graphic=ui.graphic("teams", season=season, t="leaderboard"))
     t = teamstats.team_seasons(games)
     t = t[t["season"] == season].sort_values("net_epa_play", ascending=False).set_index("team", drop=False)
     ui.table(t, [Col("team", "Team", left=True), Col("off_epa_play", "Off", "+.3f", term="epa_play"),
@@ -110,18 +112,18 @@ groups = now["group"] if not now.empty else pd.Series(dtype=object)
 weeks = player_weeks(season)
 a, b = st.columns([42, 58])
 with a:
-    ui.section("Season so far", f"running [[total EPA|epa]], top {NAMED} named")
+    ui.section("Season so far", f"running [[total EPA|epa]], top {NAMED} named",
+               graphic=ui.graphic("leaders", pos="ALL", season=season, by="total_epa", t="trend"))
     top = now.nlargest(40, "total_epa") if not now.empty else now
     if weeks.empty or top.empty:
         ui.note("No games yet.")
     else:
-        run = (weeks.pivot_table(index="player_id", columns="week", values="epa", aggfunc="sum")
-               .reindex(index=top.index, columns=range(1, week + 1)).fillna(0).cumsum(axis=1)
-               .rename_axis("id").reset_index().melt("id", var_name="week", value_name="cum"))
-        run["name"], run["week"] = run["id"].map(top["player_name"]), run["week"].astype(int)
+        run = teamstats.running_epa(weeks, top.index.tolist(), week)
+        run["name"] = run["id"].map(top["player_name"])
         st.altair_chart(charts.cumulative(run, top.index[:NAMED].tolist(), week, "EPA", 330), theme=None, width="stretch")
 with b:
-    ui.section("Rising", f"[[percentile]] of EPA per play: last {RISER_WINDOW} weeks against weeks 1–{week - RISER_WINDOW}")
+    ui.section("Rising", f"[[percentile]] of EPA per play: last {RISER_WINDOW} weeks against weeks 1–{week - RISER_WINDOW}",
+               graphic=ui.graphic("risers"))
     rise = teamstats.risers(weeks, groups, week, RISER_WINDOW)
     if rise.empty:
         ui.note("Not enough games yet to compare two spans.")

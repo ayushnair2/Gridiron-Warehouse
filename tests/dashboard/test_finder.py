@@ -175,7 +175,7 @@ def test_every_subject_describes_itself(who):
     ({"level": "career", "f": "passing_tds.gte.300"}, "Quarterbacks with 300+ pass TDs since 1999"),
     ({"level": "game"}, "Most pass yards in a game"),
     ({"level": "season", "to": "2005"}, "Most pass yards in a season from 1999 to 2005"),
-    ({"level": "season", "from": "2020", "to": "2020"}, "Most pass yards in a season in 2020"),
+    ({"level": "season", "from": "2020", "to": "2020"}, "Most pass yards in 2020"),
     ({"level": "game", "type": "POST"}, "Most pass yards in a game in the playoffs"),
     ({"level": "season", "sort": "completion_pct", "dir": "asc"}, "Lowest completion % in a season"),
     ({"who": "K", "level": "game", "sort": "fg_long"}, "Longest field goal in a game"),

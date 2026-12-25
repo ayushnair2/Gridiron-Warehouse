@@ -194,14 +194,16 @@ def test_a_cut_through_a_tie_says_so(size):
     text = joined(check(k, Spec(template="leaderboard", size=size, rows=6)).texts)
     assert "+2 more tied for 5th" in text and "6 of 9 shown" in text
     assert "tied" not in joined(check(k, Spec(template="leaderboard", size=size, rows=4)).texts)
-    k = replace(k, rows=board([9, 8, 7, 7, 7]), more_rows=30)
-    assert "at least 1 more tied for 3rd" in joined(check(k, Spec(template="leaderboard", size=size, rows=4)).texts)
-    assert "others may also be tied for 3rd" in joined(check(k, Spec(template="leaderboard", size=size, rows=5)).texts)
+    k = replace(k, rows=board([9, 8, 7, 7, 7]), more_rows=30, more_tied=12)  # ties among the rows that weren't sent count too
+    assert "+13 more tied for 3rd" in joined(check(k, Spec(template="leaderboard", size=size, rows=4)).texts)
+    assert "+12 more tied for 3rd" in joined(check(k, Spec(template="leaderboard", size=size, rows=5)).texts)
+    assert "tied" not in joined(check(replace(k, more_tied=0), Spec(template="leaderboard", size=size, rows=5)).texts)
 
 
 def test_stat_says_when_first_is_shared():
     k = replace(BASE, rows=board([4, 4, 4, 3]), more_rows=0)
     assert "Tied for 1st with 2 others" in joined(check(k, Spec(template="stat")).texts)
+    assert "Tied for 1st with 11 others" in joined(check(replace(k, rows=k.rows[:3], more_rows=40, more_tied=9), Spec(template="stat")).texts)
     assert "1st of 763" in joined(check(BASE, Spec(template="stat")).texts)
 
 
@@ -209,7 +211,9 @@ def test_bars_only_where_they_mean_something():
     assert templates._bars(board([5, 3, 1])) == "up"
     assert templates._bars(board([5, 3, -1])) == "both"
     assert templates._bars(board([5, 5, 5])) == templates._bars(board([5000, 4990, 4980])) == ""
-    assert templates._bars(board([-1, -2])) == templates._bars(board([1, 2, 3])) == templates._bars(board([5])) == ""
+    assert templates._bars(board([-1, -2])) == templates._bars(board([5])) == ""
+    # where less is better the best would have the shortest bar, and a blue bar would mean worse
+    assert templates._bars(board([1, 2, 3]), True) == templates._bars(board([-1, 2, 3]), True) == ""
 
 
 @pytest.mark.parametrize("size", model.SIZES)
@@ -218,11 +222,27 @@ def test_fifteen_rows(size):
     assert "15 of 763 shown" in texts
 
 
+def test_a_wide_row_keeps_its_detail():
+    for detail in ("CLE · 2025", "LV/MIN · 15 games", "KC · Week 11, 2012 v JAX"):
+        k = replace(BASE, rows=tuple(replace(r, detail=detail) for r in BASE.rows))
+        assert not check(k, Spec(template="leaderboard", size="wide", rows=9)).shortened
+
+
 def test_versus_marks():
     f = lambda v, s=None: Figure("x", s or f"{v}", "", v)  # noqa: E731
     assert templates._better(f(2.0), f(1.0), False) == 0 and templates._better(f(2.0), f(1.0), True) == 1
     assert templates._better(f(2.0), f(2.0), False) == -1 and templates._better(f(NAN), f(2.0), False) == -1
     assert templates._better(f(8.12, "8.1"), f(8.14, "8.1"), False) == -1  # a tie as printed
+    assert templates._better(replace(f(2.0), neutral=True), f(1.0), False) == -1
+
+
+@pytest.mark.parametrize("size", model.SIZES)
+def test_a_neutral_field_has_no_home_team(size):
+    plain = [s for s, _ in check(BASE, Spec(template="winprob", size=size)).texts]
+    assert {"home", "away"} <= set(plain) and "neutral field" not in plain
+    k = replace(BASE, game=replace(BASE.game, neutral=True, status="Final/OT"))
+    texts = [s for s, _ in check(k, Spec(template="winprob", size=size)).texts]
+    assert not {"home", "away"} & set(texts) and texts.count("neutral field") == 2 and "Final/OT" in texts
 
 
 # --- shapes the data can take ---------------------------------------------------------------------

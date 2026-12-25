@@ -180,27 +180,28 @@ def _shown(rows, more: int, n: int) -> str:
     return f"{n:,} of {total:,} shown" if n < total else f"all {total:,} shown" if total > 1 else ""
 
 
-def _split_tie(rows, more: int, n: int) -> str:
+def _tied(k: Content, i: int) -> int:
+    """How many rows after the one at `i` share its rank, the ones that weren't sent included."""
+    rank = k.rows[i].rank
+    return sum(r.rank == rank for r in k.rows[i + 1:]) + (max(k.more_tied, 0) if k.rows[-1].rank == rank else 0)
+
+
+def _split_tie(k: Content, n: int) -> str:
     """What the cut hides: rows tied with the last one shown."""
-    if n == len(rows) and more > 0 and n > 1 and rows[-1].rank == rows[-2].rank:
-        return f"others may also be tied for {theme.ordinal(rows[-1].rank)}"  # they weren't sent, so can't be counted
-    if not 0 < n < len(rows):
-        return ""
-    tied = sum(r.rank == rows[n - 1].rank for r in rows[n:])
-    if not tied:
-        return ""
-    least = "at least " if more > 0 and rows[-1].rank == rows[n - 1].rank else "+"
-    return f"{least}{tied} more tied for {theme.ordinal(rows[n - 1].rank)}"
+    tied = _tied(k, n - 1) if 0 < n <= len(k.rows) else 0
+    return f"+{tied:,} more tied for {theme.ordinal(k.rows[n - 1].rank)}" if tied else ""
 
 
-def _bars(rows) -> str:
+def _bars(rows, lower_better: bool = False) -> str:
     """How bars from zero would read: "up", "both" sides of zero, or "" when they'd mislead or say nothing."""
+    if lower_better:  # the best would have the shortest bar, and blue would mean worse
+        return ""
     v = [r.value for r in rows if real(r.value)]
     if len(v) < 2 or max(v) <= 0:
         return ""
     if min(v) < 0:
         return "both"
-    if (max(v) - min(v)) / max(v) < 0.03 or v[0] < v[-1]:  # all alike, or a list where less is better
+    if (max(v) - min(v)) / max(v) < 0.03:  # all alike
         return ""
     return "up"
 
@@ -229,7 +230,7 @@ def _rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, extras: bool = T
     # leaders get a row half as tall again, unless that squeezes the rest below what can be read
     grow = min(1.55, max(1.0, (box.h - 40 * u * (len(rows) - top_tied)) / (40 * u * top_tied))) if boost else 1.0
     r = box.h / (len(rows) + (grow - 1) * top_tied if boost else len(rows))
-    kind = _bars(every)
+    kind = _bars(every, p.content.rows_lower_better)
     vals = [x.value for x in every if real(x.value)]
     high, low = max([*vals, 0]), min([*vals, 0])
     if r >= 250 * u and not p.wide:
@@ -268,7 +269,7 @@ def _rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, extras: bool = T
         name_w = need
     else:
         name_w = min(max(width(n, name_size, True) for n in names), text_room * 0.62)
-        need = name_w + 18 * u + max(width(d, det_size) for d in details)
+        need = name_w + 18 * u + max(width(d, det_size) for d in details) + 1  # or rounding cuts the longest
     if boost and two and not stack:  # the leaders' larger name may widen the column a little
         need = max(need, min(need * 1.2, max(width(n, round(name_size * 1.2), True) for n in names[:top_tied])))
     need = min(need, text_room)
@@ -418,10 +419,10 @@ def leaderboard(c: Canvas, p: Page, body: Box) -> None:
     fits = one if n <= one or not p.wide else 2 * int((body.h - 52 * u) // (40 * u))  # a wide image has room for two columns
     n = max(1, min(n, fits))
     columns = 2 if n > max(one, 1) else 1
-    tie = _split_tie(k.rows, k.more_rows, n)
+    tie = _split_tie(k, n)
     if tie and n * 40 * u / columns > room - 40 * u:
         n = max(1, n - columns)
-        tie = _split_tie(k.rows, k.more_rows, n)
+        tie = _split_tie(k, n)
     y = _bar(c, p, 0, c.w, body.y0, title, _shown(k.rows, k.more_rows, n))
     foot = 40 * u if tie else 0
     rows, top = k.rows[:n], k.rows[0].rank
@@ -445,11 +446,10 @@ def _standing(k: Content) -> str:
     """Where the first row stands, and who shares the place."""
     first = k.rows[0]
     total = len(k.rows) + max(k.more_rows, 0)
-    same = sum(r.rank == first.rank for r in k.rows) - 1
-    least = "at least " if k.more_rows > 0 and k.rows[-1].rank == first.rank and same else ""
+    same = _tied(k, 0)
     place = theme.ordinal(first.rank)
     if same:
-        return f"Tied for {place} with {least}{same:,} {'other' if same == 1 else 'others'}"
+        return f"Tied for {place} with {same:,} {'other' if same == 1 else 'others'}"
     return f"{place} of {total:,}" if total > 1 else ""
 
 
@@ -509,11 +509,11 @@ def stat(c: Canvas, p: Page, body: Box) -> None:
     left, right = side.x0 + (28 * u if side.x0 else p.m), c.w - p.m
     if k.rows:
         n = max(1, min(len(rest), 9 if p.story else 8 if p.wide else 3, int((side.h - 50 * u) // (44 * u))))
-        tie = _split_tie(k.rows, k.more_rows, n + 1)
+        tie = _split_tie(k, n + 1)
         foot = 40 * u if tie else 0
         if tie and (side.h - 50 * u - foot) / n < 40 * u and n > 1:
             n -= 1
-            tie = _split_tie(k.rows, k.more_rows, n + 1)
+            tie = _split_tie(k, n + 1)
             foot = 40 * u if tie else 0
         y = _bar(c, p, side.x0, c.w, side.y0, "Next", _shown(k.rows, k.more_rows, n + 1))
         _rows(c, p, Box(left, y, right, side.y1 - foot), rest[:n], None, False)
@@ -704,8 +704,9 @@ def _figures(c: Canvas, p: Page, box: Box, figs) -> None:
 
 
 def _better(a: Figure, b: Figure, less: bool) -> int:
-    """0 or 1 for the better of a pair, -1 when neither: a tie as printed, or a number missing."""
-    if not real(a.value) or not real(b.value) or a.value == b.value or said(a.text) == said(b.text):
+    """0 or 1 for the better of a pair, -1 when neither: a tie as printed, a number missing, or a stat
+    where more is neither better nor worse."""
+    if a.neutral or b.neutral or not real(a.value) or not real(b.value) or a.value == b.value or said(a.text) == said(b.text):
         return -1
     return int((b.value > a.value) != less)
 
@@ -1213,6 +1214,8 @@ def winprob(c: Canvas, p: Page, body: Box) -> None:
         most = min(44 * u, (h - 36 * u) / (1.22 + CAP))
         team, deep = min(fit(s[0] or "–", r, most, 24 * u, True, 2, True).size for s, r in zip(sides, rooms)), 2
     small = round(22 * u)
+    if g.neutral:
+        sides = tuple((name, color, "neutral field") for name, color, _ in sides)
     for i, (name, color, where) in enumerate(sides):  # each name stands beside its score, mirrored
         ink = t.text2 if won in (0, 1) and won != i else t.text
         away = i == 0
@@ -1244,7 +1247,7 @@ def winprob(c: Canvas, p: Page, body: Box) -> None:
         chart = Box(0, top, c.w, body.y1 - want)
         key = Box(0, body.y1 - want, c.w, body.y1)
     fitted = _moments(c, p, key, moments) if moments and key.h > 0 else 0
-    y0 = _bar(c, p, 0, chart.x1, top, "Win probability", f"no room for {len(moments)} numbered moments" if moments and not fitted else "")
+    y0 = _bar(c, p, 0, chart.x1, top, "Win probability", f"no room for {len(moments)} numbered moments" if moments and not fitted else "" if g.status == "Final" else g.status)
     if not line:
         _empty(c, p, Box(0, y0, chart.x1, chart.y1), "No win probability for this game")
         return
@@ -1345,7 +1348,7 @@ def _moments(c: Canvas, p: Page, box: Box, moments) -> int:
         while n < len(moments) and sum(heights[:n + 1]) <= free:
             n += 1
         # a few whole moments say more than many cut short
-        if n == len(moments) or n >= (2 if p.wide else 3) and not any(f and f.cut for f in words[:n]):
+        if n == len(moments) or n >= (2 if p.wide else 3) and (lines == 2 or not any(f and f.cut for f in words[:n])):
             break
     if not n:
         return 0
@@ -1400,7 +1403,11 @@ def render(content: Content, spec: Spec) -> tuple[Image.Image, Drawn]:
 
 
 def png(content: Content, spec: Spec) -> bytes:
-    im, _ = render(content, spec)
+    return encode(render(content, spec)[0])
+
+
+def encode(im: Image.Image) -> bytes:
+    """The image as a PNG file. The image is closed."""
     out = io.BytesIO()
     im.save(out, "PNG", compress_level=6)
     im.close()

@@ -119,6 +119,15 @@ def biggest_plays(line: pd.DataFrame, n: int = LABELLED) -> pd.DataFrame:
     return d
 
 
+def periods(line: pd.DataFrame) -> tuple[dict[int, float], dict[int, float]]:
+    """When each quarter or overtime starts and ends, in seconds played."""
+    # every row knows when its own period ends, so overtime length needs no rulebook here
+    ends = (line["elapsed_seconds"] + line["quarter_seconds_remaining"]).groupby(line["qtr"].astype(int)).max()
+    # plays can be missing for a whole period; regulation still has four
+    ends = {**{q: 900 * q for q in range(1, 5)}, **{int(q): e for q, e in ends.items() if q > 4}}
+    return {q: ends[q - 1] if q > 1 else 0 for q in ends}, ends
+
+
 def score_text(away: str, away_score: float, home: str, home_score: float) -> str:
     return f"{away} {int(away_score)}, {home} {int(home_score)}"
 
@@ -152,14 +161,10 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
                  zip(d["is_final"], d["qtr"], d["quarter_seconds_remaining"])]
     d["score"] = [score_text(away, a, home, h) for a, h in zip(d["away_score_before"], d["home_score_before"])]
     d["away_wp"] = 1 - d["home_wp"]
-    # every row knows when its own period ends, so overtime length needs no rulebook here
-    ends = (d["elapsed_seconds"] + d["quarter_seconds_remaining"]).groupby(d["qtr"].astype(int)).max()
-    # plays can be missing for a whole period; regulation still has four
-    ends = {**{q: 900 * q for q in range(1, 5)}, **{int(q): e for q, e in ends.items() if q > 4}}
+    starts, ends = periods(d)
     last_q = max(ends)
     # a short overtime still needs room for its label
     stop = max(d["elapsed_seconds"].max(), 3600 if last_q == 4 else ends[last_q - 1] + 240)
-    starts = {q: ends[q - 1] if q > 1 else 0 for q in ends}
     mids = {(starts[q] + min(ends[q], stop)) / 2: quarter(q) for q in ends}
 
     x = alt.X("elapsed_seconds:Q", title=None, scale=alt.Scale(domain=[0, 1.02 * stop], nice=False),
@@ -169,7 +174,7 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
               axis=alt.Axis(values=[0, 0.25, 0.5, 0.75, 1], format=".0%"))
     base = alt.Chart(d).encode(x=x, y=y)
 
-    periods = alt.Chart(pd.DataFrame({"x": [starts[q] for q in ends if q > 1]})).mark_rule(
+    period_lines = alt.Chart(pd.DataFrame({"x": [starts[q] for q in ends if q > 1]})).mark_rule(
         color=theme.AXIS, strokeDash=[2, 4]).encode(x="x:Q")
     even = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(color=theme.TEXT_2).encode(y="y:Q")
     # the names sit above and below the 0-100% range, where the line never runs
@@ -188,7 +193,7 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
         tooltip=[alt.Tooltip("when:N", title="Time"), alt.Tooltip("score:N", title="Score"),
                  alt.Tooltip("home_wp:Q", title=home, format=".0%"),
                  alt.Tooltip("away_wp:Q", title=away, format=".0%")]).add_params(hover)
-    layers = [fill, periods, even, sides, curve, points]
+    layers = [fill, period_lines, even, sides, curve, points]
 
     if not big.empty:
         b = big.copy()

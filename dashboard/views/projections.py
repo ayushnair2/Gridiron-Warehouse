@@ -27,14 +27,20 @@ if proj.empty:
     st.stop()
 
 ui.page("Projections", LEAD, f"{snapshot_caption(proj)} · <b>model estimates</b>")
+
+
+def asked(name: str, allowed: dict, default: str) -> str:
+    return st.query_params.get(name) if st.query_params.get(name) in allowed else default
+
+
 with ui.controls():
     pick, by, least = st.columns(3)
     with pick:
         group = st.segmented_control("Position", list(GROUP_LABELS), format_func=GROUP_LABELS.get,
-                                     default="QB", key="proj_group") or "QB"
+                                     default=asked("pos", GROUP_LABELS, "QB"), key="proj_group") or "QB"
     with by:
         stat = st.segmented_control("Rank by projected", list(STATS), format_func=lambda s: STATS[s][0],
-                                    default="YARDS", key="proj_stat") or "YARDS"
+                                    default=asked("by", STATS, "YARDS"), key="proj_stat") or "YARDS"
     most = int(proj["GAMES_TO_DATE"].max())
     with least:  # a slider needs two different ends
         floor = st.slider("Min. games played", 1, most, min(MIN_GAMES, most), key="proj_games") if most > 1 else 1
@@ -58,7 +64,8 @@ swatches = pd.Series({pid: ui.team_swatch(t, info) for pid, t in g["MAIN_TEAM"].
 top = g.head(LEADERS)
 left_to_play = sorted(top["TEAM_GAMES_REMAINING"].astype(int).unique())
 games_left = " or ".join(map(str, left_to_play)) + (" game" if left_to_play == [1] else " games") + " left"
-ui.section(f"Projected {word}", f"top {len(top)} {GROUP_NAMES[group]} · {games_left} · bar = so far, box = 80% range, block = projected")
+ui.section(f"Projected {word}", f"top {len(top)} {GROUP_NAMES[group]} · {games_left} · bar = so far, box = 80% range, block = projected",
+           graphic=ui.graphic("projections", pos=group, by=stat, min=None if floor == min(MIN_GAMES, most) else floor))
 ui.range_strip([(swatches[pid] + escape(r["PLAYER_NAME"]), r["TEAM"], links[pid], r[f"TOTAL_{stat}"], r[f"PROJ_{stat}_TOTAL"],
               *ui.season_range(r, stat)) for pid, r in top.iterrows()], fmt)
 held = ui.range_coverage(group).get(stat.lower())

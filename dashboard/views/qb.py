@@ -19,7 +19,8 @@ if not SEASONS:
 
 with ui.controls():
     box, _ = st.columns([1, 3])  # keeps the select a sensible width
-season = box.selectbox("Season", SEASONS, index=0, key="season_qb")
+asked = {str(y): i for i, y in enumerate(SEASONS)}.get(st.query_params.get("season"), 0)
+season = box.selectbox("Season", SEASONS, index=asked, key="season_qb")
 
 # the qualifier and the CPOE approximation are explained where the query lives (queries.py)
 qbs = qb_seasons()
@@ -38,7 +39,8 @@ with top:
     ui.page("QB Efficiency", LEAD, f"<b>{season}</b> regular season · <b>{len(qbs)}</b> qualified passers"
             + ("" if has_cpoe else " · CPOE isn't recorded before 2006"))
 
-ui.section("Ranked by EPA per dropback", "higher is better · blue adds points, orange costs them")
+ui.section("Ranked by EPA per dropback", "higher is better · blue adds points, orange costs them",
+           graphic="" if qbs.empty else ui.graphic("leaders", pos="QB", season=season, by="epa_per_dropback", on="qb"))
 if qbs.empty:
     ui.note("No qualifying passers yet.")
 else:

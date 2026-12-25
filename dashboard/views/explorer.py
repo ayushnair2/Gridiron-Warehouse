@@ -36,8 +36,11 @@ if seasons.empty:
 
 with ui.controls():
     c = st.columns([1, 1.7, 1.7, 1.8, 1.7, 1.7], vertical_alignment="bottom")
-season = c[0].selectbox("Season", sorted(seasons["season"].unique(), reverse=True), key="ex_season")
-group = c[1].segmented_control("Position", metrics.GROUPS, default="QB", key="ex_group") or "QB"
+years = sorted(seasons["season"].unique(), reverse=True)
+asked = {str(y): i for i, y in enumerate(years)}.get(st.query_params.get("season"), 0)
+season = c[0].selectbox("Season", years, index=asked, key="ex_season")
+asked = st.query_params.get("pos") if st.query_params.get("pos") in metrics.GROUPS else "QB"
+group = c[1].segmented_control("Position", metrics.GROUPS, default=asked, key="ex_group") or "QB"
 team_filter = c[2].multiselect("Team", sorted(team_info.index), placeholder="All teams", key="ex_team")
 vol_col, rate = metrics.QUALIFIER[group]
 min_rate = c[3].slider(f"Min. {vol_col} per team game", 0.0, round(rate * 3, 2), rate, step=rate / 8,
@@ -66,9 +69,13 @@ if shown.empty:
     st.info("No players match these filters. Lower the minimum or clear the team filter.")
     st.stop()
 
+# what the graphics below are drawn from: this position and season, and any filter that isn't the default
+drawn = dict(pos=group, season=season, team=",".join(team_filter) or None, min=None if min_rate == rate else min_rate)
+
 # --- scatter -------------------------------------------------------------------
 better = f"{'Up' if up[y_key] else 'Down'} and {'right' if up[x_key] else 'left'} is better"
-ui.section(f"{label_of[y_key]} against {label_of[x_key]}", f"{better} · dashed lines are the middle player")
+ui.section(f"{label_of[y_key]} against {label_of[x_key]}", f"{better} · dashed lines are the middle player",
+           graphic=ui.graphic("leaders", **drawn, x=x_key, y=y_key, t="scatter"))
 
 d = shown.dropna(subset=[x_key, y_key]).copy()
 named = charts.standouts(d, x_key, y_key, MAX_LABELS, up[x_key], up[y_key])
@@ -115,7 +122,9 @@ ui.note("Each dot is one player; the bright, named ones stand out most from the 
         "The dashed lines are the medians of the players shown.")
 
 # --- leaderboard ---------------------------------------------------------------
-ui.section("Leaderboard", "each cell is the value, then its [[percentile]] · names open the player")
+sort_key = st.session_state.get(f"ex_sort_{group}", keys[0])  # the control is under the header
+ui.section("Leaderboard", "each cell is the value, then its [[percentile]] · names open the player",
+           graphic=ui.graphic("leaders", **drawn, by=sort_key))
 with ui.controls("sort"):
     sort_box, legend = st.columns([1, 3], vertical_alignment="bottom")
 sort_key = sort_box.selectbox("Sort by", keys, index=0, format_func=label_of.get, key=f"ex_sort_{group}")

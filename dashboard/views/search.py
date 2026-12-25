@@ -16,10 +16,10 @@ import streamlit as st
 
 import components as ui
 import search
-import teamstats
 import theme
 import warehouse
 from components import Col
+from studio.sources import drawable, search_context
 from warehouse import season_table, team_games, teams
 
 # what can be asked, by kind: (title, what it gives, examples). An answer offers its own kind again
@@ -55,17 +55,7 @@ if games.empty or seasons.empty:
     st.stop()
 
 
-# the name lookups cover 28 seasons of players: built once per data version, not per question
-@st.cache_resource(ttl=warehouse.TTL, max_entries=2, show_spinner=False)
-def context(version: str) -> search.Context:
-    return search.Context(season_table(), teams(), teamstats.team_seasons(games), teamstats.current_week(games),
-                          # large or rarely needed: search.py calls one only when a question needs it
-                          search.Loaders(splits=warehouse.splits, passing_zones=warehouse.passing_zones,
-                                         receiver_usage=warehouse.receiver_usage,
-                                         similar_seasons=warehouse.similar_seasons, games=warehouse.games))
-
-
-ctx = context(warehouse.data_version())
+ctx = search_context(warehouse.data_version(), warehouse)
 
 with ui.controls():
     q = st.text_input("Question", value=st.query_params.get("q", ""), max_chars=search.MAX_LEN,
@@ -123,6 +113,9 @@ if a.interpretation:
 else:
     read = "Not a question this page can answer"
 st.markdown(f'<div class="gw-kicker">{read}</div><div class="gw-answer">{escape(a.headline)}</div>', unsafe_allow_html=True)
+
+if drawable(a):
+    ui.graphic_link(ui.graphic("search", q=q))
 
 if a.kind in ("ambiguous", "unknown_name"):
     # a question about something needs that question asked again; a bare name wants the player

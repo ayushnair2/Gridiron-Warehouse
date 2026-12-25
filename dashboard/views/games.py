@@ -117,11 +117,11 @@ if not g["has_plays"]:
     st.info("nflverse has no play-by-play for this game, so there is no win probability or box score.")
     st.stop()
 
-ui.section("Win probability", f"the line is the [[estimated chance|wp]] that the {names[home]} win · filled toward the likelier winner",
-           term="wp")
 plays = game_plays(season, requested)
 line = gp.wp_line(plays, g["home_score"], g["away_score"])
 big = gp.biggest_plays(line)
+ui.section("Win probability", f"the line is the [[estimated chance|wp]] that the {names[home]} win · filled toward the likelier winner",
+           term="wp", graphic="" if line.empty else ui.graphic("game", game=requested))
 if line.empty:
     st.info("Win probability for this game isn't in the data loaded here yet.")
 else:
@@ -144,9 +144,10 @@ else:
         about += " The 1999 files record the clock on only about one play in four, so the steps are coarse."
     ui.note(about)
 
-ui.section("Team box score", "offence, scrimmage plays only")
 t = team_games()
 t = t[t["game_id"] == requested]
+ui.section("Team box score", "offence, scrimmage plays only",
+           graphic="" if t.empty else ui.graphic("game", game=requested, t="versus"))
 if t.empty:
     st.info("No team totals for this game.")
 else:

@@ -97,7 +97,8 @@ if team is None:
         st.info(f"No team games for {season} yet.")
         st.stop()
 
-    ui.section("Offence vs defence", "up and right is better · dashed lines are medians · select a dot to name its team")
+    ui.section("Offence vs defence", "up and right is better · dashed lines are medians · select a dot to name its team",
+               graphic=ui.graphic("teams", season=season, t="scatter"))
     d = s.reset_index(drop=True)
     codes = period_codes(season)
     d["code"], d["name"] = d["team"].map(codes), d["team"].map(info["team_name"])
@@ -126,7 +127,8 @@ if team is None:
                     f'{escape(ui.link("teams", team=p["team"], season=season))}" target="_self">open the team page</a></div>',
                     unsafe_allow_html=True)
 
-    ui.section("Rankings", "by [[net]] EPA per play · a team's name opens its page")
+    ui.section("Rankings", "by [[net]] EPA per play · a team's name opens its page",
+               graphic=ui.graphic("teams", season=season, by="net", t="leaderboard"))
     r = s.sort_values("net_epa_play", ascending=False)
     r["name"] = [info.at[t, "team_name"] for t in r["team"]]
     played = all_games()
@@ -191,11 +193,13 @@ ui.hero([
     ("Offence success", f"{row['off_success']:.1%}", f"{int(row['plays']):,} plays"),
     ("Defence success allowed", f"{row['def_success']:.1%}", f"{int(row['def_plays']):,} plays"),
 ])
+ui.graphic_link(ui.graphic("teams", team=team, season=season, t="card"))
 
 left, right = st.columns(2)
 w = teamstats.team_weeks(games[games["season_type"] == "REG"], team, season)
 with left:
-    ui.section("Week by week", "[[EPA per play|epa_play]] in each game · defence = allowed, lower is better")
+    ui.section("Week by week", "[[EPA per play|epa_play]] in each game · defence = allowed, lower is better",
+               graphic=ui.graphic("teams", team=team, season=season, t="trend"))
     if w.empty:
         st.info("No games for this season.")
     else:
@@ -211,7 +215,8 @@ with left:
                                        "offence above defence is a good game"), unsafe_allow_html=True)
 
 with right:
-    ui.section("Top players", "by [[total EPA|epa]]")
+    ui.section("Top players", "by [[total EPA|epa]]",
+               graphic=ui.graphic("leaders", pos="ALL", season=season, by="total_epa", main=team))
     players = season_table()
     p = players[(players["season"] == season) & (players["team"] == team)].sort_values("total_epa", ascending=False).head(12)
     if p.empty:

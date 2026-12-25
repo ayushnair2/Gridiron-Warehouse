@@ -233,7 +233,8 @@ if not team:
     ui.hero([("Best drafting for its picks", info.at[good.name, "team_name"], f"{per_pick(good['over_pick'])} career value a pick above expected"),
              ("Best single pick", star["player_name"], f"{info.at[star['team'], 'team_nick']}, {theme.ordinal(int(star['pick']))} in {star['season']}"),
              ("Furthest below", info.at[poor.name, "team_nick"], f"{per_pick(poor['over_pick'])} a pick")])
-    ui.section("Every team's drafting", "career value above or below expected, per pick · a name opens the team's drafts")
+    ui.section("Every team's drafting", "career value above or below expected, per pick · a name opens the team's drafts",
+               graphic=ui.graphic("draft", view="teams", **{"from": first, "to": last}))
     t = table.assign(name=info["team_name"].reindex(table.index))
     ui.table(t, [Col("name", "Team", left=True, phone=True), Col("over_pick", "Per pick", "+.1f", kind="sign", phone=True, term="over_slot"),
                  Col("over_pick", "", kind="div", phone=True), Col("over", "Vs expected", signed), Col("value", "Career value", ",.0f"),

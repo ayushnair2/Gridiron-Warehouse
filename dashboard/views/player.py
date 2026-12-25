@@ -11,9 +11,11 @@ import streamlit as st
 
 import charts
 import components as ui
+import finder
 import metrics
 import passingmap
 import situations
+import teamstats
 from components import Col
 from warehouse import (game_log, latest_snapshot, passing_zones, player_weeks, receiver_usage, season_table, similar_seasons,
                        snapshot_caption, splits, teams_in)
@@ -81,44 +83,7 @@ def n(v, fmt=",.0f"):
     return "–" if pd.isna(v) else format(v, fmt)
 
 
-def rk(column, higher=True):
-    return metrics.rank_text(row, column, ref, group, higher) if group else ""
-
-
-def tiles(r: pd.Series, grp: str | None) -> list[tuple[str, str, str]]:
-    epa = ("Total EPA", n(r["total_epa"], ".1f"), rk("total_epa") or f"{n(r['epa_per_play'], '.3f')} per play")
-    if grp == "QB":
-        return [
-            ("Pass yards", n(r["passing_yards"]), rk("passing_yards") or f"{n(r['pass_yds_pg'], '.1f')} per game"),
-            ("Pass TD", n(r["passing_tds"]), rk("passing_tds") or f"{n(r['interceptions'])} INT"),
-            ("EPA / dropback", n(r["epa_per_dropback"], ".3f"), rk("epa_per_dropback") or f"{n(r['dropbacks'])} dropbacks"),
-            ("Completion", f"{r['completion_pct']:.1f}%" if r["attempts"] else "–", f"{n(r['completions'])} of {n(r['attempts'])}"),
-            epa,
-            ("Rush yards", n(r["rushing_yards"]), f"{n(r['carries'])} carries · {n(r['rushing_tds'])} TD"),
-        ]
-    if grp == "RB":
-        return [
-            ("Rush yards", n(r["rushing_yards"]), rk("rushing_yards") or f"{n(r['yards_per_carry'], '.2f')} per carry"),
-            ("Rush TD", n(r["rushing_tds"]), rk("rushing_tds") or f"{n(r['carries'])} carries"),
-            ("Yards / carry", n(r["yards_per_carry"], ".2f"), rk("yards_per_carry") or f"{n(r['carries'])} carries"),
-            ("Receptions", n(r["receptions"]), f"{n(r['targets'])} targets · {n(r['receiving_yards'])} yds"),
-            epa,
-            ("Scrimmage yards", n(r["rushing_yards"] + r["receiving_yards"]), f"{n(r['total_tds'])} total TD"),
-        ]
-    if grp in ("WR", "TE"):
-        return [
-            ("Rec yards", n(r["receiving_yards"]), rk("receiving_yards") or f"{n(r['rec_yds_pg'], '.1f')} per game"),
-            ("Receptions", n(r["receptions"]), rk("receptions") or f"{n(r['targets'])} targets"),
-            ("Rec TD", n(r["receiving_tds"]), rk("receiving_tds") or f"{n(r['total_tds'])} total TD"),
-            ("Yards / target", n(r["yards_per_target"], ".2f"), rk("yards_per_target") or f"{n(r['receptions'])} of {n(r['targets'])} caught"),
-            epa,
-            ("EPA / target", n(r["rec_epa_per_target"], ".3f"), rk("rec_epa_per_target") or "receiving only"),
-        ]
-    return [("Games", n(r["games"]), ""), epa,
-            ("Scrimmage yards", n(r["rushing_yards"] + r["receiving_yards"]), "")]
-
-
-ui.stat_tiles(tiles(row, group))
+ui.stat_tiles([t[:3] for t in metrics.season_tiles(row, group, ref)])
 if group and not ref.empty:
     ui.note(f"Ranks are among the {len(ref)} [[qualified]] {metrics.GROUP_NAMES[group]} in {season} "
             f"({metrics.qualifier_text(group)}, the NFL standard)."
@@ -138,7 +103,9 @@ kinds = [] if log.empty else [k for k, volume, yards in [
 
 
 def games_pane():
-    ui.section("Game log", "W = week, P = playoffs, @ = away · bar = [[EPA]] in the game · a row opens its game")
+    ui.section("Game log", "W = week, P = playoffs, @ = away · bar = [[EPA]] in the game · a row opens its game",
+               graphic="" if log.empty else ui.graphic("finder", **finder.Query(
+                   who=group or "ANY", first=season, last=season, season_type="ALL", sort="epa", player=pid).params()))
     if log.empty:
         ui.note("No games for this season.")
     else:
@@ -172,14 +139,16 @@ left, right = st.columns([54, 46])
 
 with left:
     if group is None:  # no one to rank against, so the games take the space
+        ui.graphic_link(ui.graphic("player", player=pid, season=season, t="card"))
         games_pane()
         ui.note(f"No comparison group for position {row['position']}: percentiles cover QBs, RBs, WRs and TEs.")
     elif ref.empty:
-        ui.section("Percentiles")
+        ui.section("Percentiles", graphic=ui.graphic("player", player=pid, season=season, t="card"))
         ui.note(f"No qualified {metrics.GROUP_NAMES[group]} in {season} to compare against.")
     else:
         ui.section(f"Against {len(ref)} qualified {metrics.GROUP_NAMES[group]}",
-                   "one tick = one player, right is better, number = [[percentile]]")
+                   "one tick = one player, right is better, number = [[percentile]]",
+                   graphic=ui.graphic("player", player=pid, season=season, t="card"))
         keys = metrics.POSITION_METRICS[group]
         pct = metrics.percentiles(mine[mine["season"] == season], ref, keys).iloc[0]
         ui.peers([(metrics.METRICS[k].label, metrics.METRICS[k].fmt_value(row[k]), row[k], pct[k], ref[k],
@@ -192,19 +161,16 @@ with left:
                 + (" INT % and sack % are flipped, so right is always better." if group == "QB" else "") + status)
 
 with right:
-    ui.section("Season so far" if in_progress else "Week by week", "running [[total EPA|epa]] by week"
-               + (", qualified players at the position behind" if len(ref) else ""))
     weeks = player_weeks(season)
+    ui.section("Season so far" if in_progress else "Week by week", "running [[total EPA|epa]] by week"
+               + (", qualified players at the position behind" if len(ref) else ""),
+               graphic="" if weeks.empty else ui.graphic("player", player=pid, season=season, t="trend"))
     if weeks.empty or not (weeks["player_id"] == pid).any():
         ui.note("No regular-season games to add up for this season.")
     else:
         last = int(weeks["week"].max())
         ids = ref["player_id"].tolist() if not ref.empty else []
-        run = (weeks[weeks["player_id"].isin([*ids, pid])]
-               .pivot_table(index="player_id", columns="week", values="epa", aggfunc="sum")
-               .reindex(columns=range(1, last + 1)).fillna(0).cumsum(axis=1)
-               .rename_axis("id").reset_index().melt("id", var_name="week", value_name="cum"))
-        run["week"] = run["week"].astype(int)
+        run = teamstats.running_epa(weeks, [*ids, pid], last)
         run["name"] = run["id"].map(seasons[seasons["season"] == season].set_index("player_id")["player_name"])
         best = run[(run["week"] == last) & (run["id"] != pid)].nlargest(1, "cum")["id"].tolist()
         st.altair_chart(charts.cumulative(run, [pid, *best], last, "EPA", 300), theme=None, width="stretch")
@@ -270,7 +236,8 @@ def usage(_):
     own["receiving_yards"] = own["receiving_yards"].where(own["receptions"] > 0, 0)
     table, notes = st.columns([68, 32])
     with table:
-        ui.section("Every season", "share = this player's part of the team's passes")
+        ui.section("Every season", "share = this player's part of the team's passes",
+                   graphic=ui.graphic("career", player=pid, by="target_share"))
         ui.table(own, [Col("season", "Season", "d", left=True, phone=True), Col("games_with_target", "G with tgt", ".0f"),
                        Col("targets", "Tgt", ",.0f"), Col("target_share", "Tgt share", ".1%", phone=True),
                        Col("air_yards_share", "Air share", ".1%"), Col("depth_of_target", "Depth", ".1f", phone=True),
@@ -313,7 +280,8 @@ def similar(_):
     if in_progress:
         ui.note(f"The {season} season is in progress: the comparison uses the season so far, and the "
                 "matches will move as games are played.")
-    ui.section("Most similar seasons", "closest stat lines since 1999, each against its own year")
+    ui.section("Most similar seasons", "closest stat lines since 1999, each against its own year",
+               graphic=ui.graphic("similar", player=pid, season=season))
     keys = pd.MultiIndex.from_arrays([m["similar_player_id"], m["similar_season"]])
     twins = seasons.set_index(["player_id", "season"], drop=False).reindex(keys).reset_index(drop=True)
     twins["distance"] = m["distance"].to_numpy()
@@ -400,7 +368,8 @@ def projection_and_career():
                     "The projections assume the player misses no games. "
                     f"Yards, TDs and EPA combine passing, rushing and receiving. {ui.TD_FLOOR_NOTE}")
 
-    ui.section("Career", "regular season · rates are season totals over season totals")
+    ui.section("Career", "regular season · rates are season totals over season totals",
+               graphic=ui.graphic("career", player=pid, by="total_epa"))
     career = mine.sort_values("season", ascending=False).set_index("season", drop=False)
     ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams", "Team", left=True, kind="dim"),
                       Col("games", "G", ".0f", kind="dim", phone=True)] + CAREER_COLS[career_grp]

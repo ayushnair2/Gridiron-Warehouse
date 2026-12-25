@@ -450,7 +450,10 @@ def title(q: Query) -> str:
     word = (("Highest" if rate else "Most") if q.descending else ("Lowest" if rate else "Fewest"))
     # "Longest field goal" already says it
     lead = s.label if s.peak and q.descending else f"{word} {_lower_label(s)}"
-    return lead + {"game": " in a game", "season": " in a season", "career": ""}[q.level] + _span(q)
+    within = {"game": " in a game", "season": " in a season", "career": ""}[q.level]
+    if q.level == "season" and q.first == q.last:
+        within = ""  # "Most sacks in 2026", not "in a season in 2026"
+    return lead + within + _span(q)
 
 
 def scope(q: Query, r: Result, names: dict[str, str] | None = None) -> str:
