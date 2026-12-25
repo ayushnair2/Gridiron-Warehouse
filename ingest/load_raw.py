@@ -177,6 +177,17 @@ def read_pfr_defense(season):
     return nfl.load_pfr_advstats([season], stat_type="def", summary_level="week")
 
 
+# in only some of the season files: date_modified to 2024, season_type from 2025
+INJURY_COLUMNS = {"date_modified": pl.Datetime("us", "UTC"), "season_type": pl.String}
+
+
+def read_injuries(season):
+    # every season gets both, so a two-season batch has the same columns as a full load
+    df = nfl.load_injuries([season])
+    return df.with_columns((pl.col(c) if c in df.columns else pl.lit(None)).cast(t).alias(c)
+                           for c, t in INJURY_COLUMNS.items())
+
+
 def load_players(conn):
     return write(conn, nfl.load_players(), staging("PLAYERS"))
 
@@ -304,7 +315,7 @@ def main():
             "SCHEDULES": load_schedules(conn, batch["SCHEDULES"]),
             "SNAP_COUNTS": load_late(conn, "SNAP_COUNTS", batch["SNAP_COUNTS"], read_snap_counts),
             "PFR_DEFENSE": load_late(conn, "PFR_DEFENSE", batch["PFR_DEFENSE"], read_pfr_defense),
-            "INJURIES": load_late(conn, "INJURIES", batch["INJURIES"], lambda s: nfl.load_injuries([s])),
+            "INJURIES": load_late(conn, "INJURIES", batch["INJURIES"], read_injuries),
             "PLAYERS": load_players(conn),
             "DRAFT_PICKS": load_draft_picks(conn),
         }

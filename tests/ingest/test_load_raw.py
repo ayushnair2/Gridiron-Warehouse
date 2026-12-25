@@ -147,6 +147,24 @@ def test_play_by_play_is_staged_newest_season_first(monkeypatch):
     assert calls == [(2026, True), (2025, False), (2024, False)]
 
 
+def test_injury_columns_do_not_depend_on_the_season(monkeypatch):
+    # nflverse dropped date_modified and added season_type in 2025. without this, the weekly
+    # batch lacks a column the backfill created and every run after the first is refused
+    import datetime as dt
+    files = {2024: pl.DataFrame({"season": [2024.0], "week": [1.0], "gsis_id": ["a"],
+                                 "date_modified": [dt.datetime(2024, 9, 1, tzinfo=dt.timezone.utc)]}),
+             2025: pl.DataFrame({"season": [2025], "week": [1], "gsis_id": ["b"], "season_type": ["REG"]})}
+    monkeypatch.setattr(load_raw.nfl, "load_injuries", lambda s: files[s[0]])
+    written = []
+    monkeypatch.setattr(load_raw, "write", lambda conn, df, t, **k: written.append(df) or 1)
+    load_raw.load_late(None, "INJURIES", [2024], load_raw.read_injuries)
+    load_raw.load_late(None, "INJURIES", [2025], load_raw.read_injuries)
+    load_raw.load_late(None, "INJURIES", [2024, 2025], load_raw.read_injuries)
+    old, new, both = (dict(d.schema) for d in written)
+    assert old == new == both
+    assert written[0]["date_modified"][0] is not None and written[1]["season_type"][0] == "REG"
+
+
 def test_matching_counts_pass():
     both = [NOW - 1, NOW]
     cur = FakeCursor(counts={"PBP__LOADING": 5, "ROSTERS__LOADING": 7},
