@@ -38,7 +38,7 @@ STATS = {
     "completion percentage": ("completion_pct", "completion %", ".1f", "QB"),
     "completion rate": ("completion_pct", "completion %", ".1f", "QB"),
     "yards per attempt": ("yards_per_attempt", "yards per attempt", ".2f", "QB"),
-    "epa per dropback": ("epa_per_dropback", "EPA per dropback", ".3f", "QB"),
+    "epa per dropback": ("epa_per_dropback", "EPA per dropback", "+.3f", "QB"),
     "rushing yards": ("rushing_yards", "rushing yards", ",.0f", None),
     "rush yards": ("rushing_yards", "rushing yards", ",.0f", None),
     "rushing touchdowns": ("rushing_tds", "rushing TDs", ".0f", None),
@@ -46,7 +46,7 @@ STATS = {
     "rush tds": ("rushing_tds", "rushing TDs", ".0f", None),
     "carries": ("carries", "carries", ".0f", None),
     "yards per carry": ("yards_per_carry", "yards per carry", ".2f", "RB"),
-    "epa per carry": ("rush_epa_per_carry", "EPA per carry", ".3f", "RB"),
+    "epa per carry": ("rush_epa_per_carry", "EPA per carry", "+.3f", "RB"),
     "receiving yards": ("receiving_yards", "receiving yards", ",.0f", None),
     "rec yards": ("receiving_yards", "receiving yards", ",.0f", None),
     "receiving touchdowns": ("receiving_tds", "receiving TDs", ".0f", None),
@@ -57,8 +57,8 @@ STATS = {
     "targets": ("targets", "targets", ".0f", None),
     "yards per target": ("yards_per_target", "yards per target", ".2f", None),
     "catch rate": ("catch_rate", "catch %", ".1f", None),
-    "epa per target": ("rec_epa_per_target", "EPA per target", ".3f", None),
-    "epa per play": ("epa_per_play", "EPA per play", ".3f", None),
+    "epa per target": ("rec_epa_per_target", "EPA per target", "+.3f", None),
+    "epa per play": ("epa_per_play", "EPA per play", "+.3f", None),
     "total epa": ("total_epa", "total EPA", ".1f", None),
     "epa": ("total_epa", "total EPA", ".1f", None),
     "touchdowns": ("total_tds", "total TDs", ".0f", None),
@@ -109,6 +109,14 @@ FORMER_NAMES = [("LA", "St. Louis Rams", 1999, 2015), ("LAC", "San Diego Charger
                 ("LV", "Oakland Raiders", 1999, 2019), ("WAS", "Washington Redskins", 1999, 2019),
                 ("WAS", "Washington Football Team", 2020, 2021)]
 FORMER_SHORT = {"st louis": "LA", "san diego": "LAC", "oakland": "LV", "redskins": "WAS"}
+
+# award phrase -> the race that answers it (views/awards.py)
+AWARDS = {**{p: "MVP" for p in ("mvp", "most valuable player")},
+          **{p: "OPOY" for p in ("opoy", "offensive player of the year", "offensive player of year")},
+          **{p: "OROY" for p in ("oroy", "offensive rookie of the year", "offensive rookie of year", "rookie of the year")}}
+AWARD_NAMES = {"MVP": "Most Valuable Player", "OPOY": "Offensive Player of the Year", "OROY": "Offensive Rookie of the Year"}
+AWARD_FILLER = {"will", "race", "races", "odds", "favourite", "favorite", "favourites", "favorites", "award", "awards", "going",
+                "should", "candidates", "chances", "predictions", "prediction"}
 
 PLAYOFFS = {"playoff", "playoffs", "postseason"}
 GAME_RANKINGS = {"comeback", "comebacks", "upset", "upsets", "blowout", "blowouts", "closest game",
@@ -225,7 +233,7 @@ def _name_key(name: str) -> str:
 class Answer:
     kind: str                       # leaders | player_seasons | player_season | compare |
                                     # team_rank | team_season | passing_map | split | usage |
-                                    # similar | games | ambiguous | unknown_name | unsupported
+                                    # similar | games | award | ambiguous | unknown_name | unsupported
     interpretation: list[str] = field(default_factory=list)
     headline: str = ""
     table: pd.DataFrame | None = None
@@ -257,6 +265,9 @@ class Context:
         seasons = seasons.copy()
         for col in PER_GAME:
             seasons[f"{col}_pg"] = seasons[col] / seasons["games"].where(seasons["games"] > 0)
+        for col in ("teams", "last_team"):  # what an answer prints: the codes of that season
+            if f"{col}_then" not in seasons:
+                seasons[f"{col}_then"] = seasons[col]
         self.seasons = seasons
         self.teams = teams
         self.team_seasons = team_seasons
@@ -461,7 +472,7 @@ def _narrow(ids: set, ctx: Context, season: int | None, group: str | None, notes
 
 def _label(pid: str, ctx: Context, row: pd.Series | None = None) -> str:
     r = ctx.latest.loc[pid] if row is None else row
-    return f"{r['player_name']} · {r['position']} · {r['last_team']} {r['season']}"
+    return f"{r['player_name']} · {r['position']} · {r['last_team_then']} {r['season']}"
 
 
 def _unsupported(reason: str, notes: list[str] | None = None) -> Answer:
@@ -508,6 +519,9 @@ def _parse(question: str, ctx: Context) -> Answer:
         _, rest = _take(dated, FILLER | GAME_FILLER | {"super bowl"}, ctx)
         if not rest.strip():
             return _unsupported(err, notes) if err else _super_bowl(season, ctx, notes)
+    award = _award(dated, season, err, ctx, notes) if set(out) <= {"odds"} else None
+    if award:
+        return award
     team_notes: list[str] = []
     codes, rest = _take_teams(dated, ctx, team_notes)
     parts = VS.split(rest)
@@ -631,6 +645,11 @@ def _parse(question: str, ctx: Context) -> Answer:
             return _player_seasons(pid, stat, ctx, notes)
         _note_other_team(pid, team, season, ctx, notes)
         return _player_season(pid, season, stat, ctx, notes)
+    if stat is None and group and up and not leftover and not per_game:
+        # "best quarterback" names no stat; the site's own measure of a season stands in, and says so
+        stat = STATS["total epa"]
+        notes.append(f"no stat named: 'best {pos_word}' read as most total EPA, a season's points added; "
+                     f"ask for 'EPA per {SPLIT_UNITS[{'QB': 'passing', 'RB': 'rushing'}.get(group, 'receiving')][0]}' to rank by play")
     if stat and (up or down or not leftover):
         if many:
             return _unsupported(ONE_SEASON, notes)
@@ -643,6 +662,29 @@ def _parse(question: str, ctx: Context) -> Answer:
 
 ONE_SEASON = ("Rankings cover one season at a time, not several added together. Name a season, for example "
               "'most passing yards 2013', or a player with 'by season'.")
+
+
+def _award(text, season, err, ctx, notes) -> Answer | None:
+    """An award question points to Award Races. No estimate is quoted here, and no winner: the site
+    holds neither past winners nor a race other than this season's."""
+    phrases, rest = _take(text, AWARDS, ctx)
+    if not phrases:
+        return None
+    if re.search(r"\bdefensive\b", rest):
+        return _unsupported("Award Races covers offensive awards only: MVP, Offensive Player and Offensive Rookie of the Year.", notes)
+    if err:
+        return _unsupported(err, notes)
+    award = AWARDS[phrases[0]]
+    name = AWARD_NAMES[award]
+    _, rest = _take(rest, FILLER | GAME_FILLER | AWARD_FILLER, ctx)
+    _note_unused(rest.split(), notes)
+    current = ctx.current_season
+    notes.insert(0, f"Award race · {name} · {season or current}")
+    if season and season != current:
+        head = f"The {season} {name} isn't something search can answer: past winners aren't held here. Award Races covers {current}."
+    else:
+        head = f"Award Races has a model's estimate for every {current} {name} candidate. The winner is only announced after the season."
+    return Answer("award", interpretation=notes, headline=head, links={"award": award})
 
 
 def _note_unused(words: list[str], notes: list[str]) -> None:
@@ -864,7 +906,7 @@ def _leaders(stat, season, group, n, down, ctx, notes) -> Answer:
         head = (f"{first['player_name']} led {among} in {label} in {season}{_so_far(season, ctx)} with "
                 f"{format(first[col], fmt)}.")
     return Answer("leaders", interpretation=notes, headline=head, table=top,
-                  columns=[("player_name", "Player", ""), ("teams", "Team", ""), ("games", "G", ".0f"),
+                  columns=[("player_name", "Player", ""), ("teams_then", "Team", ""), ("games", "G", ".0f"),
                            (col, label.capitalize(), fmt)],
                   chart={"kind": "bar", "x": col, "y": "player_name", "title": label},
                   links={"season": season}, ranked=(d, col, down))
@@ -882,7 +924,7 @@ def _player_seasons(pid, stat, ctx, notes) -> Answer:
             f"{_so_far(int(d['season'].max()), ctx) if best == d['season'].max() else ''}."
             if best is not None else f"No {label} for {name}.")
     return Answer("player_seasons", interpretation=notes, headline=head, table=d,
-                  columns=[("season", "Season", "d"), ("teams", "Team", ""), ("games", "G", ".0f"),
+                  columns=[("season", "Season", "d"), ("teams_then", "Team", ""), ("games", "G", ".0f"),
                            (col, label.capitalize(), fmt)],
                   chart={"kind": "season_bar", "x": "season", "y": col, "title": label},
                   links={"player": pid})
@@ -1006,19 +1048,21 @@ def _team_rank(side, down, season, n, ctx, notes) -> Answer:
     if t.empty:
         return Answer("team_rank", interpretation=notes, headline=f"No team games in {season}.")
     first = t.iloc[0]
-    name = ctx.teams.at[first["team"], "team_name"]
+    def called(code):
+        return _name_then(code, season) or ctx.teams.at[code, "team_name"]
+    name = called(first["team"])
     word = "worst" if down else "best"
     unit = "EPA per play allowed" if side == "def" else "EPA per play"
     head = (f"The {name} had the {word} {label.split(' (')[0]} in {season}{_so_far(season, ctx)}: "
             f"{first[col]:+.3f} {unit}.")
-    t["name"] = [ctx.teams.at[c, "team_name"] for c in t["team"]]
+    t["name"] = [called(c) for c in t["team"]]
     t = t.set_index("team", drop=False)
     notes.append(f"{len(t)} teams")
     if any(_name_then(c, season) for c in t.index[:n]):
-        notes.append("franchises are shown by their current names")
+        notes.append(f"franchises are shown by their {season} names")
     return Answer("team_rank", interpretation=notes, headline=head, table=t.head(n),
-                  columns=[("name", "Team", ""), ("off_epa_play", "Off EPA/play", ".3f"),
-                           ("def_epa_play", "Def EPA/play allowed", ".3f"), ("net_epa_play", "Net", "+.3f")],
+                  columns=[("name", "Team", ""), ("off_epa_play", "Off EPA/play", "+.3f"),
+                           ("def_epa_play", "Def EPA/play allowed", "+.3f"), ("net_epa_play", "Net", "+.3f")],
                   links={"season": season}, ranked=(t, col, ascending))
 
 
@@ -1036,7 +1080,7 @@ def _team_season(code, season, ctx, notes) -> Answer:
             f"({int(r['off_rank'])} of {n_teams}), defence {r['def_epa_play']:+.3f} allowed "
             f"({int(r['def_rank'])} of {n_teams}).")
     table = pd.DataFrame({"stat": ["Offence EPA/play", "Defence EPA/play allowed", "Net EPA/play", "Games"],
-                          "value": [f"{r['off_epa_play']:.3f}", f"{r['def_epa_play']:.3f}",
+                          "value": [f"{r['off_epa_play']:+.3f}", f"{r['def_epa_play']:+.3f}",
                                     f"{r['net_epa_play']:+.3f}", f"{int(r['games'])}"]})
     return Answer("team_season", interpretation=notes, headline=head, table=table,
                   columns=[("stat", "Stat", ""), ("value", "Value", "")],
@@ -1196,7 +1240,7 @@ def _usage_rows(col, season, ctx, notes, links, kind="usage") -> pd.DataFrame | 
         return _not_in_snapshot(kind, "Receiver usage figures", notes, links)
     if season is not None:
         u = u[u["season"] == season]
-    who = ctx.seasons[["player_id", "season", "player_name", "teams", "games", "group", "qualified"]]
+    who = ctx.seasons[["player_id", "season", "player_name", "teams", "teams_then", "games", "group", "qualified"]]
     return u.merge(who, on=["player_id", "season"], how="inner")
 
 
@@ -1230,14 +1274,14 @@ def _usage_leaders(col, season, group, n, down, ctx, notes) -> Answer:
             f"{season}{_so_far(season, ctx)}: {format(first[col], fmt)}{unit} on "
             f"{_qty(str(int(first['targets'])), 'targets')} in {_qty(str(int(first['games_with_target'])), 'games')}.")
     return Answer("leaders", interpretation=notes, headline=head, table=top,
-                  columns=[("player_name", "Player", ""), ("teams", "Team", ""), ("games_with_target", "G", ".0f"),
+                  columns=[("player_name", "Player", ""), ("teams_then", "Team", ""), ("games_with_target", "G", ".0f"),
                            ("targets", "Targets", ".0f"), (col, label.capitalize(), fmt)],
                   chart={"kind": "bar", "x": col, "y": "player_name", "title": label,
                          "format": ".0%" if fmt.endswith("%") else ""},
                   links={"season": season}, ranked=(d, col, down))
 
 
-USAGE_TABLE = [("season", "Season", "d"), ("teams", "Team", ""), ("games_with_target", "G", ".0f"),
+USAGE_TABLE = [("season", "Season", "d"), ("teams_then", "Team", ""), ("games_with_target", "G", ".0f"),
                ("targets", "Targets", ".0f"), ("target_share", "Target share", ".1%"), ("air_yards", "Air yards", ",.0f"),
                ("air_yards_share", "Air-yards share", ".1%"), ("depth_of_target", "Avg depth of target", ".1f")]
 
@@ -1324,7 +1368,7 @@ def _similar(pid, season, ctx, notes) -> Answer:
     head = (f"The season most like {name}'s {season} is {first['player_name']}'s {int(first['season'])}: "
             f"distance {first['distance']:.2f}, where 0 is identical.")
     return Answer("similar", interpretation=notes, headline=head, table=d,
-                  columns=[("player_name", "Player", ""), ("season", "Season", "d"), ("teams", "Team", ""),
+                  columns=[("player_name", "Player", ""), ("season", "Season", "d"), ("teams_then", "Team", ""),
                            ("distance", "Distance", ".2f"), ("games", "G", ".0f"), *stats, ("total_epa", "Total EPA", ".1f")],
                   links={**links, "pos": g, "closest": d.index[0]})
 

@@ -4,8 +4,6 @@ Defence is the opponent's offensive row in the same game (fct_team_game has offe
 only), so it is EPA per play allowed: lower is better, and the chart flips that axis.
 """
 
-from html import escape
-
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -13,21 +11,16 @@ import streamlit as st
 import charts
 import components as ui
 import gamepage as gp
+import metrics
 import situations
 import teamstats
 import theme
 from components import Col
 from warehouse import games as all_games
-from warehouse import season_table, splits, team_games, teams, teams_in
+from warehouse import season_table, splits, team_games, team_then, teams, teams_in
 
 DEF_NOTE = ("Defence = the opponent's offensive EPA per play in the same games (EPA allowed), so lower is better. "
             "Scrimmage plays only, regular season.")
-
-
-def period_codes(season: int) -> dict[str, str]:
-    """Each team's code in that season (the 1999 Rams were STL): game ids keep it, team rows don't."""
-    g = games[games["season"] == season]
-    return {t: i.split("_")[3 if h == t else 2] for t, h, i in zip(g["team"], g["home_team"], g["game_id"])}
 
 
 def no_plays(played: pd.DataFrame) -> pd.DataFrame:
@@ -100,8 +93,7 @@ if team is None:
     ui.section("Offence vs defence", "up and right is better · dashed lines are medians · select a dot to name its team",
                graphic=ui.graphic("teams", season=season, t="scatter"))
     d = s.reset_index(drop=True)
-    codes = period_codes(season)
-    d["code"], d["name"] = d["team"].map(codes), d["team"].map(info["team_name"])
+    d["code"], d["name"] = [team_then(t, season) for t in d["team"]], d["team"].map(info["team_name"])
     d["dot"] = [theme.identity_color(info.at[t, "color"], info.at[t, "color2"]) for t in d["team"]]
     # a phone names the standouts only, since 32 labels collide there. Every dot has a tooltip
     # and the rankings below name every team
@@ -110,8 +102,8 @@ if team is None:
     crowded = {i for i in named if (px.between(px[i] + 1, px[i] + 40) & py.between(py[i] - 16, py[i] + 6)).any()}
     d["label"] = [t if i in named - crowded else "" for i, t in d["code"].items()]
     tip = [alt.Tooltip("name:N", title="Team"), alt.Tooltip("games:Q", title="Games"),
-           alt.Tooltip("off_epa_play:Q", title="Offence EPA/play", format=".3f"),
-           alt.Tooltip("def_epa_play:Q", title="Defence EPA/play allowed", format=".3f"),
+           alt.Tooltip("off_epa_play:Q", title="Offence EPA/play", format="+.3f"),
+           alt.Tooltip("def_epa_play:Q", title="Defence EPA/play allowed", format="+.3f"),
            alt.Tooltip("net_rank:Q", title="Net rank")]
     pick = alt.selection_point(fields=["team"], name="pick", nearest=True)  # a dot is too small for a thumb
     chart = charts.scatter(d, "off_epa_play", "def_epa_play", "Offence: EPA per play",
@@ -120,12 +112,9 @@ if team is None:
     event = st.altair_chart(wide_labels(d, chart), theme=None, width="stretch", on_select="rerun", key=f"tm_scatter_{season}")
     picked = event.selection.get("pick") if event and event.selection else None
     if picked and picked[0]["team"] in s.index:
-        # named here rather than opened at once: a tap has no hover to say which dot it is
         p = s.loc[picked[0]["team"]]
-        st.markdown(f'<div class="gw-lead"><b>{escape(info.at[p["team"], "team_name"])}</b> · offence {p["off_epa_play"]:+.3f}, defence '
-                    f'{p["def_epa_play"]:+.3f} allowed, net {theme.ordinal(int(p["net_rank"]))} of {len(s)} · <a href="'
-                    f'{escape(ui.link("teams", team=p["team"], season=season))}" target="_self">open the team page</a></div>',
-                    unsafe_allow_html=True)
+        ui.picked(info.at[p["team"], "team_name"], f'offence {p["off_epa_play"]:+.3f}, defence {p["def_epa_play"]:+.3f} allowed, net '
+                  f'{theme.ordinal(int(p["net_rank"]))} of {len(s)}', ui.link("teams", team=p["team"], season=season), "open the team page")
 
     ui.section("Rankings", "by [[net]] EPA per play · a team's name opens its page",
                graphic=ui.graphic("teams", season=season, by="net", t="leaderboard"))
@@ -200,6 +189,7 @@ w = teamstats.team_weeks(games[games["season_type"] == "REG"], team, season)
 with left:
     ui.section("Week by week", "[[EPA per play|epa_play]] in each game · defence = allowed, lower is better",
                graphic=ui.graphic("teams", team=team, season=season, t="trend"))
+    w["opponent"] = [team_then(t, season) for t in w["opponent"]]
     if w.empty:
         st.info("No games for this season.")
     else:
@@ -208,19 +198,20 @@ with left:
             w.assign(side="Defence allowed", value=w["def_epa_play"]),
         ])[["week", "opponent", "side", "value"]]
         tip = [alt.Tooltip("week:Q", title="Week"), alt.Tooltip("opponent:N", title="Opponent"),
-               alt.Tooltip("side:N", title="Side"), alt.Tooltip("value:Q", title="EPA/play", format=".3f")]
+               alt.Tooltip("side:N", title="Side"), alt.Tooltip("value:Q", title="EPA/play", format="+.3f")]
         st.altair_chart(charts.trend(long, "week", "value", "side", ["Offence", "Defence allowed"], "Week",
                                      "EPA per play", tip, height=320), theme=None, width="stretch")
         st.markdown(charts.legend_html([(charts.SERIES[0], "Offence"), (charts.SERIES[1], "Defence allowed")],
                                        "offence above defence is a good game"), unsafe_allow_html=True)
 
 with right:
-    ui.section("Top players", "by [[total EPA|epa]]",
+    ui.section("Top players", f"by [[total EPA|epa]], at least {metrics.TEAM_LIST_MIN} plays per team game",
                graphic=ui.graphic("leaders", pos="ALL", season=season, by="total_epa", main=team))
     players = season_table()
-    p = players[(players["season"] == season) & (players["team"] == team)].sort_values("total_epa", ascending=False).head(12)
+    p = players[(players["season"] == season) & (players["team"] == team) & (players["plays"] >= metrics.TEAM_LIST_MIN * players["team_games"])]
+    p = p.sort_values("total_epa", ascending=False).head(12)
     if p.empty:
-        st.info("No player rows for this team-season.")
+        st.info("No player on this team has enough plays yet.")
     else:
         p = p.set_index("player_id", drop=False)
         ui.table(p, [Col("player_name", "Player", left=True, phone=True), Col("position", "Pos", left=True, kind="dim"),
@@ -230,7 +221,7 @@ with right:
                      Col("total_tds", "TD", ".0f")],
                  rank=True,
                  links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in p.index}))
-        ui.note("Players are listed under the team they played most for.")
+        ui.note("Players are listed under the team they played most for. Plays = dropbacks, carries and targets.")
 
 
 def game_list():

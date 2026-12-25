@@ -14,7 +14,7 @@ import components as ui
 import defence
 import finder
 from components import Col
-from warehouse import all_games, award_winners, data_version, kicker_seasons, season_table, teams_in
+from warehouse import all_games, award_winners, data_version, kicker_seasons, season_table, team_then, teams_in
 
 LEAD = ("Who makes the kicks, and from how far. Every [[field goal %]] sits beside the kicks made and tried, because a "
         "few long attempts can swing it.")
@@ -24,7 +24,7 @@ POINTS_NOTE = "Points depend on how often the offence gets into range, so they s
 
 @st.cache_resource(ttl=3600, max_entries=2, show_spinner=False)
 def _prepared(version: str) -> pd.DataFrame:
-    d = defence.prepare(kicker_seasons())
+    d = defence.prepare(kicker_seasons(), team_then)
     if d.empty:
         return d
     return d.assign(fg=defence.made(d, ""), pat=defence.made(d, "pat"),
@@ -109,7 +109,7 @@ def leaderboard() -> None:
         behind = f" ({first[kicks[s.key]]})" if s.key in kicks else ""
         label = s.label if s.peak else f"{'Best' if s.is_rate else 'Most'} {defence.lower(s)}"
         lead.append((label, defence.text(s, first[s.key]) + "%" * s.is_rate,
-                     f"{tied} kickers tied" if tied > 1 else f"{first['player_name']}, {first['teams']}{behind}"))
+                     f"{tied} kickers tied" if tied > 1 else f"{first['player_name']}, {first['teams_then']}{behind}"))
     ui.hero(lead)
 
     ui.section("Leaderboard", f"by {defence.lower(sort)} · each cell is the value, then its [[percentile]] · names open the kicker",
@@ -126,7 +126,7 @@ def leaderboard() -> None:
     def tried(key, label):
         """Kicks made and tried, on a phone only beside the percentage they belong to."""
         return Col(key, label, defence.aligned, kind="dim", left=True, phone=kicks.get(sort.key, "fg") == key)
-    ui.table(table, [Col("player_name", "Player", left=True, phone=True), Col("teams", "Team", left=True, kind="dim"),
+    ui.table(table, [Col("player_name", "Player", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
                      col("fg_pct"), tried("fg", "Made")]
              + [c for b, (_, short) in BANDS.items() for c in (col(f"fg_pct{b}", f"{short} %"), tried(f"fg{b}", "Made"))]
              + [col("fg_long"), col("pat_pct"), tried("pat", "Made"), col("winning_fg_made", "GW", term="winning_fg"),
@@ -193,7 +193,7 @@ def player(pid: str) -> None:
         row["player_name"], row["jersey_number"], row["last_team"],
         info.loc[row["last_team"]] if row["last_team"] in info.index else None,
         f"{defence.position_text(row['position'], 'K')} · {season} · {games} game{'s' * (games != 1)} with a kick"
-        + (f" · played for {row['teams'].replace('/', ', then ')}" if "/" in row["teams"] else ""))
+        + (f" · played for {row['teams_then'].replace('/', ', then ')}" if "/" in row["teams"] else ""))
     ref = defence.pool(seasons, season, "K")
 
     def tile(key, sub):
@@ -248,7 +248,7 @@ def player(pid: str) -> None:
     with left:
         q = finder.Query(who="K", level="game", first=season, last=season, season_type="ALL", player=pid)
         ui.section("Game log", "W = week, P = playoffs, @ = away · a row opens its game", graphic=ui.graphic("finder", **q.params()))
-        g = defence.game_log(log, pid, season) if len(log) else log
+        g = defence.game_log(log, pid, season, team_then) if len(log) else log
         if g.empty:
             ui.note("No games to list for this season.")
         else:
@@ -263,7 +263,7 @@ def player(pid: str) -> None:
         q = finder.Query(who="K", level="season", player=pid)
         ui.section("Career", "regular season · made/tried", graphic=ui.graphic("finder", **q.params()))
         career = mine.set_index("season", drop=False)
-        ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams", "Team", left=True, kind="dim"),
+        ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
                           Col("games", "G", ".0f", kind="dim"), Col("fg", "FG", defence.aligned, phone=True), Col("fg_pct", "FG %", ".1f", phone=True)]
                  + [Col(f"fg{b}", short, defence.aligned) for b, (_, short) in BANDS.items()]
                  + [Col("fg_long", "Long", ".0f"), Col("pat", "XP", defence.aligned), Col("winning_fg_made", "GW", ".0f", term="winning_fg"),

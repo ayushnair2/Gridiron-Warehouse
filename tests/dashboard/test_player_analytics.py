@@ -81,6 +81,11 @@ def test_standout_zones_lead_with_the_gap_and_need_a_sample():
     assert passingmap.standouts(cells, "epa") == [
         ("Strongest zone", "Short left", "0.10 better than the league: +0.20 EPA per throw, on 30 throws"),
         ("Weakest zone", "Deep left", "0.70 worse than the league: -0.50 EPA per throw, on 25 throws")]
+    for m in ("epa", "cmp"):
+        assert passingmap.reading_html(cells, m).count("picked from zones with at least 25 throws") == 2
+    assert "with at least 25 targets" in passingmap.reading_html(cells, "epa", "target")
+    share = passingmap.reading_html(cells, "share")  # every zone counts there, so no minimum is claimed
+    assert share.count("picked from all 12 zones") == 2 and "at least" not in share
     cells.loc[("deep", "left"), "epa_diff"] = 0.05  # better than the league, so not a weakness
     assert [h for h, _, _ in passingmap.standouts(cells, "epa")] == ["Strongest zone", "Smallest edge"]
 
@@ -183,7 +188,7 @@ def test_player_and_compare_open_with_places_to_start(run_app):
 
 
 @pytest.mark.parametrize("p, says", [
-    (f"{ALLEN}:2026,{ALLEN}:2025", "Josh Allen 2025 leads in total EPA (110.0) and per dropback (0.150)."),
+    (f"{ALLEN}:2026,{ALLEN}:2025", "Josh Allen 2025 leads in total EPA (110.0) and per dropback (+0.150)."),
     ("RB0:2026,RB1:2026", None)])
 def test_compare_opens_with_a_verdict_that_matches_the_table(run_app, p, says):
     at = run_app("views/compare.py", {"p": p})
@@ -192,7 +197,7 @@ def test_compare_opens_with_a_verdict_that_matches_the_table(run_app, p, says):
     assert says is None or verdict == says
     for label in ("Total EPA", "EPA / dropback" if says else "EPA / carry"):
         row = next(r for r in _html(at).split("Side by side")[1].split("<tr") if f">{label}<" in r)
-        assert re.search(r"▸(-?[\d.]+)", row).group(1) in verdict
+        assert re.search(r"▸([+-]?[\d.]+)", row).group(1) in verdict
 
 
 def _old_league():

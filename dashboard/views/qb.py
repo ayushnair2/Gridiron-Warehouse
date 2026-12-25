@@ -47,8 +47,8 @@ else:
     q, info = ui.full_names(qbs, season).set_index("PLAYER_ID", drop=False), teams()
     ui.table(q, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "Team", left=True, kind="dim"),
                  Col("EPA_PER_DROPBACK", "EPA / dropback", "+.3f", kind="sign", phone=True),
-                 Col("EPA_PER_DROPBACK", "", kind="div")]
-             + ([Col("CPOE", "CPOE approx.", "+.2f", kind="sign", phone=True, term="cpoe")] if has_cpoe else [])
+                 Col("EPA_PER_DROPBACK", "", kind="div", phone=True)]
+             + ([Col("CPOE", "CPOE approx.", "+.2f", kind="sign", term="cpoe")] if has_cpoe else [])
              + [Col("COMPLETION_PCT", "Completion %", ".1f"), Col("ATTEMPTS", "Attempts", ",.0f", kind="dim"),
                 Col("DROPBACKS", "Dropbacks", ",.0f", kind="dim"), Col("GAMES", "G", ".0f", kind="dim")],
              rank=True, links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in q.index}),

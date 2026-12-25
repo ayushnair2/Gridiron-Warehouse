@@ -33,14 +33,15 @@ TERMS = {
     "gap": "Typical gap: how far apart two seasons are on an average stat, in standard deviations. 0 is identical, "
            "and lower is closer.",
     "estimate": "Model estimate: what a statistical model trained on past seasons expects. Not a poll, not betting odds.",
-    "range80": "80% range: the range the model expects to contain the real total 80% of the time. In practice it does so less "
-               "often, mostly when players miss games.",
+    "range80": "80% range: the range the model aims to have contain the real total 80% of the time. In past seasons some stats' "
+               "ranges held less often than that and some more; the Methods page has each figure.",
     "logloss": "Log loss: how surprised the model was by the real winners. Lower is better; guessing at random "
                "scores about 3 to 5.",
     "mae": "Mean absolute error: how far off a prediction is on average. Lower is better.",
     "pace": "Pace: assume a player keeps doing exactly what they have done so far. The simple rule a model has to beat.",
     "shrunk": "Shrunk pace: pace, pulled toward the average player at the position when there are few games to go on.",
-    "coverage": "80% coverage: how often the model's 80% range contained what really happened. Close to 80% is honest.",
+    "coverage": "80% coverage: how often the model's 80% range contained what really happened. Well under 80% means the "
+                "ranges are too narrow, well over means they are wider than they need to be.",
     "vs_league": "Vs league: the difference from the league's rate in the same situation and season.",
     "rolling": "Rolling average: the average of this game and the three before it.",
     "peers": "Compared with: how many players at the position played enough to be compared, before and recently.",

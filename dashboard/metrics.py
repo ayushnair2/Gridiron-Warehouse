@@ -44,20 +44,22 @@ class Metric:
         return "–" if pd.isna(v) else format(v, self.fmt)
 
 
+# EPA per play is printed with its sign everywhere, since zero is its middle; a season total only
+# where it is drawn against zero
 METRICS = {m.key: m for m in [
     Metric("total_epa", "Total EPA", lambda d: d["total_epa"], ".1f"),
-    Metric("epa_per_play", "EPA / play", lambda d: _div(d["total_epa"], d["plays"]), ".3f"),
-    Metric("epa_per_dropback", "EPA / dropback", lambda d: _div(d["passing_epa"], d["dropbacks"]), ".3f"),
+    Metric("epa_per_play", "EPA / play", lambda d: _div(d["total_epa"], d["plays"]), "+.3f"),
+    Metric("epa_per_dropback", "EPA / dropback", lambda d: _div(d["passing_epa"], d["dropbacks"]), "+.3f"),
     Metric("yards_per_attempt", "Yards / attempt", lambda d: _div(d["passing_yards"], d["attempts"]), ".2f"),
     Metric("completion_pct", "Completion %", lambda d: 100 * _div(d["completions"], d["attempts"]), ".1f"),
     Metric("td_rate", "TD %", lambda d: 100 * _div(d["passing_tds"], d["attempts"]), ".1f"),
     Metric("int_rate", "INT %", lambda d: 100 * _div(d["interceptions"], d["attempts"]), ".1f", False),
     Metric("sack_rate", "Sack %", lambda d: 100 * _div(d["sacks"], d["dropbacks"]), ".1f", False),
     Metric("pass_yds_pg", "Pass yds / game", lambda d: _div(d["passing_yards"], d["games"]), ".1f"),
-    Metric("rush_epa_per_carry", "EPA / carry", lambda d: _div(d["rushing_epa"], d["carries"]), ".3f"),
+    Metric("rush_epa_per_carry", "EPA / carry", lambda d: _div(d["rushing_epa"], d["carries"]), "+.3f"),
     Metric("yards_per_carry", "Yards / carry", lambda d: _div(d["rushing_yards"], d["carries"]), ".2f"),
     Metric("rush_yds_pg", "Rush yds / game", lambda d: _div(d["rushing_yards"], d["games"]), ".1f"),
-    Metric("rec_epa_per_target", "EPA / target", lambda d: _div(d["receiving_epa"], d["targets"]), ".3f"),
+    Metric("rec_epa_per_target", "EPA / target", lambda d: _div(d["receiving_epa"], d["targets"]), "+.3f"),
     Metric("yards_per_target", "Yards / target", lambda d: _div(d["receiving_yards"], d["targets"]), ".2f"),
     Metric("catch_rate", "Catch %", lambda d: 100 * _div(d["receptions"], d["targets"]), ".1f"),
     Metric("targets_pg", "Targets / game", lambda d: _div(d["targets"], d["games"]), ".1f"),
@@ -144,6 +146,10 @@ def qualifier_text(group: str) -> str:
     return f"{rate:g} {col} per team game"
 
 
+# plays per team game for a team's list of top players: one trick play is not a season
+TEAM_LIST_MIN = 2
+
+
 def season_tiles(r: pd.Series, group: str | None, ref: pd.DataFrame) -> list[tuple[str, str, str, str]]:
     """The player page's headline figures: (label, text, rank or context, the column ranked or "")."""
     def n(v, fmt=",.0f"):
@@ -151,13 +157,13 @@ def season_tiles(r: pd.Series, group: str | None, ref: pd.DataFrame) -> list[tup
 
     def tile(label, column, fmt, context):
         return label, n(r[column], fmt), (rank_text(r, column, ref, group) if group else "") or context, column
-    epa = tile("Total EPA", "total_epa", ".1f", f"{n(r['epa_per_play'], '.3f')} per play")
+    epa = tile("Total EPA", "total_epa", ".1f", f"{n(r['epa_per_play'], '+.3f')} per play")
     scrimmage = n(r["rushing_yards"] + r["receiving_yards"])
     if group == "QB":
         return [
             tile("Pass yards", "passing_yards", ",.0f", f"{n(r['pass_yds_pg'], '.1f')} per game"),
             tile("Pass TD", "passing_tds", ",.0f", f"{n(r['interceptions'])} INT"),
-            tile("EPA / dropback", "epa_per_dropback", ".3f", f"{n(r['dropbacks'])} dropbacks"),
+            tile("EPA / dropback", "epa_per_dropback", "+.3f", f"{n(r['dropbacks'])} dropbacks"),
             ("Completion", f"{r['completion_pct']:.1f}%" if r["attempts"] else "–", f"{n(r['completions'])} of {n(r['attempts'])}", ""),
             epa,
             ("Rush yards", n(r["rushing_yards"]), f"{n(r['carries'])} carries · {n(r['rushing_tds'])} TD", ""),
@@ -178,7 +184,7 @@ def season_tiles(r: pd.Series, group: str | None, ref: pd.DataFrame) -> list[tup
             tile("Rec TD", "receiving_tds", ",.0f", f"{n(r['total_tds'])} total TD"),
             tile("Yards / target", "yards_per_target", ".2f", f"{n(r['receptions'])} of {n(r['targets'])} caught"),
             epa,
-            tile("EPA / target", "rec_epa_per_target", ".3f", "receiving only"),
+            tile("EPA / target", "rec_epa_per_target", "+.3f", "receiving only"),
         ]
     return [("Games", n(r["games"]), "", ""), epa, ("Scrimmage yards", scrimmage, "", "")]
 
@@ -212,7 +218,7 @@ def player_index(seasons: pd.DataFrame) -> pd.DataFrame:
     latest = seasons.sort_values(["season", "plays"]).groupby("player_id").tail(1)
     latest = latest.sort_values(["season", "plays"], ascending=[False, False]).set_index("player_id")
     label = (latest["player_name"] + " · " + latest["position"].fillna("?") + " · "
-             + latest["last_team"] + " " + latest["season"].astype(str))
+             + latest.get("last_team_then", latest["last_team"]) + " " + latest["season"].astype(str))
     dup = label.duplicated(keep=False)
     label[dup] = label[dup] + " · " + label[dup].index
     latest["label"] = label

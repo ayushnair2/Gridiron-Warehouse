@@ -75,12 +75,15 @@ def group_metrics(group: str, season: int | None = None) -> list[finder.Stat]:
     return stats if season is None else [s for s in stats if finder.recorded(s, season)]
 
 
-def prepare(seasons: pd.DataFrame) -> pd.DataFrame:
+def prepare(seasons: pd.DataFrame, team_then=None) -> pd.DataFrame:
     """Season rows from defender_seasons() or kicker_seasons() with every rate added, under the
-    stat's own key. A rate is rounded as it prints, so two players shown level are ranked level."""
+    stat's own key. A rate is rounded as it prints, so two players shown level are ranked level.
+    `teams_then` holds the team codes of the time, given warehouse.team_then."""
     if seasons.empty:
         return seasons
     d = seasons.copy()
+    if team_then:
+        d["teams_then"] = [team_then(t, y) for t, y in zip(d["teams"], d["season"])]
     if "missed_tackles" in d:
         d["tackle_tries"] = d["tackles"] + d["missed_tackles"]
     if "position_group" not in d:
@@ -259,11 +262,12 @@ def running(games: pd.DataFrame, season: int, ids: list[str], column: str, names
     return d
 
 
-def game_log(games: pd.DataFrame, player_id: str, season: int) -> pd.DataFrame:
+def game_log(games: pd.DataFrame, player_id: str, season: int, team_then=None) -> pd.DataFrame:
     """One player's games of a season, playoffs last, with the opponent as the page prints it."""
     g = games[(games["player_id"] == player_id) & (games["season"] == season)].sort_values("week").reset_index(drop=True)
     post = (g["season_type"] == "POST").cumsum()
     week = ["W" + str(w) if t == "REG" else "P" + str(k) for w, t, k in zip(g["week"], g["season_type"], post)]
+    opponent = [team_then(str(o), season) if team_then else str(o) for o in g["opponent"]]
     # padded with no-break spaces so the opponents line up
-    return g.assign(game=[f"{w:<3} ".replace(" ", " ") + "@" * (v == "@") + str(o)
-                          for w, v, o in zip(week, g["venue"], g["opponent"])])
+    return g.assign(game=[f"{w:<3} ".replace(" ", " ") + "@" * (v == "@") + o
+                          for w, v, o in zip(week, g["venue"], opponent)])

@@ -68,7 +68,7 @@ if not bt.empty:
                   "position and stat pairs, per game, against a player's own pace adjusted for few games"))
 if not totals.empty:
     score.append(("80% ranges held", f"{totals['COVERAGE_80'].min():.0%}–{totals['COVERAGE_80'].max():.0%}",
-                  "of past season totals; the aim is 80%"))
+                  "of the time by position and stat, on past season totals. The aim is 80%"))
 if model is not None:
     score.append(("First half explains", f"{model.rsquared:.0%}", "of the differences between teams in the second half of a season"))
 if score:
@@ -174,7 +174,8 @@ with by_week:
                      Col("TOP1_MODEL", "Winner 1st", ".0f", phone=True), Col("TOP3_MODEL", "Winner top 3", ".0f", phone=True),
                      Col("TOP1_EPA", "EPA 1st", ".0f"), Col("TOP3_EPA", "EPA top 3", ".0f"),
                      Col("SEASONS", "Seasons", ".0f")])
-        ui.note("Each row scores past races from that week's projected totals, using models that never saw that season.")
+        ui.note("Each row scores past races from that week's projected totals, using models that never saw that season. "
+                + awardnotes.FEWER_SEASONS)
 
 # --- does a first half predict a second? --------------------------------------------------------------
 if model is None:

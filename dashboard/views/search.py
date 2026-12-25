@@ -25,7 +25,7 @@ from warehouse import season_table, team_games, teams
 # what can be asked, by kind: (title, what it gives, examples). An answer offers its own kind again
 EXAMPLES = {
     "leaders": ("Leaders", "who had the most, or the fewest",
-                ["most passing yards 2024", "top 5 rushing tds 2002", "best EPA per dropback 2024"]),
+                ["most passing yards 2024", "top 5 rushing tds 2002", "best quarterback 2024"]),
     "player": ("One player", "a season, or a whole career",
                ["Peyton Manning 2004", "Lamar Jackson EPA by season", "Saquon Barkley 2024"]),
     "compare": ("Compare", "two players, side by side",
@@ -40,6 +40,8 @@ EXAMPLES = {
               ["top target share 2024", "Ja'Marr Chase target share 2024"]),
     "similar": ("Similar seasons", "whose year looked like this one",
                 ["seasons like Randy Moss 2003", "seasons like Peyton Manning 2004"]),
+    "award": ("Awards", "who the model favours this season",
+              ["who will win MVP", "offensive rookie of the year"]),
     "games": ("Games", "results, playoffs included",
               ["Bills vs Chiefs 2021", "Chiefs Eagles 2022", "super bowl 2016"]),
 }
@@ -163,6 +165,8 @@ def page_links() -> list[str]:
                 for c in a.links.get("teams", [])]
     if a.kind == "team_rank":
         out.append(anchor(ui.link("teams", season=season), "Open the Teams page"))
+    if a.links.get("award"):
+        out.append(anchor(ui.link("awards", award=a.links["award"]), "Open Award Races"))
     if a.kind == "leaders":
         out.append(anchor("explorer", "Open the Explorer"))
     return out
@@ -194,8 +198,8 @@ if a.kind in ("player_season", "team_season"):
     st.stop()
 
 # --- the numbers behind the sentence ----------------------------------------------------
-TEXT_COLUMNS = {"player_name", "teams", "name", "stat", "role_label", "matchup", "result", "date"}
-DIM = {"teams", "games", "games_with_target", "date"}
+TEXT_COLUMNS = {"player_name", "teams_then", "name", "stat", "role_label", "matchup", "result", "date"}
+DIM = {"teams_then", "games", "games_with_target", "date"}
 TERMS = {"distance": "gap", "depth_of_target": "depth", "lg_epa_att": "epa", "epa_att": "epa",
          "rec_epa_per_target": "epa", "rush_epa_per_carry": "epa", "off_epa_play": "epa_play",
          "def_epa_play": "epa_defence"}
@@ -203,7 +207,7 @@ PHONE = {"passing_map": {"attempts", "epa_att", "lg_epa_att"}, "similar": {"seas
          "games": {"matchup", "score"}, "team_rank": {"off_epa_play", "def_epa_play", "net_epa_play"}}
 asked = a.chart["x" if a.chart["kind"] == "bar" else "y"] if a.chart else None
 title = a.chart["title"][0].upper() + a.chart["title"][1:] if a.chart else ""
-phone = PHONE.get(a.kind, {asked, "teams"} if asked else set())
+phone = PHONE.get(a.kind, {asked, "teams_then"} if asked else set())
 # the team board's short labels, as on Home, so all three fit a phone
 SHORT = {"off_epa_play": ("Off", "+.3f"), "def_epa_play": ("Def", "+.3f")} if a.kind == "team_rank" else {}
 columns = [(k, *SHORT.get(k, (title if k == asked else label, fmt))) for k, label, fmt in a.columns]

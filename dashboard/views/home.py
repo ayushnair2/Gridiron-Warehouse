@@ -8,7 +8,7 @@ import components as ui
 import metrics
 import teamstats
 from components import Col
-from warehouse import last_updated, latest_snapshot, player_weeks, season_table, team_games, teams
+from warehouse import latest_snapshot, player_weeks, season_table, team_games, teams
 
 RISER_WINDOW = 4
 BOARDS = [("passing_yards", "Passing yards", ",.0f"), ("rushing_yards", "Rushing yards", ",.0f"),
@@ -21,14 +21,12 @@ if games.empty:
     st.info("No games in the warehouse yet. The weekly pipeline loads them.")
     st.stop()
 season, week = teamstats.current_week(games)
-updated = last_updated()
-ui.page(f"{season} season · week {week}",
-        "Every NFL offence, player and game since 1999, measured by how much each play helped a team score "
+ui.page("NFL analytics since 1999",
+        "Every offence, skill player and game, measured by how much each play helped a team score "
         "([[EPA]]). Ask a question, find a player, or start with the leaders below.",
         "A portfolio project by Ayush Nair: nflverse play-by-play → Snowflake → dbt → this app. "
         f'<a href="methods" target="_self">How it\'s built</a> · <a href="{ui.REPO_URL}" target="_blank">Code</a><br>'
-        f"Regular season through week <b>{week}</b>"
-        + (f" · data updated <b>{updated:%b %-d, %Y %H:%M} UTC</b>" if updated is not None else ""))
+        f"Now showing: the <b>{season}</b> regular season through <b>week {week}</b>")
 
 seasons = season_table()
 index = metrics.player_index(seasons)
@@ -140,6 +138,8 @@ with b:
                        Col("plays", "Plays", kind="dim"), Col("vs", "Peers", kind="dim")],
                  links=player_links(top.index), swatches=swatches(top))
         floors = ", ".join(f"{g} {n}" for g, n in teamstats.RISER_MIN_PER_WEEK.items())
-        ui.note("Each span ranks a player against everyone at the position who had a regular role in that same span "
-                f"(plays per week: {floors}), so the peers can differ. Players shown had one in both. Plays and peers "
-                "read before/recently.")
+        r = top.iloc[0]
+        ui.note(f"**For example:** in weeks 1–{week - RISER_WINDOW}, {r['player_name']} was at percentile {r['pct_before']:.0f} for EPA per "
+                f"play among the {r['group_n_before']:.0f} {metrics.GROUP_NAMES[r['group']]} with a regular role; in the last "
+                f"{RISER_WINDOW} weeks, at {r['pct_recent']:.0f} among {r['group_n_recent']:.0f}. That is a change of {r['change']:+.0f}. Only players with a regular role in both spans are listed "
+                f"(plays per week: {floors}). Plays and peers read before/recently.")

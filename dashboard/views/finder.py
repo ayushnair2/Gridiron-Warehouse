@@ -270,7 +270,6 @@ else:
         notes.append("Before 2012, a defender's games are the ones with a recorded stat.")
     if q.level == "season" and q.last == 9999:
         notes.append(f"The latest season holds only what has been played: {warehouse.data_state()}.")
-    notes.append(fu.moved_note(a.rows.head(shown)))
     ui.note(" ".join(n for n in notes if n))
 
 if not opening or phone:

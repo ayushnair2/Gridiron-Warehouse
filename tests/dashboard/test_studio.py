@@ -177,7 +177,7 @@ def test_an_empty_warehouse_gives_a_sentence(run_app, source):  # noqa: F811
 # --- the numbers, worked out again from the raw rows ----------------------------------------------
 
 RATES = {  # metric -> (group, value from a raw season row)
-    "epa_per_dropback": ("QB", lambda r: r["passing_epa"] / r["dropbacks"], ".3f", True),
+    "epa_per_dropback": ("QB", lambda r: r["passing_epa"] / r["dropbacks"], "+.3f", True),
     "yards_per_attempt": ("QB", lambda r: r["passing_yards"] / (r["dropbacks"] - r["sacks"]), ".2f", True),
     "completion_pct": ("QB", lambda r: 100 * r["completions"] / (r["dropbacks"] - r["sacks"]), ".1f", True),
     "int_rate": ("QB", lambda r: 100 * r["interceptions"] / (r["dropbacks"] - r["sacks"]), ".1f", False),
@@ -185,7 +185,7 @@ RATES = {  # metric -> (group, value from a raw season row)
     "yards_per_carry": ("RB", lambda r: r["rushing_yards"] / r["carries"], ".2f", True),
     "rush_yds_pg": ("RB", lambda r: r["rushing_yards"] / r["games"], ".1f", True),
     "catch_rate": ("WR", lambda r: 100 * r["receptions"] / r["targets"], ".1f", True),
-    "rec_epa_per_target": ("WR", lambda r: r["receiving_epa"] / r["targets"], ".3f", True),
+    "rec_epa_per_target": ("WR", lambda r: r["receiving_epa"] / r["targets"], "+.3f", True),
 }
 
 
@@ -362,18 +362,15 @@ def test_teams(studio):
     assert [x.value for x in worst.rows] == pytest.approx(sorted(dfn, reverse=True)) and worst.title.startswith("Worst")
 
 
-def test_a_team_has_the_name_and_code_of_its_season(studio):
+def test_a_team_has_the_name_and_code_of_its_season(studio, monkeypatch):
     then, now = (studio.content(f"src=teams&season={y}&t=leaderboard") for y in (2025, 2026))
     assert "San Diego Chargers" in [r.name for r in then.rows] and "Los Angeles Chargers" in [r.name for r in now.rows]
-    teams = studio.sources._Teams(studio.w)
-    teams._codes = None
-    games = studio.w.games()
-    old = games.assign(game_id=games["game_id"].str.replace("LAC", "SD"))
-
-    class Old:
-        teams, teams_in, games = staticmethod(studio.w.teams), staticmethod(studio.w.teams_in), staticmethod(lambda: old)
-    t = studio.sources._Teams(Old)
-    assert t.code("LAC", 2025) == "SD" and t.code("KC/LAC", 2025) == "KC/SD" and t.code("LAC", 1980) == "LAC"
+    # the codes themselves come from the game ids, through the helper the pages use
+    monkeypatch.setattr(studio.w, "codes_then", lambda: {("LAC", 2025): "SD"})
+    t = studio.sources._Teams(studio.w)
+    assert t.code("LAC", 2025) == "SD" and t.code("KC/LAC", 2025) == "KC/SD" and t.code("LAC", 2026) == "LAC"
+    rows = studio.content("src=finder&who=WR&level=game&from=2025").rows + studio.content("src=finder&who=WR&level=career").rows
+    assert not any(re.search(r"\bLAC\b", r.detail) and "2025" in r.detail for r in rows)
 
 
 def test_awards_and_projections_say_they_are_estimates(studio):

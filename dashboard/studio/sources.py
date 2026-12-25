@@ -127,7 +127,7 @@ class _Teams:
     """Team colours, and the names and codes teams had in a given season."""
 
     def __init__(self, w):
-        self.w, self.info, self._then, self._codes = w, w.teams(), {}, None
+        self.w, self.info, self._then = w, w.teams(), {}
 
     def color(self, team, primary: bool = False) -> str:
         if team not in self.info.index:
@@ -144,16 +144,8 @@ class _Teams:
         return self.names(season, column).get(team, str(team))
 
     def code(self, teams, season: int) -> str:
-        """Team codes as they were that season ("STL" for the 2000 Rams), from the game ids, which keep them."""
-        if self._codes is None:
-            g = self.w.games()
-            self._codes = {}
-            if len(g):
-                ids = g["game_id"].str.split("_", expand=True)
-                for side, part in (("away_team", 2), ("home_team", 3)):
-                    if part in ids:
-                        self._codes |= dict(zip(zip(g["season"], g[side]), ids[part]))
-        return "/".join(self._codes.get((season, t), t) for t in str(teams).split("/"))
+        """Team codes as they were that season ("STL" for the 2000 Rams)."""
+        return self.w.team_then(str(teams), season)
 
 
 def _ranked(d: pd.DataFrame, column: str, fmt: str, up: bool, name, detail, color, extra=lambda r: ()) -> dict:
@@ -186,7 +178,7 @@ def _finder(a: dict, w, t: str) -> Built:
     teams = _Teams(w)
     q = finder.parse(a, teams.info.index)
     games = _loaded(w.all_games(q.subject.table), "The all-seasons tables")
-    r = finder.run(q, games)
+    r = finder.run(q, games, codes=w.codes_then())
     if r.rows.empty:
         raise NoGraphic("Nothing matches these filters, so there is nothing to draw.")
     first = r.stats[0]
@@ -203,17 +195,14 @@ def _finder(a: dict, w, t: str) -> Built:
             return str(x["season"])
         return f"{_round(x['week'], kinds.get(x['game_id'], 'REG'))}, {x['season']}"
 
-    def then(x):
-        return int(x["last_season"] if q.level == "career" else x["season"])
-
     def team(x):
-        code = teams.code(x["team"], then(x))
+        code = x["team_then"]
         return code if code.count("/") < 3 else f"{code.count('/') + 1} teams"
 
     def detail(x):
         against = ""
         if q.level == "game":
-            against = f" {'@' if x['venue'] == '@' else 'v'} {teams.code(x['opponent'], then(x))}"
+            against = f" {'@' if x['venue'] == '@' else 'v'} {x['opponent_then']}"
         where = [x["position"]] if q.subject.positions is None and "position" in x or q.who == "DEF" else []
         return " · ".join([*map(_some, where), team(x), *([] if q.player else [when(x)])]) + against
     # a wide graphic has room for more columns: those recorded in every season it covers
@@ -450,14 +439,15 @@ def _leaders(a: dict, w, t: str) -> Built:
     else:
         by = _pick(a, "by", BOARDS, "total_epa")
         d, m, who = now, (*BOARDS[by], True), "players"
-        limits.append("every position, no minimum")
+        limits.append("every position" + ("" if a.get("main") else ", no minimum"))
     label, fmt, up = m
     wanted = [c for c in dict.fromkeys(a.get("team", "").split(",")) if c in teams.info.index]
     if wanted:  # a player who moved counts for every team played for, as in the Explorer
         d = d[d["teams"].str.split("/").map(lambda ts: bool(set(ts) & set(wanted)))]
         limits.append(f"played for the {', the '.join(teams.name(c, season, 'team_nick') for c in wanted)}")
     elif a.get("main", "") in teams.info.index:  # a team page lists players under the team they played most for
-        d = d[d["team"] == a["main"]]
+        d = d[(d["team"] == a["main"]) & (d["plays"] >= metrics.TEAM_LIST_MIN * d["team_games"])]
+        limits.append(f"at least {metrics.TEAM_LIST_MIN} plays per team game")
         limits.append(f"played most for the {teams.name(a['main'], season, 'team_nick')}")
     d = d.dropna(subset=[by]).sort_values(by, ascending=not up, kind="stable")
     if d.empty:

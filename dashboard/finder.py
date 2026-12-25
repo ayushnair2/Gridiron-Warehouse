@@ -275,8 +275,21 @@ def _plays(games: pd.DataFrame, keep: pd.Series, positions: tuple[str, ...]) -> 
     return games["player_id"].isin(share[share > 0.5].index)
 
 
-def run(q: Query, games: pd.DataFrame, limit: int | None = None) -> Result:
-    """Every game, season or career matching the query, best first. `games` is all_games(table)."""
+def _then(teams: pd.Series, seasons: pd.Series, codes: dict[tuple[str, int], str]) -> pd.Series:
+    """Team codes ("LA/SF") as they were in each row's season ("STL/SF")."""
+    teams = teams.astype(str)
+    if not codes:
+        return teams
+    pairs = pd.DataFrame({"t": teams, "y": seasons}).drop_duplicates()
+    old = {(t, y): "/".join(codes.get((c, int(y)), c) for c in t.split("/")) for t, y in zip(pairs["t"], pairs["y"])}
+    return pd.Series([old[k] for k in zip(teams, seasons)], index=teams.index, dtype="object")
+
+
+def run(q: Query, games: pd.DataFrame, limit: int | None = None, codes: dict[tuple[str, int], str] | None = None) -> Result:
+    """Every game, season or career matching the query, best first. `games` is all_games(table).
+
+    `team` and `opponent` are today's codes, for links and colours. With `codes`
+    (warehouse.codes_then()), `team_then` and `opponent_then` are the ones to print."""
     w = q.subject
     shown = list(dict.fromkeys([q.sort or w.sort, *[k for k, _, _ in q.filters], *w.show]))
     stats = [w.stats[k] for k in shown]
@@ -328,6 +341,9 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None) -> Result:
         if "position" in d:
             out["position"] = ends["position"].last()
         stints = d.drop_duplicates([*keys, "season", "team"]).sort_values(["season", "week"])
+        if q.level == "career":  # each stint in the code of its own season: SD/NO, but DEN/LA
+            told = stints.assign(team=_then(stints["team"], stints["season"], codes or {}))
+            out["team_then"] = told.groupby(keys, observed=True)["team"].agg(lambda t: "/".join(dict.fromkeys(t)))
         out["team"] = stints.groupby(keys, sort=False, observed=True)["team"].first().astype(str)
         moved = stints[stints.duplicated(keys, keep=False)]
         if len(moved):
@@ -375,6 +391,10 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None) -> Result:
     total = len(out)
     if limit is not None:
         out = out.head(limit)
+    if q.level != "career":
+        out = out.assign(team_then=_then(out["team"], out["season"], codes or {}))
+    if q.level == "game":
+        out = out.assign(opponent_then=_then(out["opponent"], out["season"], codes or {}))
     return Result(out.reset_index(drop=True), total, stats, " and ".join(dict.fromkeys(minimum)),
                   _gap_text(stats, decisive, first, last), (first, last))
 

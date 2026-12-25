@@ -107,6 +107,4 @@ if level == "career":
     # measured on drafted players since 1999 against their Pro Football Reference careers (docs/datasets.md)
     notes.append("nflverse builds its totals from the play-by-play. Most long careers match the official figure exactly; nearly "
                  "all the rest are within 15 yards or 2 sacks of it.")
-else:
-    notes.append("Teams go by today's codes, so LA, LAC and LV include St. Louis, San Diego and Oakland.")
 ui.note(" ".join(notes))

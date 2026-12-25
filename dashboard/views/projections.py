@@ -75,7 +75,9 @@ elif stat == "YARDS":
     ui.note("Yards can fall as well as rise: runs and catches for a loss count against the total.")
 if held is not None:
     ui.note(f"**How good are the ranges?** They aim to contain the real total 80% of the time. For {unit} by "
-            f"{GROUP_NAMES[group]}, across all weeks of past seasons, they did so {held:.0%} of the time.")
+            f"{GROUP_NAMES[group]}, across all weeks of past seasons, they did so {held:.0%} of the time"
+            + (", so treat them as narrower than they should be." if held < 0.77 else
+               ", so they are wider than they need to be." if held > 0.83 else "."))
 
 # --- everyone ----------------------------------------------------------------------------------
 ui.section("Every projection", f"{len(g)} of {len(everyone)} {GROUP_NAMES[group]}: those with {floor} or more games · highest projected {unit} first")

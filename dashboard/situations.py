@@ -75,7 +75,7 @@ def grouped(t: pd.DataFrame, better: int = 1) -> tuple[pd.DataFrame, pd.DataFram
         rows.append({"situation": HEADINGS[split], **blank, "edge": None, "heading": True})
         for r in group.to_dict("records"):
             rows.append({"situation": r["situation"], "plays": f"{r['plays']:,.0f}{'*' if r['plays'] < SMALL else ''}",
-                         "epa_play": text(r["epa_play"], ".3f"), "epa_play_diff": text(r["epa_play_diff"], "+z.3f"),
+                         "epa_play": text(r["epa_play"], "+z.3f"), "epa_play_diff": text(r["epa_play_diff"], "+z.3f"),
                          "success": text(r["success"], ".1f"), "success_diff": text(r["success_diff"], "+z.1f"),
                          "cmp": text(r["cmp"], ".1f"), "cmp_diff": text(r["cmp_diff"], "+z.1f"),
                          "edge": better * r["epa_play_diff"] if r["plays"] >= SMALL else None, "heading": False})

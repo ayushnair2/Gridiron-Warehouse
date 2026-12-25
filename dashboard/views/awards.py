@@ -11,8 +11,9 @@ from warehouse import latest_snapshot, snapshot_caption, teams
 AWARD_LABELS = {"MVP": "Most Valuable Player", "OPOY": "Offensive Player of the Year",
                 "OROY": "Offensive Rookie of the Year"}
 PRODUCTION = {"epa_z": ("EPA", "EPA"), "yards_z": ("YARDS", "yards"), "tds_z": ("TDS", "TDs")}
-YES_NO = {"is_qb": ("is a quarterback", "not a quarterback"), "is_rb": ("plays running back", "not a running back"),
-          "is_rookie": ("is a rookie", "not a rookie")}
+POSITION_FLAGS = ["is_qb", "is_rb"]  # the model's two position switches; receivers and tight ends are neither
+PLAYS = {"QB": "plays quarterback", "RB": "plays running back", "WR": "plays wide receiver", "TE": "plays tight end",
+         "WRTE": "plays receiver or tight end"}
 SMALL = 0.05  # log-odds; a push smaller than this moves an estimate by a twentieth at most
 RACING, SHOWN = 6, 12
 
@@ -28,21 +29,33 @@ MVP_KNOWN_MISS = (
 def in_words(row: pd.Series, feature: str, field: pd.DataFrame) -> str:
     """What the feature says about this candidate, such as "team wins 36%" or "high EPA"."""
     group = row["POSITION_GROUP"]
+    if feature == "position":
+        return PLAYS.get(row["POSITION"] if group == "WRTE" else group, PLAYS[group])
     if feature in PRODUCTION:
         column, word = PRODUCTION[feature]
         side = "high" if row[column] >= field.loc[field["POSITION_GROUP"] == group, column].mean() else "low"
         return f"{side} {word}"
     if feature == "win_pct":
         return f"team wins {row['WIN_PCT']:.0%}"
-    if feature in YES_NO:
-        yes = row["IS_ROOKIE"] if feature == "is_rookie" else group == feature[3:].upper()
-        return YES_NO[feature][0 if yes else 1]
+    if feature == "is_rookie":
+        return "is a rookie" if row["IS_ROOKIE"] else "not a rookie"
     return feature
 
 
+def pushes(row: pd.Series) -> dict[str, float]:
+    """Each factor's push on the candidate's log-odds, against the average candidate.
+
+    The position switches are one fact, so they are one factor: a running back's push is what
+    "is an RB" and "isn't a QB" add up to. Pushes add in log-odds, so the sum is exact.
+    """
+    p = {c[len("CONTRIB_"):].lower(): row[c] for c in row.index if c.startswith("CONTRIB_") and pd.notna(row[c])}
+    position = [p.pop(f) for f in POSITION_FLAGS if f in p]
+    return {**p, "position": sum(position)} if position else p
+
+
 def help_and_drag(row: pd.Series, field: pd.DataFrame) -> tuple[str, str]:
-    """The feature that raises this candidate's odds most, and the one that lowers them most."""
-    contrib = {c[len("CONTRIB_"):].lower(): row[c] for c in row.index if c.startswith("CONTRIB_") and pd.notna(row[c])}
+    """The factor that raises this candidate's odds most, and the one that lowers them most."""
+    contrib = pushes(row)
     best, worst = max(contrib, key=contrib.get, default=None), min(contrib, key=contrib.get, default=None)
     return (in_words(row, best, field) if best and contrib[best] >= SMALL else "nothing much",
             in_words(row, worst, field) if worst and contrib[worst] <= -SMALL else "nothing much")
@@ -57,9 +70,10 @@ if races.empty:
     st.stop()
 
 ui.page("Award Races", LEAD, f"{snapshot_caption(races)} · <b>percentages are model estimates</b>, not betting odds or polls")
+asked = st.query_params.get("award")
 with ui.controls():
-    award = st.segmented_control("Award", list(AWARD_LABELS), key="award",
-                                 default=st.query_params.get("award") if st.query_params.get("award") in AWARD_LABELS else "MVP") or "MVP"
+    award = st.segmented_control("Award", list(AWARD_LABELS), default=asked if asked in AWARD_LABELS else "MVP", key="award") or "MVP"
+st.query_params["award"] = award
 r = races[races["AWARD"] == award].sort_values("PROB", ascending=False)
 if r.empty:
     st.info(f"No candidates published for {AWARD_LABELS[award]}.")
@@ -101,7 +115,8 @@ with left:
                  Col("WIN_PCT", "Team win %", ".0%")],
              rank=True, links=pd.Series({pid: player(pid) for pid in t.index}),
              swatches=pd.Series({pid: ui.team_swatch(c, info) for pid, c in t["TEAM"].items()}))
-    ui.note("**High and low** are against the average candidate at the same position. Stats are projected "
+    ui.note("**The average candidate** is this season's at the same position for EPA, yards and TDs. For team wins, being a "
+            "rookie and the position itself, it is every candidate in the past races the model learned from. Stats are projected "
             "season totals: to date, plus the projection for the games left. Each candidate is scored by a logistic "
             "regression, then the scores are scaled so the whole field adds up to 100%.")
 
@@ -122,7 +137,7 @@ with right:
             lw = lw.sort_values("WEEK").iloc[-1]
             latest, w = lw, int(lw["WEEK"])
             tiles = [record(f"Week {w}: top pick won", lw, "TOP1"), record(f"Week {w}: in its top 3", lw, "TOP3")]
-            at_week = f" The week-{w} figures score past races from projected totals, so they are closer to a race in progress."
+            at_week = f" The week-{w} figures score past races from projected totals, so they are closer to a race in progress. {awardnotes.FEWER_SEASONS}"
         tiles += [record("Season end: top pick won", h, "TOP1"), record("Season end: in its top 3", h, "TOP3")]
         ui.stat_tiles(tiles)
         ui.note(f"Each season was scored by a model that never saw it.{at_week} EPA ranking lists the same players by "

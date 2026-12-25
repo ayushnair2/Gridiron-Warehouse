@@ -232,7 +232,7 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 .gw-hero > div {{ padding: 14px var(--pad) 16px; border-left: 1px solid var(--border); min-width: 0; }}
 .gw-hero > div:first-child {{ border-left: 0; }}
 .gw-hero small {{ display: block; font-size: {FS['xs']}px; color: var(--text-2); }}
-.gw-hero strong {{ display: block; font-size: {FS['xl']}px; line-height: 1.25; font-weight: 700; }}
+.gw-hero strong {{ display: block; font-size: {FS['xl']}px; line-height: 1.25; font-weight: 700; white-space: nowrap; }}
 .gw-hero > div:first-child strong {{ font-size: {FS['hero']}px; line-height: 1.1; letter-spacing: -.02em; }}
 .gw-hero em {{ font-style: normal; font-size: {FS['xs']}px; color: var(--text-2); }}
 .gw-hero em b {{ color: var(--text); }}
@@ -325,13 +325,16 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 .gw-table tbody tr:hover td {{ background: var(--line); }}
 .gw-table tr.hl td {{ background: var(--text) !important; color: var(--bg); font-weight: 700; }}
 .gw-table tr.hl td a, .gw-table tr.hl .pos, .gw-table tr.hl .neg {{ color: var(--bg) !important; }}
+/* a reversed row's text keeps clear of the block's ends, in step with the rows around it */
+.gw-table:has(tr.hl) :is(th, td):first-child {{ padding-left: 8px !important; }}
+.gw-table:has(tr.hl) :is(th, td):last-child {{ padding-right: 8px !important; }}
 .gw-table .tinted {{ padding-right: .8ch !important; }}
 .gw-table .p {{ font-size: {FS['xs']}px; margin-left: 1ch; display: inline-block; min-width: 2ch; text-align: right; font-weight: 700; }}
 .gw-table .bar {{ width: 22%; min-width: 90px; }}
 .gw-div {{ position: relative; display: block; height: 10px; }}
 .gw-div i {{ position: absolute; top: 0; bottom: 0; }}
 .gw-div::after {{ content: ""; position: absolute; left: var(--z, 0%); top: -5px; bottom: -5px; width: 1px; background: {AXIS}; }}
-.gw-more {{ display: none; }}
+.gw-more, .gw-slide {{ display: none; }}
 .gw-sw {{ display: inline-block; width: 9px; height: 9px; margin-right: 1ch; }}
 .gw-dim {{ color: var(--text-2); }}
 
@@ -361,10 +364,22 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   .st-key-bar .state {{ display: none; }}
   .gw-pair {{ grid-template-columns: 1fr; line-height: 20px; padding: 3px 0; }}
 }}
+/* the headline figure takes a row of its own, the rest pair up under it */
+@media (max-width: 900px) {{
+  .gw-hero {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  .gw-hero > div {{ border-top: 1px solid var(--line); }}
+  .gw-hero > div:first-child {{ grid-column: 1 / -1; border-top: 0; }}
+  .gw-hero > div:nth-child(even) {{ border-left: 0; }}
+}}
+/* a tap outside the open menu closes it and does nothing else */
+.stApp:has(.st-key-menu button[aria-expanded="true"])::after {{ content: ""; position: fixed; inset: 0; z-index: 900; }}
 /* side-by-side panes take the full width each; a pair inside a pane stays a pair */
 @media (min-width: 641px) and (max-width: 1100px) {{
   [data-testid="stColumn"]:not([class*="st-key-cmd"] *):not([data-testid="stColumn"] *) {{ flex: 1 1 100% !important; width: 100% !important;
     min-width: 100% !important; border-left: 0; }}
+  /* six figures make two even rows, not five and one */
+  .gw-tiles:has(> :nth-child(6):last-child) {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+  .gw-tiles:has(> :nth-child(6):last-child) > :nth-child(-n+3) {{ border-bottom: 1px solid var(--line); }}
   /* five or more inputs in one row take two rows, three to a row */
   [class*="st-key-cmd"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(5)) > [data-testid="stColumn"] {{
     flex: 1 1 33.3% !important; width: 33.3% !important; min-width: 33.3% !important; }}
@@ -395,10 +410,6 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   .gw-header {{ gap: 4px 14px; padding-block: 14px; }}
   .gw-badge {{ width: 58px; height: 58px; font-size: {FS['xxl']}px; }}
   .gw-name {{ font-size: {FS['xxl']}px; }}
-  .gw-hero {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  .gw-hero > div {{ border-top: 1px solid var(--line); }}
-  .gw-hero > div:first-child {{ grid-column: 1 / -1; border-top: 0; }}
-  .gw-hero > div:nth-child(even) {{ border-left: 0; }}
   .gw-tiles {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   .gw-tile {{ border-bottom: 1px solid var(--line); }}
   .gw-race > div, .gw-race > div.first {{ grid-template-columns: 1fr auto; gap: 3px 12px; }}
@@ -424,7 +435,9 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   .gw-more summary {{ cursor: pointer; list-style: none; display: inline-block; border: 1px solid var(--border); padding: 7px 12px; }}
   .gw-more[open] summary {{ background: var(--text); color: var(--bg); }}
   .gw-more .less, .gw-more[open] .more {{ display: none; }} .gw-more[open] .less {{ display: inline; }}
-  .gw-more i {{ font-style: normal; color: var(--text-2); font-size: {FS['xs']}px; margin-left: 1ch; }}
+  .gw-table-wrap:has(details[open]) .gw-slide {{ display: block; color: var(--text-2); font-size: {FS['xs']}px; padding: 2px 0 4px; }}
+  /* options wrap instead of running off the screen */
+  [data-testid="stButtonGroup"] [role="radiogroup"], [data-testid="stButtonGroup"] [role="group"] {{ flex-wrap: wrap !important; }}
   .gw-foot span {{ display: block; }}
   .gw-foot span + span::before {{ content: ""; }}
 }}

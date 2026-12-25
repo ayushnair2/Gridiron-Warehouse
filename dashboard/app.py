@@ -7,7 +7,6 @@
 public_app.py is the same app pinned to the snapshot, for hosting.
 """
 
-import pandas as pd
 import streamlit as st
 
 import components as ui
@@ -48,9 +47,8 @@ if status is not None:
         ui.footer(warehouse.data_date())
         st.stop()
     if status.error:
-        exported = pd.Timestamp(status.manifest["exported_at"])
         st.warning(f"The latest data couldn't be downloaded, so this is the last good copy, exported "
-                   f"{exported:%Y-%m-%d %H:%M} UTC (through week {status.manifest['week']}).")
+                   f"{warehouse.stamp(status.manifest['exported_at'])} (through week {status.manifest['week']}).")
 
 # drawn before the page because nothing can be drawn after a page's st.stop();
 # the theme's CSS moves it below the page's content

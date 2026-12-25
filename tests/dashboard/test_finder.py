@@ -192,3 +192,16 @@ def test_ties_are_listed_by_name_however_the_text_is_stored(games, level):
     assert plain["player_name"].astype(str).tolist() == stored["player_name"].astype(str).tolist()
     for _, g in stored.groupby("rank"):
         assert g["player_name"].astype(str).is_monotonic_increasing
+
+
+def test_team_codes_are_the_ones_of_the_time_and_links_keep_todays(games):
+    codes = {("KC", 2010): "OLD", ("LV", 2010): "OAK"}
+    _, _ = ask(games)
+    r = F.run(F.Query(level="game"), games, codes=codes).rows
+    row = r[(r["season"] == 2010)].iloc[0]
+    assert (row["team"], row["team_then"], row["opponent_then"]) == ("KC", "OLD", "OAK")
+    assert set(r.loc[r["season"] == 2009, "team_then"].astype(str)) == {"KC"}
+    # a career names each stint by its own season, not by one season for the whole career
+    r = F.run(F.Query(level="career", season_type="ALL"), games, codes=codes).rows.set_index("player_name")
+    assert r.at["Ann Arm", "team_then"] == "OLD/DEN" and r.at["Ann Arm", "team"] == "KC/DEN"
+    assert r.at["Bo Ball", "team_then"] == "KC/OLD"  # 2009, then 2010

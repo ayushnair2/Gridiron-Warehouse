@@ -206,7 +206,8 @@ def standouts(cells: pd.DataFrame, measure: str, unit: str = "throw") -> list[tu
 
 
 def reading_html(cells: pd.DataFrame, measure: str, unit: str = "throw") -> str:
-    found = "".join(f"<div><small>{h}</small><b>{zone}</b>{text}</div>" for h, zone, text in standouts(cells, measure, unit))
+    pool = f"picked from all {len(cells)} zones" if measure == "share" else f"picked from zones with at least {CALL_FLOOR} {unit}s"
+    found = "".join(f"<div><small>{h}, {pool}</small><b>{zone}</b>{text}</div>" for h, zone, text in standouts(cells, measure, unit))
     if not found:
         top = cells["attempts"].idxmax()
         n = cells.at[top, "attempts"]

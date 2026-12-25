@@ -14,7 +14,7 @@ import components as ui
 import defence
 import finder
 from components import Col
-from warehouse import all_games, award_winners, data_version, defender_seasons, season_table, teams_in
+from warehouse import all_games, award_winners, data_version, defender_seasons, season_table, team_then, teams_in
 
 LEAD = ("Who rushes the passer, makes the tackles and breaks up throws. Linemen (DL), linebackers (LB) and defensive backs "
         "(DB) each get the stats that suit the job, with a [[percentile]] to say how good a number is.")
@@ -29,7 +29,7 @@ TOP = 50
 
 @st.cache_resource(ttl=3600, max_entries=2, show_spinner=False)
 def _prepared(version: str) -> pd.DataFrame:
-    return defence.prepare(defender_seasons())
+    return defence.prepare(defender_seasons(), team_then)
 
 
 def number(name: str) -> int | None:
@@ -118,7 +118,7 @@ def leaderboard() -> None:
         first, tied = r.iloc[0], int((r["rank"] == 1).sum())
         lead.append((f"{'Lowest' if s.better < 0 else 'Most'} {defence.lower(s)}",
                      defence.text(s, first[s.key]),
-                     f"{tied} players tied" if tied > 1 else f"{first['player_name']}, {first['teams']}"))
+                     f"{tied} players tied" if tied > 1 else f"{first['player_name']}, {first['teams_then']}"))
     ui.hero(lead)
 
     ui.section("Leaderboard", f"by {defence.lower(sort)} · each cell is the value, then its [[percentile]] · names open the player",
@@ -139,7 +139,7 @@ def leaderboard() -> None:
     order = [sort, *[s for s in stats if s.key != sort.key]]
     phone = [sort.key, *[k for k in PHONE[group] if k != sort.key and k in keys]][:2]
     ui.table(table,
-             [Col("player_name", "Player", left=True, phone=True), Col("teams", "Team", left=True, kind="dim")]
+             [Col("player_name", "Player", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim")]
              + ([Col("position", "Pos", lambda p: defence.position_text(p), left=True, kind="dim")] if group == "ALL" else [])
              + [Col(s.key, defence.short(s), s.fmt, phone=s.key in phone) for s in order]
              + ([Col("targets", "Cov tgt", ",.0f", kind="dim")] if group == "DB" else [])
@@ -206,7 +206,7 @@ def player(pid: str) -> None:
         info.loc[row["last_team"]] if row["last_team"] in info.index else None,
         f"{defence.position_text(row['position'])} · {season} · {games} game{'s' * (games != 1)}"
         + (" with a recorded stat" if season < 2012 else "")
-        + (f" · played for {row['teams'].replace('/', ', then ')}" if "/" in row["teams"] else ""))
+        + (f" · played for {row['teams_then'].replace('/', ', then ')}" if "/" in row["teams"] else ""))
 
     ref = defence.pool(seasons, season, group) if listed else seasons.iloc[:0]
     main = defence.main_stat(row, ref, group)
@@ -287,7 +287,7 @@ def player(pid: str) -> None:
         q = finder.Query(who=who, level="game", first=season, last=season, season_type="ALL", player=pid)
         ui.section("Game log", f"W = week, P = playoffs, @ = away · bar = {defence.lower(main)} · a row opens its game",
                    graphic=ui.graphic("finder", **q.params()))
-        g = defence.game_log(log, pid, season) if len(log) else log
+        g = defence.game_log(log, pid, season, team_then) if len(log) else log
         if g.empty:
             ui.note("No games to list for this season.")
         else:
@@ -303,7 +303,7 @@ def player(pid: str) -> None:
         ui.section("Career", "regular season", graphic=ui.graphic("finder", **q.params()))
         career = mine.set_index("season", drop=False)
         shown = stats if group != "ALL" else stats[:6]
-        ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams", "Team", left=True, kind="dim"),
+        ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
                           Col("position", "Pos", defence.position_text, left=True, kind="dim"),
                           Col("games", "G", ".0f", kind="dim", phone=True)]
                  + [Col(s.key, defence.short(s), s.fmt, phone=s.key in PHONE[group][:2]) for s in shown],

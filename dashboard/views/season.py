@@ -8,7 +8,7 @@ import components as ui
 import finder
 import seasonhub as hub
 from components import Col
-from warehouse import (all_games, award_winners, data_version, defender_seasons, games, kicker_seasons, season_table, team_seasons,
+from warehouse import (all_games, award_winners, data_version, defender_seasons, games, kicker_seasons, season_table, team_seasons, team_then,
                        teams_in, upcoming_games)
 
 LEAD = "How a season went: who won it, how far each team got, where every team finished and who led the league."
@@ -127,7 +127,7 @@ for i in range(0, len(hub.LEADERS), 3):
             if d.empty:
                 ui.note("Not in the data loaded here yet.")
                 continue
-            d = d.assign(team=d["team"].astype(str))
+            d = d.assign(team=[team_then(t, season) for t in d["team"].astype(str)])
             position = d["position"].astype(str) if "position" in d else pd.Series("K", index=d.index)
             ui.table(d, [Col("player_name", "Player", left=True), Col("team", "Team", left=True, kind="dim"),
                          Col("games", "G", ".0f", kind="dim"), Col(stat, column.label, column.fmt)],
