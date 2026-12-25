@@ -71,6 +71,7 @@ nflverse stores 0 where a stat didn't exist. These are null in staging, and show
 | Tackles, same | 97.1–99.99% identical, nearly all of the rest off by one after scoring changes. 2019 is 92%: that weekly file is about 2% short, while Pro Football Reference's own 2019 season totals match ours for 96% of players |
 | Career interceptions of players drafted since 1999, against their draft records | 99.5% identical, none off by more than one |
 | Career sacks, same | 87% identical, 98% within one (24,466 against 24,512.5 in total) |
+| Long offensive careers since 1999 (5,000+ yards), same | Exact for 74% of passers, 63% of rushers and 81% of receivers; 95% are within 11, 12 and 14 yards. Largest gaps: 53, 19 and 61 yards |
 | Kicks against final scores | In every team-game since 1999, points left after field goals and extra points are even and not negative, as touchdowns, two-point tries and safeties require |
 
 Tackles are not an official league stat: each stadium's crew counts its own, and some are more
