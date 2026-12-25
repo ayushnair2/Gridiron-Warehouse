@@ -6,9 +6,11 @@ files the pipeline publishes, and never imports the connector or reads a secret.
 Either way a page gets the same frames, sliced the same way.
 """
 
+import ctypes
 import os
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from datetime import timedelta
@@ -107,6 +109,14 @@ def query(sql: str) -> pd.DataFrame:
     return _shared(_query(sql))
 
 
+def give_back_memory() -> None:
+    """Return freed memory to the system. Arrow and the C allocator both keep what a large load
+    used, several times the size of the table left behind, and the host's limit counts it."""
+    pa.default_memory_pool().release_unused()
+    if sys.platform == "linux":
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+
+
 # --- snapshot ----------------------------------------------------------------------
 
 @dataclass
@@ -136,7 +146,9 @@ def snapshot_status() -> SnapshotStatus:
 def _cached_file(name: str, _entry: dict) -> pd.DataFrame:
     # keyed by the content-hashed file name, so new data is a new cache entry. few
     # entries: parquet re-reads from disk in milliseconds
-    return pd.read_parquet(snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, _entry))
+    df = pd.read_parquet(snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, _entry))
+    give_back_memory()
+    return df
 
 
 def _load_file(entry: dict, coded: bool = False) -> pd.DataFrame:
@@ -334,8 +346,19 @@ def _compact(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out, copy=False)
 
 
+# held while a question runs over an all-seasons table. each needs up to 60 MB for a moment, so
+# eight visitors asking at once must take turns
+ONE_AT_A_TIME = threading.Lock()
+
+
 @st.cache_resource(ttl=TTL, max_entries=6, show_spinner=False)
 def _all_seasons(name: str, version: str) -> pd.DataFrame:
+    df = _load_all_seasons(name)
+    give_back_memory()
+    return df
+
+
+def _load_all_seasons(name: str) -> pd.DataFrame:
     if SOURCE == "snapshot":
         # not through _read_file: its cache would hold the uncompacted copy as well
         entry = snapshot_status().manifest["files"].get(name)

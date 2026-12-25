@@ -8,7 +8,7 @@ import components as ui
 import finder
 import seasonhub as hub
 from components import Col
-from warehouse import (all_games, award_winners, data_version, defender_seasons, games, kicker_seasons, season_table, team_seasons, team_then,
+from warehouse import (ONE_AT_A_TIME, all_games, award_winners, data_version, defender_seasons, games, kicker_seasons, season_table, team_seasons, team_then,
                        teams_in, upcoming_games)
 
 LEAD = "How a season went: who won it, how far each team got, where every team finished and who led the league."
@@ -108,7 +108,8 @@ for page, frame in (("defenders", defender_seasons()), ("kickers", kicker_season
 
 @st.cache_resource(max_entries=60, show_spinner=False)
 def leaders(version: str, who: str, stat: str, season: int):
-    return hub.leaders(who, stat, season, all_games(finder.WHO[who].table))
+    with ONE_AT_A_TIME:
+        return hub.leaders(who, stat, season, all_games(finder.WHO[who].table))
 
 
 def player_link(pid, position):

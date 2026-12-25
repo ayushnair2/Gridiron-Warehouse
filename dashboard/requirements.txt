@@ -8,3 +8,4 @@ pyarrow==23.0.1
 numpy==2.5.3
 altair==6.3.0
 statsmodels==0.15.0
+pillow==12.3.0

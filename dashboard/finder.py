@@ -312,17 +312,19 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None, codes: dict[tup
     for s in decisive:
         for a, b in s.gaps:
             keep &= ~games["season"].between(a, b)
-    d = games[keep]
-
     inputs = _needs(stats)
+    id_cols = [c for c in ("player_id", "player_name", "position", "season", "week", "season_type", "game_id",
+                           "team", "opponent", "venue") if c in games]
+    # only the columns this question needs are copied: the defenders' table has 300,000 rows
+    used = [c for i in inputs for c in (_DERIVED[i][:-1] if i in _DERIVED else (i,))]
+    d = games[list(dict.fromkeys([*id_cols, *used]))][keep]
+
     values = {}
     for c in inputs:
         if c in _DERIVED:
             values[c] = _DERIVED[c][-1](d)
         else:
             values[c] = d[c]
-    id_cols = [c for c in ("player_id", "player_name", "position", "season", "week", "season_type", "game_id",
-                           "team", "opponent", "venue") if c in d]
     d = pd.DataFrame({**{c: d[c] for c in id_cols}, **values})
     if q.level == "game":
         out = d
@@ -336,7 +338,10 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None, codes: dict[tup
         if peaks:
             out[list(peaks)] = by[list(peaks)].max()
         out["games"] = by.size()
-        ends = d.sort_values(["season", "week"]).groupby(keys, sort=False, observed=True)
+        played = d["season"].astype("int32") * 100 + d["week"]
+        if not played.is_monotonic_increasing:  # the export is in this order already
+            d = d.loc[played.sort_values(kind="stable").index]
+        ends = d.groupby(keys, sort=False, observed=True)
         out["player_name"] = ends["player_name"].last()
         if "position" in d:
             out["position"] = ends["position"].last()

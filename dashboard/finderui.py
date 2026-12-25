@@ -25,10 +25,11 @@ class Answer:
 
 @st.cache_resource(ttl=warehouse.TTL, max_entries=256, show_spinner=False)
 def _answer(key: str, version: str, _q: finder.Query) -> Answer:
-    r = finder.run(_q, warehouse.all_games(_q.subject.table), codes=warehouse.codes_then())
-    tied = r.rows["rank"].map(r.rows["rank"].value_counts())
-    # a copy, so the cache keeps these rows and not the table they were cut from
-    r.rows = r.rows.assign(tied=tied).head(finder.MAX_ROWS).copy()
+    with warehouse.ONE_AT_A_TIME:
+        r = finder.run(_q, warehouse.all_games(_q.subject.table), codes=warehouse.codes_then())
+        tied = r.rows["rank"].map(r.rows["rank"].value_counts())
+        # a copy, so the cache keeps these rows and not the table they were cut from
+        r.rows = r.rows.assign(tied=tied).head(finder.MAX_ROWS).copy()
     return Answer(r.rows, r)
 
 
