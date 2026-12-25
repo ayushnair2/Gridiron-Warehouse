@@ -33,28 +33,38 @@ def apply_theme() -> None:
 
 # --- shell ---------------------------------------------------------------------------
 
-def top_bar(pages: dict[str, list], current, state: str) -> None:
-    """Brand, every page, and what the data covers. page_link keeps the session, so moving
-    between pages doesn't reload the app. On a phone the pages fold into one menu."""
-    def links(items):
-        for p in items:
-            if p.title == current.title:
-                _html(f'<div class="here" aria-current="page">{escape(p.title)}</div>')
-            else:
-                st.page_link(p, label=p.title)
-    everything = [p for group in pages.values() for p in group]
+def top_bar(groups: dict[str, list], current, state: str) -> None:
+    """Brand, the groups of pages, and what the data covers; under it, the current group's pages.
+    page_link keeps the session, so moving between pages doesn't reload the app. On a phone
+    every page is in one menu, under its group's name."""
+    def link(p, label, here):
+        if here:
+            _html(f'<div class="here" aria-current="page">{escape(label)}</div>')
+        else:
+            st.page_link(p, label=label)
+    here = next((g for g, items in groups.items() if any(p.title == current.title for p in items)), None)
     with st.container(key="bar", horizontal=True, vertical_alignment="center", gap=None):
         _html('<div class="brand">GRIDIRON WAREHOUSE</div>')
         with st.container(key="links", horizontal=True, gap=None):
-            links(everything)
+            for name, items in groups.items():
+                link(items[0], name, name == here)
             st.page_link(REPO_URL, label="Code")
         with st.container(key="menu"):
             with st.popover("Menu"):
-                for group, items in pages.items():
-                    st.caption(group)
-                    links(items)
-                st.page_link(REPO_URL, label="Code on GitHub")
+                single = [p for items in groups.values() if len(items) == 1 for p in items]
+                for n, (name, items) in enumerate([("", single), *((g, i) for g, i in groups.items() if len(i) > 1)]):
+                    if name:
+                        st.caption(name)
+                    with st.container(key=f"group{n}", horizontal=True, gap=None):
+                        for p in items:
+                            link(p, p.title, p.title == current.title)
+                        if not name:
+                            st.page_link(REPO_URL, label="Code")
         _html(f'<div class="state">{escape(state)}</div>')
+    if here and len(groups[here]) > 1:
+        with st.container(key="sub", horizontal=True, gap=None):
+            for p in groups[here]:
+                link(p, p.title, p.title == current.title)
 
 
 def footer(data_date: str) -> None:
@@ -112,9 +122,27 @@ def note(text: str) -> None:
     _html(f'<div class="gw-note">{body}</div>')
 
 
-def section(title: str, note: str = "", term: str | None = None) -> None:
-    """A pane's header: its name, and on the right what it holds or how to read it."""
+def graphic(source: str, **params) -> str:
+    """The Studio address that draws this stat. `source` and its parameters are read by studio/sources.py;
+    `t` picks a template. Pass it to section(graphic=...) or graphic_link()."""
+    return link("studio", src=source, **params)
+
+
+def _make(url: str) -> str:
+    return f'<a class="gw-make" href="{escape(url)}" target="_self">Make graphic</a>'
+
+
+def graphic_link(url: str) -> None:
+    """The "Make graphic" button where there is no pane header to hold it."""
+    _html(f'<div class="gw-make-row">{_make(url)}</div>')
+
+
+def section(title: str, note: str = "", term: str | None = None, graphic: str = "") -> None:
+    """A pane's header: its name, and on the right what it holds or how to read it. `graphic` is a
+    graphic() address, for the button that opens the Studio with this pane's data."""
     name = define(title, term) if term else define(title)
+    if graphic:
+        name += _make(graphic)
     _html(f'<div class="gw-section gw-bleed"><div class="t">{name}</div>'
           f'{f"<span class=n>{explain(note)}</span>" if note else ""}</div>')
 

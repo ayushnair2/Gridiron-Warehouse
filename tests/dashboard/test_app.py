@@ -21,7 +21,8 @@ from fake_extras import extras
 APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
 PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
          "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
-         "views/methods.py"]
+         "views/methods.py", "views/finder.py", "views/records.py", "views/defenders.py", "views/kickers.py",
+         "views/season.py", "views/matchup.py", "views/draft.py", "views/studio.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 REPO = "https://github.com/ayushnair2/Gridiron-Warehouse"
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
@@ -703,6 +704,16 @@ def test_award_races_flag_a_snapshot_with_only_quarterbacks(run_app, monkeypatch
     assert "running backs only" not in _words(at)
     methods = run_app("views/methods.py")  # old results never sit under the new rule
     assert "running backs only" not in _html(methods) and not "managed 7" in _words(methods)
+
+
+def test_methods_credits_every_source_and_its_licence(run_app):
+    words, html = _words(run_app("views/methods.py")), _html(run_app("views/methods.py"))
+    pane = words.split("Where the data comes from")[1].split("Words with a dotted")[0]
+    for source in ("Play-by-play", "defence and kicking", "Schedules", "Rosters", "Injury reports", "Snap counts",
+                   "Coverage, pressures", "Draft picks"):
+        assert source in pane
+    assert "Pro Football Reference, via nflverse" in pane and "No share-alike data" in pane
+    assert "creativecommons.org/licenses/by/4.0" in html.split("Where the data comes from")[1]
 
 
 def test_methods_has_backtests_and_the_regression(run_app):

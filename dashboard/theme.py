@@ -139,9 +139,19 @@ header[data-testid="stHeader"] {{ display: none; }}
 .st-key-menu {{ display: none; margin-left: auto; }}
 .st-key-menu button {{ background: var(--bg) !important; color: var(--text) !important; border-radius: 0; min-height: 44px; white-space: nowrap; }}
 .st-key-menu button * {{ color: var(--text) !important; white-space: nowrap; }}
-[data-testid="stPopoverBody"] {{ border-radius: 0; min-width: min(300px, 92vw); padding: 10px 6px; }}
-[data-testid="stPopoverBody"] [data-testid="stElementContainer"] {{ padding-inline: 10px; }}
-[data-testid="stPopoverBody"] [data-testid="stCaptionContainer"] {{ padding: 12px 0 2px; }}
+/* the current group's pages, on the page's own background */
+.st-key-sub {{ border-bottom: 1px solid var(--border); padding: 0 var(--pad); background: #0B0B0B; }}
+.st-key-sub [data-testid="stElementContainer"] {{ padding: 0; margin: 0 !important; width: auto !important; flex: none !important; }}
+.st-key-sub [data-testid="stPageLink"] a {{ padding: 7px 11px; margin: 0; min-height: 0; border-radius: 0; background: transparent; }}
+.st-key-sub [data-testid="stPageLink"] a p {{ color: var(--text-2) !important; font-size: {FS['sm']}px; line-height: 20px; }}
+.st-key-sub [data-testid="stPageLink"] a:hover p, .st-key-sub [data-testid="stPageLink"] a:focus-visible p {{ color: var(--text) !important; }}
+.st-key-sub .here {{ color: var(--text); font-weight: 700; font-size: {FS['sm']}px; line-height: 20px; padding: 7px 11px 5px;
+  border-bottom: 2px solid var(--text); }}
+[data-testid="stPopoverBody"] {{ border-radius: 0; width: min(360px, 96vw); padding: 6px; }}
+[data-testid="stPopoverBody"] [class*="st-key-group"] {{ flex-wrap: wrap !important; }}
+[data-testid="stPopoverBody"] [class*="st-key-group"] > [data-testid="stElementContainer"] {{ width: 50% !important; flex: 0 0 50% !important; }}
+[data-testid="stPopoverBody"] [data-testid="stElementContainer"] {{ padding-inline: 4px; }}
+[data-testid="stPopoverBody"] [data-testid="stCaptionContainer"] {{ padding: 8px 6px 0; margin-top: 4px; border-top: 1px solid var(--border); }}
 [data-testid="stPopoverBody"] [data-testid="stPageLink"] a {{ min-height: 40px; padding: 8px 10px; border-radius: 0; width: 100%; }}
 [data-testid="stPopoverBody"] .here {{ background: var(--text); color: var(--bg); font-weight: 700; padding: 9px 10px; }}
 
@@ -182,6 +192,10 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
   border-top: 1px solid var(--border); padding: 5px var(--pad); }}
 .gw-section .t {{ font-size: {FS['sm']}px; font-weight: 700; color: var(--text); text-transform: uppercase; letter-spacing: .03em;
   white-space: nowrap; }}
+/* the way into the Studio, on every pane that can be drawn */
+[data-testid="stMarkdownContainer"] a.gw-make {{ display: inline-block; font-size: {FS['xs']}px; font-weight: 400; text-transform: none; letter-spacing: 0;
+  color: var(--text) !important; text-decoration: none; border: 1px solid {FIELD}; padding: 1px 8px; margin-left: 12px; white-space: nowrap; }}
+.gw-make-row a.gw-make {{ margin: 6px 0 10px; padding: 6px 12px; }}
 .gw-section span.n {{ font-size: {FS['xs']}px; color: #B8B8B8; text-align: right; }}
 .gw-note {{ color: var(--text-2); font-size: {FS['xs']}px; padding: 2px 0 14px; max-width: 110ch; line-height: 1.55; }}
 .gw-note b {{ color: var(--text); }}
@@ -350,8 +364,8 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   [class*="st-key-cmd"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(5)) > [data-testid="stColumn"]:nth-child(3n+1) {{
     border-left: 0; }}
 }}
-@media (max-width: 1080px) {{
-  [data-testid="stLayoutWrapper"]:has(> .st-key-links), [data-testid="stElementContainer"]:has(.state) {{ display: none !important; }}
+@media (max-width: 860px) {{
+  [data-testid="stLayoutWrapper"]:has(> .st-key-links), [data-testid="stLayoutWrapper"]:has(> .st-key-sub), [data-testid="stElementContainer"]:has(.state) {{ display: none !important; }}
   .st-key-menu {{ display: flex; align-items: flex-end; }}
   .st-key-bar {{ padding-right: 0; }}
 }}

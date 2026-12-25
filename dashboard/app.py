@@ -17,24 +17,24 @@ import warehouse
 st.set_page_config(page_title="Gridiron Warehouse", layout="wide", initial_sidebar_state="collapsed")
 ui.apply_theme()
 
+def _page(name: str, title: str, path: str, **kw) -> st.Page:
+    return st.Page(f"views/{name}.py", title=title, url_path=path, **kw)
+
+
+# the menu: a group with one page is a plain link; a larger one opens a second row of its pages
 pages = {
-    "Gridiron": [
-        st.Page("views/home.py", title="Home", url_path="home", default=True),
-        st.Page("views/search.py", title="Search", url_path="search"),
-        st.Page("views/teams.py", title="Teams", url_path="teams"),
-        st.Page("views/games.py", title="Games", url_path="games"),
-    ],
-    "Players": [
-        st.Page("views/player.py", title="Player", url_path="player"),
-        st.Page("views/compare.py", title="Compare", url_path="compare"),
-        st.Page("views/explorer.py", title="Explorer", url_path="explorer"),
-        st.Page("views/qb.py", title="QB Efficiency", url_path="qb-efficiency"),
-    ],
-    "Models": [
-        st.Page("views/awards.py", title="Award Races", url_path="awards"),
-        st.Page("views/projections.py", title="Projections", url_path="projections"),
-        st.Page("views/methods.py", title="Methods", url_path="methods"),
-    ],
+    "Home": [_page("home", "Home", "home", default=True)],
+    "Search": [_page("search", "Search", "search")],
+    "Stats": [_page("finder", "Stat Finder", "stat-finder"), _page("records", "Records", "records")],
+    "Players": [_page("player", "Player", "player"), _page("defenders", "Defenders", "defenders"),
+                _page("kickers", "Kickers", "kickers"), _page("compare", "Compare", "compare"),
+                _page("explorer", "Explorer", "explorer"), _page("qb", "QB Efficiency", "qb-efficiency")],
+    "Teams": [_page("teams", "Teams", "teams"), _page("season", "Season", "season"),
+              _page("games", "Games", "games"), _page("matchup", "Matchups", "matchups"),
+              _page("draft", "Draft", "draft")],
+    "Models": [_page("awards", "Award Races", "awards"), _page("projections", "Projections", "projections"),
+               _page("methods", "Methods", "methods")],
+    "Studio": [_page("studio", "Studio", "studio")],
 }
 page = st.navigation(pages, position="hidden")
 

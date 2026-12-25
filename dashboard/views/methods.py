@@ -1,6 +1,7 @@
 """Methods: how well the models hold up, what the terms mean, and the tests behind both."""
 
 import altair as alt
+import pandas as pd
 import statsmodels.api as sm
 import streamlit as st
 
@@ -36,13 +37,14 @@ played = team_games()
 ui.section("How it's built", "" if played.empty else
            f"{played['game_id'].nunique():,} games of play-by-play, {played['season'].min()}–{played['season'].max()}")
 ui.steps([
-    ("Sources", "nflverse's public data: play-by-play for every season since 1999, player stats, rosters and schedules."),
+    ("Sources", "nflverse's public data: play-by-play and player stats since 1999, rosters, schedules, snap counts, coverage "
+                "stats, injuries and the draft."),
     ("Ingest", "Python loads them into Snowflake. A weekly run reloads this season and last, checks the rows and columns, "
                "then swaps the data in one transaction, so a failed load changes nothing."),
     ("Layers", "dbt cleans each source in a staging view, then builds tables at one grain each, such as a row per player "
                "per game."),
     ("Tests", "dbt tests each table before building what depends on it: keys, ranges, and totals against nflverse's official "
-              "stats. A failure stops the run before the models."),
+              "stats, Pro Football Reference and final scores. A failure stops the run before the models."),
     ("Models", "Ridge and logistic regressions are retrained on the tested tables, then scored below."),
     ("Weekly refresh", "Airflow runs the chain every Tuesday on GitHub Actions and publishes a snapshot of the results. The "
                        "hosted site reads only that, so it holds no database login."),
@@ -203,3 +205,23 @@ else:
                 "would be very unlikely by chance. A season in progress is left out until it has 3 games after week 9.")
     with st.expander("Full OLS summary"):
         st.text(model.summary())
+
+# --- where every number comes from --------------------------------------------------------------
+CREDITS = pd.DataFrame([
+    ("Play-by-play, EPA, win probability", "1999", "nflverse (nflfastR)"),
+    ("Player stats, defence and kicking included", "1999", "nflverse"),
+    ("Schedules and results", "1999", "nflverse (Lee Sharpe)"),
+    ("Rosters and players", "1999", "nflverse"),
+    ("Injury reports", "2009", "nflverse"),
+    ("Snap counts", "2012", "Pro Football Reference, via nflverse"),
+    ("Coverage, pressures, missed tackles", "2018", "Pro Football Reference, via nflverse"),
+    ("Draft picks and career value", "1980", "Pro Football Reference, via nflverse"),
+], columns=["data", "first", "source"])
+ui.section("Where the data comes from", "all of it CC BY 4.0 from nflverse")
+ui.table(CREDITS, [Col("data", "Data", left=True, phone=True), Col("first", "From", phone=True),
+                   Col("source", "Source", left=True, phone=True)])
+ui.note("nflverse publishes these files under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). "
+        "They have been reshaped and combined here, and errors made in doing so are this site's. Award winners were read from "
+        "Wikipedia and checked on a second page. No share-alike data, such as FTN's play charting, is used.")
+ui.note("**Where a stat didn't exist yet**, pages say \"not recorded\" instead of showing zero. This site isn't affiliated with the "
+        "NFL, its teams, nflverse or Pro Football Reference.")
