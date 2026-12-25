@@ -686,7 +686,7 @@ def _elements(at) -> list[tuple[str, str]]:
                 walk(k)
         elif getattr(node, "proto", None) is not None:
             text = str(node.proto)
-            if 'class=\\"gw-footer' not in text:  # the CSS mentions the class too; keep that
+            if 'class=\\"gw-foot' not in text:  # the CSS mentions the class too; keep that
                 # statsmodels stamps its summary with the wall clock
                 text = re.sub(r"(Date|Time):\s+[^\\]*?(?=\s{2,}|\\n)", r"\1: <clock>", text)
                 out.append((node.type, text))
@@ -695,7 +695,7 @@ def _elements(at) -> list[tuple[str, str]]:
 
 
 def _footer(at) -> str:
-    return next(m.value for m in at.markdown if 'class="gw-footer"' in m.value)
+    return next(m.value for m in at.markdown if 'class="gw-foot gw-bleed"' in m.value)
 
 
 PAGE_CASES = [(p, {"player": ALLEN}) for p in PAGES] + [

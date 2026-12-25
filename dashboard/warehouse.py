@@ -20,6 +20,7 @@ import streamlit as st
 import metrics
 import queries
 import snapshot
+import teamstats
 
 # Loaded tables are cached once per server and shared by every visitor. st.cache_data would
 # give each page run its own copy, which with a few visitors at once is most of a small
@@ -327,6 +328,15 @@ def last_updated() -> pd.Timestamp | None:
     ts = pd.Timestamp(d["last_altered"].max())
     # LAST_ALTERED arrives in the Snowflake session's time zone; the pages print UTC
     return ts.tz_convert("UTC") if ts.tzinfo else ts
+
+
+def data_state() -> str:
+    """The season and week on screen, for the top bar."""
+    g = team_games()
+    if g.empty:
+        return ""
+    season, week = teamstats.current_week(g)
+    return f"{season} · week {week}"
 
 
 def data_date() -> str:

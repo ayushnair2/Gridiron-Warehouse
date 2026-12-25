@@ -14,7 +14,7 @@ import components as ui
 import theme  # noqa: F401  registers the chart theme
 import warehouse
 
-st.set_page_config(page_title="Gridiron Warehouse", layout="wide")
+st.set_page_config(page_title="Gridiron Warehouse", layout="wide", initial_sidebar_state="collapsed")
 ui.apply_theme()
 
 pages = {
@@ -36,10 +36,12 @@ pages = {
         st.Page("views/methods.py", title="Methods", url_path="methods"),
     ],
 }
-page = st.navigation(pages, position="top")
+page = st.navigation(pages, position="hidden")
 
-if warehouse.SOURCE == "snapshot":
-    status = warehouse.snapshot_status()
+status = warehouse.snapshot_status() if warehouse.SOURCE == "snapshot" else None
+loaded = status is None or status.manifest is not None
+ui.top_bar(pages, page, warehouse.data_state() if loaded else "")
+if status is not None:
     if status.manifest is None:
         st.error("This week's data couldn't be downloaded, and this server has no earlier copy to "
                  "show. Please try again in a few minutes.")

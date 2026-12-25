@@ -1,8 +1,9 @@
-"""Home: where the season stands, who leads, who's rising, and the award favourites."""
+"""Home: who the model favours for MVP, who leads, how every team ranks, and who is rising."""
 
 import pandas as pd
 import streamlit as st
 
+import charts
 import components as ui
 import metrics
 import teamstats
@@ -10,6 +11,9 @@ from components import Col
 from warehouse import last_updated, latest_snapshot, player_weeks, season_table, team_games, teams
 
 RISER_WINDOW = 4
+BOARDS = [("passing_yards", "Passing yards", ",.0f"), ("rushing_yards", "Rushing yards", ",.0f"),
+          ("receiving_yards", "Receiving yards", ",.0f"), ("total_epa", "Total EPA", ".1f")]
+NAMED = 5
 
 games = team_games()
 if games.empty:
@@ -18,21 +22,24 @@ if games.empty:
     st.stop()
 season, week = teamstats.current_week(games)
 updated = last_updated()
-st.title(f"{season} season · week {week}")
-st.markdown(
-    f'<div class="gw-kicker">Regular season through week <b>{week}</b> · data updated '
-    f'<b>{updated:%b %-d, %Y %H:%M} UTC</b></div>' if updated is not None else
-    f'<div class="gw-kicker">Regular season through week <b>{week}</b></div>', unsafe_allow_html=True)
+ui.page(f"{season} season · week {week}",
+        "Every NFL offence, player and game since 1999, measured by how much each play helped a team score "
+        "([[EPA]]). Ask a question, find a player, or start with this week below.",
+        f"Regular season through week <b>{week}</b>"
+        + (f" · data updated <b>{updated:%b %-d, %Y %H:%M} UTC</b>" if updated is not None else ""))
 
-question = st.text_input("Ask a question", key="home_q", max_chars=160,
-                         placeholder="most passing yards 2024 · Allen vs Mahomes 2025 · best offense 2023")
-if question.strip():
-    st.switch_page("views/search.py", query_params={"q": question})
 seasons = season_table()
 index = metrics.player_index(seasons)
-pid = st.selectbox("Find a player", index.index.tolist(), index=None,
-                   format_func=lambda p: index.at[p, "label"], key="home_player",
-                   placeholder="Type a name: position, team and latest season are shown")
+with ui.controls():
+    ask, find = st.columns([3, 2])
+    with ask:
+        question = st.text_input("Ask a question", key="home_q", max_chars=160,
+                                 placeholder="most passing yards 2024 / Allen vs Mahomes 2025 / best offense 2023")
+    with find:
+        pid = st.selectbox("Find a player", index.index.tolist(), index=None,
+                           format_func=lambda p: index.at[p, "label"], key="home_player", placeholder="type a name")
+if question.strip():
+    st.switch_page("views/search.py", query_params={"q": question})
 if pid:
     st.switch_page("views/player.py", query_params={"player": pid})
 
@@ -40,62 +47,94 @@ info = teams()
 now = seasons[seasons["season"] == season].set_index("player_id", drop=False)
 
 
-def leaders(col: str, title: str, fmt: str, n: int = 5) -> None:
-    ui.section(title, f"{season}, top {n}")
-    t = now.sort_values(col, ascending=False).head(n)
-    if t.empty or t[col].fillna(0).eq(0).all():
-        st.caption("No games yet.")
-        return
-    ui.table(t, [Col("player_name", "Player", left=True), Col("teams", "Team", left=True),
-                 Col("games", "G", ".0f"), Col(col, title, fmt)],
-             rank=True, links=pd.Series({p: ui.link("player", player=p, season=season) for p in t.index}),
-             swatches=pd.Series({p: ui.team_swatch(t.at[p, "team"], info) for p in t.index}))
+def swatches(rows):
+    return pd.Series({p: ui.team_swatch(t, info) for p, t in rows["team"].items()})
 
 
-a, b = st.columns(2, gap="large")
-with a:
-    leaders("passing_yards", "Passing yards", ",.0f")
-    leaders("receiving_yards", "Receiving yards", ",.0f")
-with b:
-    leaders("rushing_yards", "Rushing yards", ",.0f")
-    leaders("total_epa", "Total EPA", ".1f")
+def player_links(ids):
+    return pd.Series({p: ui.link("player", player=p, season=season) for p in ids})
 
-ui.section("Award favourites", "model estimates · details on Award Races")
+
+# --- focal point: the race -------------------------------------------------------------
 races = latest_snapshot("AWARD_PROBABILITIES")
 if races.empty:
-    st.caption("No award estimates published yet.")
+    ui.section("MVP race")
+    ui.note("No award estimates published yet.")
 else:
-    cols = st.columns(3, gap="large")
-    for col, award in zip(cols, ["MVP", "OPOY", "OROY"]):
-        r = races[races["AWARD"] == award].sort_values("PROB", ascending=False).head(3)
-        with col:
-            st.markdown(f"**{award}**")
-            r = r.assign(est=(r["PROB"] * 100).map(lambda v: f"{v:.1f}%")).set_index("PLAYER_ID", drop=False)
-            ui.table(r, [Col("PLAYER_NAME", "Player", left=True), Col("TEAM", "Team", left=True),
-                         Col("est", "Model est.")],
-                     links=pd.Series({p: ui.link("player", player=p, season=int(r.at[p, "SEASON"])) for p in r.index}))
-    st.caption(f"Snapshot as of week {int(races['AS_OF_WEEK'].iloc[0])}. How often each model's "
-               "favourite went on to win is on Award Races.")
+    as_of = int(races["AS_OF_WEEK"].iloc[0])
 
-ui.section("Rising", f"biggest jump in EPA-per-play percentile: last {RISER_WINDOW} weeks vs weeks 1–{week - RISER_WINDOW}")
-groups = now.set_index("player_id")["group"] if not now.empty else pd.Series(dtype=object)
-rise = teamstats.risers(player_weeks(season), groups, week, RISER_WINDOW)
-if rise.empty:
-    st.caption("Not enough games yet to compare two spans.")
-else:
-    top = rise.head(6).join(now[["player_name", "teams", "team"]], how="inner")
-    top["pct"] = [f"{b:.0f} → {r:.0f}" for b, r in zip(top["pct_before"], top["pct_recent"])]
-    top["vs"] = [f"{nb} / {nr} {metrics.GROUP_NAMES[g]}" for nb, nr, g in
-                 zip(top["group_n_before"], top["group_n_recent"], top["group"])]
-    ui.table(top, [Col("player_name", "Player", left=True), Col("group", "Pos", left=True),
-                   Col("teams", "Team", left=True), Col("pct", "Percentile"), Col("change", "Change", "+.0f"),
-                   Col("epa_play_before", "EPA/play before", ".3f"), Col("epa_play_recent", "EPA/play recent", ".3f"),
-                   Col("plays_before", "Plays before", ".0f"), Col("plays_recent", "Plays recent", ".0f"),
-                   Col("vs", "Compared with")],
-             rank=True, links=pd.Series({p: ui.link("player", player=p, season=season) for p in top.index}),
-             swatches=pd.Series({p: ui.team_swatch(top.at[p, "team"], info) for p in top.index}))
-    floors = ", ".join(f"{g} {n}" for g, n in teamstats.RISER_MIN_PER_WEEK.items())
-    st.caption("Percentile of EPA per play (dropbacks, carries and targets; totals over totals) among "
-               "players at the same position who cleared the volume floor in that span: plays per "
-               f"week of {floors}, times the weeks in the span. Compared with = group size before / "
-               "recent.")
+    def leaders(award, n):
+        return races[races["AWARD"] == award].sort_values("PROB", ascending=False).head(n)
+    ui.section("MVP race", f"[[model estimates|estimate]] as of week {as_of} · bars run from 0 to 100%")
+    ui.race([(r.PLAYER_NAME, f"{r.POSITION} {r.TEAM}", r.PROB, ui.link("player", player=r.PLAYER_ID, season=season))
+             for r in leaders("MVP", 4).itertuples()])
+
+left, right = st.columns([64, 36])
+
+# --- who leads ---------------------------------------------------------------------------
+with left:
+    for pair in (BOARDS[:2], BOARDS[2:]):
+        for box, (key, label, fmt) in zip(st.columns(2), pair):
+            with box:
+                ui.section(label, f"{season}, top 10")
+                top = now.nlargest(10, key) if not now.empty else now
+                if top.empty:
+                    ui.note("No games yet.")
+                    continue
+                ui.table(top, [Col("player_name", "Player", left=True), Col("teams", "Team", left=True, kind="dim"),
+                               Col("games", "G", ".0f", kind="dim"), Col(key, "Total", fmt)],
+                         rank=True, links=player_links(top.index), swatches=swatches(top), phone_rows=5)
+    if not races.empty:
+        for box, (award, name) in zip(st.columns(2), [("OPOY", "Offensive player"), ("OROY", "Offensive rookie")]):
+            with box:
+                ui.section(name, "of the year, [[model estimate|estimate]]")
+                r = leaders(award, 5).set_index("PLAYER_ID", drop=False)
+                ui.table(r, [Col("PLAYER_NAME", "Player", left=True), Col("TEAM", "Team", left=True, kind="dim"),
+                             Col("PROB", "Est.", ".1%"), Col("PROB", "", kind="bar")], links=player_links(r.index))
+
+with right:
+    ui.section("Team board", "[[EPA per play|epa_play]], offence minus defence")
+    t = teamstats.team_seasons(games)
+    t = t[t["season"] == season].sort_values("net_epa_play", ascending=False).set_index("team", drop=False)
+    ui.table(t, [Col("team", "Team", left=True), Col("off_epa_play", "Off", "+.3f", term="epa_play"),
+                 Col("def_epa_play", "Def", "+.3f", term="epa_defence"), Col("net_epa_play", "Net", "+.3f", kind="sign"),
+                 Col("net_epa_play", "", kind="div")],
+             rank=True, links=pd.Series({c: ui.link("teams", team=c, season=season) for c in t.index}),
+             swatches=pd.Series({c: ui.team_swatch(c, info) for c in t.index}), phone_rows=10)
+    ui.note("Def is what opponents gained per play, so lower is better. Net = off minus def.")
+
+# --- how the season built up, and who is rising --------------------------------------------
+groups = now["group"] if not now.empty else pd.Series(dtype=object)
+weeks = player_weeks(season)
+a, b = st.columns([42, 58])
+with a:
+    ui.section("Season so far", f"running [[total EPA|epa]], top {NAMED} named")
+    top = now.nlargest(40, "total_epa") if not now.empty else now
+    if weeks.empty or top.empty:
+        ui.note("No games yet.")
+    else:
+        run = (weeks.pivot_table(index="player_id", columns="week", values="epa", aggfunc="sum")
+               .reindex(index=top.index, columns=range(1, week + 1)).fillna(0).cumsum(axis=1)
+               .rename_axis("id").reset_index().melt("id", var_name="week", value_name="cum"))
+        run["name"], run["week"] = run["id"].map(top["player_name"]), run["week"].astype(int)
+        st.altair_chart(charts.cumulative(run, top.index[:NAMED].tolist(), week, "EPA", 330), theme=None, width="stretch")
+with b:
+    ui.section("Rising", f"[[percentile]] of EPA per play: last {RISER_WINDOW} weeks against weeks 1–{week - RISER_WINDOW}")
+    rise = teamstats.risers(weeks, groups, week, RISER_WINDOW)
+    if rise.empty:
+        ui.note("Not enough games yet to compare two spans.")
+    else:
+        top = rise.head(8).join(now[["player_name", "teams", "team"]], how="inner")
+        top["pct"] = [f"{b:.0f} → {r:.0f}" for b, r in zip(top["pct_before"], top["pct_recent"])]
+        top["vs"] = [f"{nb}/{nr} {metrics.GROUP_NAMES[g]}" for nb, nr, g in
+                     zip(top["group_n_before"], top["group_n_recent"], top["group"])]
+        top["epa"] = [f"{b:+.2f} → {r:+.2f}" for b, r in zip(top["epa_play_before"], top["epa_play_recent"])]
+        top["plays"] = [f"{b:.0f}/{r:.0f}" for b, r in zip(top["plays_before"], top["plays_recent"])]
+        ui.table(top, [Col("player_name", "Player", left=True, phone=True), Col("group", "Pos", left=True, kind="dim"),
+                       Col("teams", "Team", left=True, kind="dim"), Col("pct", "Percentile", phone=True),
+                       Col("change", "Change", "+.0f", kind="sign", phone=True), Col("epa", "EPA/play"),
+                       Col("plays", "Plays", kind="dim"), Col("vs", "Peers", kind="dim")],
+                 links=player_links(top.index), swatches=swatches(top))
+        floors = ", ".join(f"{g} {n}" for g, n in teamstats.RISER_MIN_PER_WEEK.items())
+        ui.note("Each player is ranked against others at the position who had a regular role in both spans "
+                f"(plays per week: {floors}). Plays and peers read before/recently.")

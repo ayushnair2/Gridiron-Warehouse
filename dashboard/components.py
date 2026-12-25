@@ -1,5 +1,12 @@
-"""Reusable page pieces. Each renders HTML styled by theme.CSS; every string is escaped."""
+"""Reusable page pieces. Each renders HTML styled by theme.CSS; every string is escaped.
 
+Pages are stacks of ruled panes: page() states what the page is, one focal piece follows
+(player_header, hero, race or a chart), then section() panes in order of importance.
+Pages carry no styling of their own.
+"""
+
+import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from html import escape
 from typing import Callable
@@ -8,8 +15,11 @@ from urllib.parse import urlencode
 import pandas as pd
 import streamlit as st
 
+import glossary
 import theme
 from warehouse import latest_snapshot
+
+REPO_URL = "https://github.com/ayushnair2/Gridiron-Warehouse"
 
 
 def _html(markup: str) -> None:
@@ -20,12 +30,35 @@ def apply_theme() -> None:
     _html(theme.CSS)
 
 
-REPO_URL = "https://github.com/ayushnair2/Gridiron-Warehouse"
+# --- shell ---------------------------------------------------------------------------
+
+def top_bar(pages: dict[str, list], current, state: str) -> None:
+    """Brand, every page, and what the data covers. page_link keeps the session, so moving
+    between pages doesn't reload the app. On a phone the pages fold into one menu."""
+    def links(items):
+        for p in items:
+            if p.title == current.title:
+                _html(f'<div class="here" aria-current="page">{escape(p.title)}</div>')
+            else:
+                st.page_link(p, label=p.title)
+    everything = [p for group in pages.values() for p in group]
+    with st.container(key="bar", horizontal=True, vertical_alignment="center", gap=None):
+        _html('<div class="brand">GRIDIRON WAREHOUSE</div>')
+        with st.container(key="links", horizontal=True, gap=None):
+            links(everything)
+        with st.container(key="menu"):
+            with st.popover(f"Menu · {current.title}"):
+                for group, items in pages.items():
+                    st.caption(group)
+                    links(items)
+        _html(f'<div class="state">{escape(state)}</div>')
 
 
 def footer(data_date: str) -> None:
-    """Attribution, source and the data date, at the foot of every page."""
-    _html('<div class="gw-footer">'
+    """How to read the page, attribution, source and the data date, at the foot of every page."""
+    _html('<div class="gw-foot gw-bleed">'
+          f'<span>{define("Dotted words", "epa", "Hover, or tap, any word with a dotted line under it for a plain-English definition.")}'
+          ' explain themselves</span>'
           '<span>Data: <a href="https://github.com/nflverse" target="_blank">nflverse</a>, '
           '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a></span>'
           f'<span>{escape(data_date)}</span>'
@@ -33,22 +66,68 @@ def footer(data_date: str) -> None:
           f'<span><a href="{REPO_URL}" target="_blank">Source on GitHub</a></span></div>')
 
 
-def page_header(title: str, kicker: str = "") -> None:
-    """Page title and one line saying what the page shows right now (kicker is trusted HTML)."""
+# --- words -----------------------------------------------------------------------------
+
+def define(text: str, term: str | None = None, definition: str | None = None) -> str:
+    """HTML for a term that explains itself on hover, focus or tap. Unknown terms stay plain.
+
+    The definition appears in a line fixed to the foot of the screen, so a scrolling table
+    can't clip it and it reads the same on a phone.
+    """
+    term = term or glossary.find(text)
+    if definition is None:
+        if term is None:
+            return escape(text)
+        definition = glossary.TERMS[term]
+    return (f'<span class="gw-def" tabindex="0">{escape(text)}'
+            f'<span class="gw-tip" role="tooltip">{escape(definition)}</span></span>')
+
+
+def explain(text: str) -> str:
+    """Escaped prose where [[words]] or [[words|term]] become definitions."""
+    parts = re.split(r"\[\[(.+?)\]\]", text)
+    out = []
+    for i, part in enumerate(parts):
+        words, _, term = part.partition("|") if i % 2 else (part, "", "")
+        out.append(define(words, term or None) if i % 2 else escape(part))
+    return "".join(out)
+
+
+def page(title: str, lead: str, kicker: str = "") -> None:
+    """The page's name, one plain sentence on what it answers, and what it shows right now.
+
+    `lead` takes [[term]] definitions; `kicker` is trusted HTML.
+    """
     st.title(title)
-    if kicker:
-        _html(f'<div class="gw-kicker">{kicker}</div>')
+    _html(f'<div class="gw-lead">{explain(lead)}</div>' + f'<div class="gw-kicker">{kicker}</div>')
 
 
-def section(title: str, note: str = "") -> None:
-    _html(f'<div class="gw-section"><div class="t">{escape(title)}</div>'
-          f'{f"<span>{escape(note)}</span>" if note else ""}</div>')
+def note(text: str) -> None:
+    """A caption under a pane. Takes [[term]] definitions, and **bold**."""
+    body = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", explain(text))
+    _html(f'<div class="gw-note">{body}</div>')
+
+
+def section(title: str, note: str = "", term: str | None = None) -> None:
+    """A pane's header: its name, and on the right what it holds or how to read it."""
+    name = define(title, term) if term else define(title)
+    _html(f'<div class="gw-section gw-bleed"><div class="t">{name}</div>'
+          f'{f"<span class=n>{explain(note)}</span>" if note else ""}</div>')
+
+
+@contextmanager
+def controls(key: str = ""):
+    """The page's inputs, as one command line above the data they change."""
+    with st.container(key=f"cmd{key}"):
+        yield
 
 
 def link(page: str, **params) -> str:
     """A same-tab link to a page with query params; the target page reads them."""
     return f"{page}?{urlencode({k: v for k, v in params.items() if v is not None})}"
 
+
+# --- focal pieces ------------------------------------------------------------------------
 
 def team_swatch(team: str, teams: pd.DataFrame) -> str:
     if team not in teams.index:
@@ -62,7 +141,7 @@ def player_header(name: str, number, team: str, team_row: pd.Series | None, meta
     if team_row is not None:
         fill = team_row["color"]
         ink = theme.text_on(fill)
-        # navy or black badges vanish on the dark page; ring them in a visible team colour
+        # navy or black badges vanish on the black page; ring them in a visible team colour
         ring = (theme.identity_color(team_row["color"], team_row["color2"])
                 if theme.contrast(fill, theme.BG) < 3 else fill)
         team_name = team_row["team_name"]
@@ -71,12 +150,30 @@ def player_header(name: str, number, team: str, team_row: pd.Series | None, meta
     digits = "–" if pd.isna(number) else str(int(number))
     badge = (f'<div class="gw-badge" style="background:{fill};color:{ink};border:3px solid {ring}" '
              f'aria-label="Jersey number {digits}">{digits}</div>')
-    _html(f'<div class="gw-header">{badge}<div><div class="gw-name">{escape(name)}</div>'
+    _html(f'<div class="gw-header gw-bleed">{badge}<div><div class="gw-name">{escape(name)}</div>'
           f'<div class="gw-meta"><b>{escape(team_name)}</b> · {escape(meta)}</div></div></div>')
 
 
+def hero(items: list[tuple[str, str, str]]) -> None:
+    """(label, value, sub). The first is the page's headline figure, the rest support it."""
+    _html('<div class="gw-hero gw-bleed">' + "".join(
+        f'<div><small>{define(label)}</small><b>{escape(value)}</b><em>{escape(sub)}</em></div>'
+        for label, value, sub in items) + "</div>")
+
+
+def race(rows: list[tuple[str, str, float, str]]) -> None:
+    """(name, detail, share 0-1, link) in order. Bars run on a 0-100% scale, so a lead looks
+    as big as it is; the first row is the page's focal point."""
+    out = []
+    for i, (name, detail, share, href) in enumerate(rows):
+        who = f'<a href="{escape(href)}" target="_self">{escape(name)}</a>' if href else escape(name)
+        out.append(f'<div class="{"first" if i == 0 else ""}"><span class="who">{who} <i>{escape(detail)}</i></span>'
+                   f'<span class="p">{share:.1%}</span><span class="b"><i style="width:{100 * share:.1f}%"></i></span></div>')
+    _html(f'<div class="gw-race gw-bleed">{"".join(out)}</div>')
+
+
 def stat_tiles(tiles: list[tuple[str, str, str]]) -> None:
-    """(label, value, sub) tiles in one ruled strip that wraps to two columns on a phone.
+    """(label, value, sub) figures in one ruled strip that wraps to two columns on a phone.
 
     A sub that starts with an ordinal ("3rd of 29 QBs") gets the ordinal bolded.
     """
@@ -88,35 +185,49 @@ def stat_tiles(tiles: list[tuple[str, str, str]]) -> None:
             return f"<b>{head}</b> {rest}"
         return escape(sub)
     cells = "".join(
-        f'<div class="gw-tile"><div class="gw-tile-label">{escape(label)}</div>'
+        f'<div class="gw-tile"><div class="gw-tile-label">{define(label)}</div>'
         f'<div class="gw-tile-value">{escape(value)}</div>'
         f'<div class="gw-tile-sub">{sub_html(sub)}</div></div>'
         for label, value, sub in tiles)
-    _html(f'<div class="gw-tiles">{cells}</div>')
+    _html(f'<div class="gw-tiles gw-bleed">{cells}</div>')
 
 
-def percentile_bars(rows: list[tuple[str, str, float]]) -> None:
-    """(label, formatted value, percentile) rows. The percentile number is always shown."""
+def sign_class(v: float, middle: float = 0) -> str:
+    """Blue at or above the middle, orange below. The number itself is always printed."""
+    return "" if pd.isna(v) else "pos" if v >= middle else "neg"
+
+
+def peers(rows: list[tuple[str, str, float, float, pd.Series, bool]]) -> None:
+    """(label, formatted value, value, percentile, every qualified peer's value, higher is better).
+
+    One tick per peer, so the whole field shows and not just a rank; the block is this
+    player. Lower-is-better stats are flipped, so right is always better.
+    """
     out = []
-    for label, value, pct in rows:
-        if pd.isna(pct):
-            bar, num = "", "–"
-        else:
-            bar = (f'<div class="gw-bar-fill" style="width:{max(pct, 2):.0f}%;'
-                   f'background:{theme.pct_fill(pct)}"></div>')
-            num = str(int(round(pct)))
-        out.append(f'<div class="gw-bar"><div class="gw-bar-label">{escape(label)}</div>'
-                   f'<div class="gw-bar-value">{escape(value)}</div>'
-                   f'<div class="gw-bar-track">{bar}<div class="gw-bar-mid"></div></div>'
-                   f'<div class="gw-bar-pct" title="percentile">{num}</div></div>')
-    _html(f'<div class="gw-bars">{"".join(out)}</div>')
+    for label, text, value, pct, ref, up in rows:
+        ref = ref.dropna()
+        marks = ""
+        if len(ref) and not pd.isna(value):
+            lo, hi = min(ref.min(), value), max(ref.max(), value)
+
+            def at(x, lo=lo, hi=hi, up=up):
+                f = (x - lo) / ((hi - lo) or 1) * 100
+                return f if up else 100 - f
+            color = theme.POS if pct >= 50 else theme.NEG
+            marks = ("".join(f'<i class="tk" style="left:{at(x):.1f}%"></i>' for x in ref)
+                     + f'<i class="me" style="left:{at(value):.1f}%;background:{color}"></i>')
+        num = "–" if pd.isna(pct) else str(int(round(pct)))
+        out.append(f'<div class="gw-bar"><span class="gw-bar-label">{define(label)}</span>'
+                   f'<span class="gw-bar-value">{escape(text)}</span><span class="gw-trk">{marks}</span>'
+                   f'<span class="gw-bar-pct {sign_class(pct, 50)}" title="percentile">{num}</span></div>')
+    _html(f'<div class="gw-peers gw-bleed">{"".join(out)}</div>')
 
 
 def percentile_legend() -> None:
-    labels = ["<10", "10–29", "30–69", "70–89", "90+"]
+    labels = ["under 10", "10–29", "30–69", "70–89", "90 and up"]
     items = "".join(f'<span><i style="background:{fill}"></i>{lab}</span>'
                     for (_, fill), lab in zip(theme.PCT_SCALE, labels))
-    _html(f'<div class="gw-legend"><span>Percentile</span>{items}</div>')
+    _html(f'<div class="gw-legend"><span>{define("Percentile")}</span>{items}</div>')
 
 
 def coverage_note() -> str:
@@ -147,10 +258,26 @@ def span(lo, hi, fmt: str) -> str:
 
 @dataclass(frozen=True)
 class Col:
+    """One column. `kind` is how the cell is drawn:
+
+    ""       the formatted value
+    "sign"   the value with its sign, blue above zero and orange below
+    "div"    a bar from zero, blue right and orange left; pair it with a number column
+    "bar"    a plain bar from zero for a value that can't be negative
+    "dim"    secondary: grey
+    `phone` keeps the column on a phone; without any, the first four stay. The rest are one
+    tap away. `term` names a glossary entry when the label alone doesn't find one.
+    """
     key: str
     label: str
     fmt: str | Callable = ""
     left: bool = False
+    kind: str = ""
+    phone: bool = False
+    term: str | None = None
+
+
+PHONE_COLUMNS = 4
 
 
 def _fmt(v, fmt) -> str:
@@ -161,28 +288,56 @@ def _fmt(v, fmt) -> str:
     return format(v, fmt) if fmt else str(v)
 
 
+def _bar_cell(v: float, lo: float, hi: float) -> str:
+    lo, hi = min(lo, 0), max(hi, 0)
+    z, w = -lo / ((hi - lo) or 1) * 100, abs(v) / ((hi - lo) or 1) * 100
+    color = theme.POS if v >= 0 else theme.NEG
+    return (f'<span class="gw-div" style="--z:{z:.1f}%"><i style="left:{z if v >= 0 else z - w:.1f}%;width:{w:.1f}%;'
+            f'background:{color}"></i></span>')
+
+
 def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
           links: pd.Series | None = None, swatches: pd.Series | None = None,
-          highlight: pd.Series | None = None, rank: bool = False,
-          max_height: int | None = None, bold: pd.DataFrame | None = None) -> None:
+          highlight: pd.Series | None = None, rank: bool = False, bold: pd.DataFrame | None = None,
+          phone_rows: int | None = None) -> None:
     """A dense HTML table, sorted by the caller.
 
-    - the first column sticks while the table scrolls sideways on a phone
+    - on a phone it shows a few columns first and the rest on a tap; the first column sticks
+      while the full table scrolls sideways
+    - headers with a glossary entry define themselves
     - `links` (same index) turns the first column into links, e.g. to a player page
     - `pct` (same index, columns named by Col.key) tints a cell by its percentile and
       prints the percentile beside the value
     - `swatches` (same index) holds pre-rendered team swatches for the first column
-    - `bold` (same index, columns named by Col.key) marks cells to emphasise
+    - `phone_rows` is how many rows a phone shows before the tap
+    - `highlight` (same index) reverses a row; `bold` marks single cells
     """
+    chosen = [i for i, c in enumerate(cols) if c.phone] or list(range(PHONE_COLUMNS))
+    hidden = {i for i in range(1, len(cols)) if i not in chosen}
+    if len(hidden) == 1:  # a button to reveal one column costs more than the column
+        hidden = set()
+
+    def cls(i, c, *extra):
+        names = ["l" if c.left else "", "stick" if i == 0 else "", "wide" if i in hidden else "",
+                 "bar" if c.kind in ("div", "bar") else "", "dim" if c.kind == "dim" else "", *extra]
+        return " ".join(n for n in names if n)
     head = ('<th class="rk">#</th>' if rank else "") + "".join(
-        f'<th class="{"l " if c.left else ""}{"stick" if i == 0 else ""}">{escape(c.label)}</th>'
-        for i, c in enumerate(cols))
+        f'<th class="{cls(i, c)}">{define(c.label, c.term)}</th>' for i, c in enumerate(cols))
+    limits = {c.key: (df[c.key].min(), df[c.key].max()) for c in cols if c.kind in ("div", "bar")}
     rows = []
     for n, (idx, r) in enumerate(df.iterrows(), start=1):
         cells = [f'<td class="rk">{n}</td>'] if rank else []
         for i, c in enumerate(cols):
-            text = escape(_fmt(r[c.key], c.fmt))
-            style, extra = "", ""
+            v = r[c.key]
+            style, extra, names = "", "", []
+            if c.kind in ("div", "bar"):
+                text = "" if pd.isna(v) else _bar_cell(v, *limits[c.key])
+                if c.kind == "bar":
+                    text = text.replace(theme.POS, "#9A9A9A")
+            else:
+                text = escape(_fmt(v, c.fmt))
+                if c.kind == "sign" and not pd.isna(v):
+                    names.append(sign_class(v))
             if i == 0:
                 if links is not None and pd.notna(links.get(idx)):
                     text = f'<a href="{escape(links[idx])}" target="_self">{text}</a>'
@@ -190,14 +345,17 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
                     text = swatches.get(idx, "") + text
             if pct is not None and c.key in pct.columns and pd.notna(pct.at[idx, c.key]):
                 p = pct.at[idx, c.key]
+                names.append("tinted")
                 style = f' style="background:{theme.tint(theme.pct_fill(p))}"'
-                extra = f'<span class="p">{int(round(p))}</span>'
+                extra = f'<span class="p {sign_class(p, 50)}">{int(round(p))}</span>'
             if bold is not None and c.key in bold.columns and bool(bold.at[idx, c.key]):
                 text = f"<b>{text}</b>"
-            cls = " ".join(x for x in ["l" if c.left else "", "stick" if i == 0 else ""] if x)
-            cells.append(f'<td class="{cls}"{style}>{text}{extra}</td>')
-        hl = ' class="hl"' if highlight is not None and bool(highlight.get(idx, False)) else ""
-        rows.append(f"<tr{hl}>{''.join(cells)}</tr>")
-    height = f' style="max-height:{max_height}px"' if max_height else ""
-    _html(f'<div class="gw-table-wrap"{height}><table class="gw-table"><thead><tr>{head}</tr></thead>'
-          f'<tbody>{"".join(rows)}</tbody></table></div>')
+            cells.append(f'<td class="{cls(i, c, *names)}"{style}>{text}{extra}</td>')
+        marks = " ".join(m for m in ["hl" if highlight is not None and bool(highlight.get(idx, False)) else "",
+                                     "late" if phone_rows and n > phone_rows else ""] if m)
+        rows.append(f"<tr{f' class={chr(34)}{marks}{chr(34)}' if marks else ''}>{''.join(cells)}</tr>")
+    extra_rows = max(len(df) - phone_rows, 0) if phone_rows else 0
+    what = " and ".join([f"{len(hidden)} columns"] * bool(hidden) + [f"{extra_rows} rows"] * bool(extra_rows))
+    more = f'<details class="gw-more"><summary>+ {what}</summary></details>' if what else ""
+    _html(f'<div class="gw-table-wrap gw-bleed"><div class="gw-scroll"><table class="gw-table"><thead><tr>{head}</tr></thead>'
+          f'<tbody>{"".join(rows)}</tbody></table></div>{more}</div>')

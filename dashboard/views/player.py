@@ -6,7 +6,6 @@ page can be shared or opened from any leaderboard link.
 
 import re
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -16,7 +15,7 @@ import metrics
 import passingmap
 import situations
 from components import Col
-from warehouse import (game_log, latest_snapshot, passing_zones, receiver_usage, season_table, similar_seasons,
+from warehouse import (game_log, latest_snapshot, passing_zones, player_weeks, receiver_usage, season_table, similar_seasons,
                        snapshot_caption, splits, teams_in)
 
 ROLLING = 4
@@ -29,19 +28,21 @@ index = metrics.player_index(seasons)
 
 requested = st.query_params.get("player")
 options = index.index.tolist()
-search, season_box = st.columns([3, 1], vertical_alignment="bottom")
+with ui.controls():
+    search, season_box = st.columns([3, 1], vertical_alignment="bottom")
 with search:
     pid = st.selectbox("Find a player", options,
                        index=options.index(requested) if requested in index.index else None,
                        format_func=lambda p: index.at[p, "label"],
-                       placeholder="Type a name: position, team and latest season are shown",
+                       placeholder="type a name: position, team and latest season are shown",
                        key="player_search")
 if requested and requested not in index.index:
     # only show the id back if it looks like one; never echo arbitrary URL text
     shown = requested if re.fullmatch(r"[\w-]{1,20}", requested) else "in the link"
     st.warning(f"No player with id {shown} has regular-season games in the warehouse.")
 if pid is None:
-    st.info("Search for a player by name, or pick one from the Explorer.")
+    ui.page("Player", "One player's season in full: how it ranks, where the throws go, every game, and seasons "
+            "like it. Type a name above, or pick one from the Explorer.")
     st.stop()
 
 mine = seasons[seasons["player_id"] == pid].sort_values("season", ascending=False)
@@ -109,94 +110,49 @@ def tiles(r: pd.Series, grp: str | None) -> list[tuple[str, str, str]]:
 
 ui.stat_tiles(tiles(row, group))
 if group and not ref.empty:
-    st.caption(f"Ranks are among the {len(ref)} qualified {metrics.GROUP_NAMES[group]} in {season} "
+    ui.note(f"Ranks are among the {len(ref)} [[qualified]] {metrics.GROUP_NAMES[group]} in {season} "
                f"({metrics.qualifier_text(group)}, the NFL standard)."
                + ("" if row["qualified"] else " This player is below that bar, so no ranks are shown."))
 
-# projection: only for the season the published snapshot covers
-proj = latest_snapshot("PLAYER_PROJECTIONS")
-if not proj.empty and int(proj["SEASON"].iloc[0]) == season:
-    p = proj[proj["PLAYER_ID"] == pid]
-    ui.section("Rest-of-season projection", snapshot_caption(proj))
-    if p.empty:
-        st.caption("No projection for this player. Projections cover players with at least two "
-                   "games and a regular role (volume floors per position) as of the published week.")
-    else:
-        p = p.iloc[0]
-        held = ui.range_coverage(p["POSITION_GROUP"])
-
-        def proj_tile(label, key, fmt):
-            return (f"{label}, projected season", format(p[f"PROJ_{key}_TOTAL"], fmt),
-                    f"range {ui.span(p[f'PROJ_{key}_TOTAL_LO'], p[f'PROJ_{key}_TOTAL_HI'], fmt)}"
-                    + (f" · held {held[key.lower()]:.0%}" if key.lower() in held else ""))
-        ui.stat_tiles([proj_tile("Yards", "YARDS", ",.0f"), proj_tile("TDs", "TDS", ".1f"),
-                       proj_tile("EPA", "EPA", ".1f")])
-        named = {"QB": "quarterbacks", "RB": "running backs", "WRTE": "receivers and tight ends"}[p["POSITION_GROUP"]]
-        so_far = (f"So far: {p['TOTAL_YARDS']:,.0f} yards, {p['TOTAL_TDS']:.0f} TDs, {p['TOTAL_EPA']:.1f} EPA, with "
-                  f"{int(p['TEAM_GAMES_REMAINING'])} team games left. ")
-        words = {"yards": "yards", "tds": "TDs", "epa": "EPA"}
-        rates = ", ".join(f"{held[t]:.0%} for {w}" for t, w in words.items() if t in held)
-        measured = (f" Across all weeks of past seasons they held {rates} for {named}; ranges made late in a "
-                    "season hold more often." if rates else "")
-        st.caption(so_far + f"**The ranges aim to hold 80% of the time.{measured}** "
-                   "The projections assume the player misses no games. "
-                   "Yards, TDs and EPA combine passing, rushing and receiving.")
-
-left, right = st.columns([5, 7], gap="large")
+left, right = st.columns([54, 46])
 
 with left:
-    ui.section("Percentiles", f"vs qualified {metrics.GROUP_NAMES[group]}, {season}" if group else "")
+    who = f"{len(ref)} qualified {metrics.GROUP_NAMES[group]}" if group else ""
+    ui.section(f"Against {who}" if group and not ref.empty else "Percentiles",
+               "one tick = one player, right is better, number = [[percentile]]" if group else "")
     if group is None:
-        st.caption(f"No comparison group for position {row['position']}: percentiles cover "
-                   "QBs, RBs, WRs and TEs.")
+        ui.note(f"No comparison group for position {row['position']}: percentiles cover QBs, RBs, WRs and TEs.")
     elif ref.empty:
-        st.info(f"No qualified {metrics.GROUP_NAMES[group]} in {season} to compare against.")
+        ui.note(f"No qualified {metrics.GROUP_NAMES[group]} in {season} to compare against.")
     else:
         keys = metrics.POSITION_METRICS[group]
         pct = metrics.percentiles(mine[mine["season"] == season], ref, keys).iloc[0]
-        ui.percentile_bars([(metrics.METRICS[k].label, metrics.METRICS[k].fmt_value(row[k]), pct[k])
-                            for k in keys])
-        ui.percentile_legend()
+        ui.peers([(metrics.METRICS[k].label, metrics.METRICS[k].fmt_value(row[k]), row[k], pct[k], ref[k],
+                   metrics.METRICS[k].higher_is_better) for k in keys])
         col, _ = metrics.QUALIFIER[group]
         status = ("Qualifies." if row["qualified"] else
                   f"Below the qualifier ({n(row[col])} {col} through {int(row['team_games'])} "
                   "team games), so this compares against a group the player isn't in.")
-        st.caption(f"vs **{len(ref)} qualified {metrics.GROUP_NAMES[group]}** in {season} "
-                   f"(qualifier: {metrics.qualifier_text(group)}, NFL standard). {status} "
-                   "Higher is always better (INT % and sack % are flipped); the tick marks the 50th.")
+        ui.note(f"**Block = this player**, blue at or above the middle, orange below. {status} "
+                "INT % and sack % are flipped, so right is always better.")
 
+log = game_log(pid, season)
 with right:
-    ui.section("EPA by game", f"bars = game · line = {ROLLING}-game average")
-    g = game_log(pid, season)
-    if g.empty:
-        st.info("No games for this season.")
+    ui.section("Season so far", "running [[total EPA|epa]] by week, qualified players at the position behind")
+    weeks = player_weeks(season)
+    if weeks.empty or not (weeks["player_id"] == pid).any():
+        ui.note("No regular-season games to add up for this season.")
     else:
-        post = (g["season_type"] == "POST").cumsum()
-        g["game"] = [f"{'W' + str(w) if t == 'REG' else 'P' + str(k)}|{'@' if v == '@' else ''}{o}"
-                     for w, v, o, t, k in zip(g["week"], g["venue"], g["opponent"], g["season_type"], post)]
-        g["rolling"] = g["epa"].rolling(ROLLING, min_periods=1).mean()
-        g["plays"] = g["dropbacks"] + g["carries"] + g["targets"]
-        g["opp"] = g["venue"] + " " + g["opponent"]
-
-        def line(r):
-            parts = []
-            if r["dropbacks"]:
-                parts.append(f"{r['completions']:.0f}/{r['dropbacks'] - r['sacks']:.0f}, {r['passing_yards']:.0f} pass yds,"
-                             f" {r['passing_tds']:.0f} TD, {r['interceptions']:.0f} INT, {r['sacks']:.0f} sk")
-            if r["carries"]:
-                parts.append(f"{r['carries']:.0f} car, {r['rushing_yards']:.0f} rush yds, {r['rushing_tds']:.0f} TD")
-            if r["targets"]:
-                parts.append(f"{r['receptions']:.0f}/{r['targets']:.0f} rec, {r['receiving_yards']:.0f} yds,"
-                             f" {r['receiving_tds']:.0f} TD")
-            return "; ".join(parts)
-        g["line"] = g.apply(line, axis=1)
-        tip = [alt.Tooltip("week:Q", title="Week"), alt.Tooltip("opp:N", title="Opponent"),
-               alt.Tooltip("epa:Q", title="EPA", format=".1f"),
-               alt.Tooltip("rolling:Q", title=f"{ROLLING}-game avg", format=".1f"),
-               alt.Tooltip("plays:Q", title="Plays"), alt.Tooltip("line:N", title="Stats")]
-        st.altair_chart(charts.by_game(g, "epa", "EPA", "rolling", f"{ROLLING}-game avg", tip),
-                        theme=None, width="stretch")
-        st.caption("W = week, P = playoff game, @ = away. Hover a bar for the stat line.")
+        last = int(weeks["week"].max())
+        ids = ref["player_id"].tolist() if not ref.empty else []
+        run = (weeks[weeks["player_id"].isin([*ids, pid])]
+               .pivot_table(index="player_id", columns="week", values="epa", aggfunc="sum")
+               .reindex(columns=range(1, last + 1)).fillna(0).cumsum(axis=1)
+               .rename_axis("id").reset_index().melt("id", var_name="week", value_name="cum"))
+        run["week"] = run["week"].astype(int)
+        run["name"] = run["id"].map(seasons[seasons["season"] == season].set_index("player_id")["player_name"])
+        best = run[(run["week"] == last) & (run["id"] != pid)].nlargest(1, "cum")["id"].tolist()
+        st.altair_chart(charts.cumulative(run, [pid, *best], last, "EPA", 330), theme=None, width="stretch")
 
 # season stats by position, for the career table and the similar seasons
 career_grp = group or "RB"
@@ -338,10 +294,66 @@ if len(views) > 1:
                                 default="Situations" if season < passingmap.FIRST_SEASON else "Passing map")
 views[view]()
 
-ui.section("Career", "regular season · rates are season totals over season totals")
-career = mine.sort_values("season", ascending=False).set_index("season", drop=False)
-ui.table(career, [Col("season", "Season", "d", left=True), Col("teams", "Team", left=True),
-                  Col("games", "G", ".0f")] + CAREER_COLS[career_grp]
-         + [Col("total_epa", "Total EPA", ".1f"), Col("epa_per_play", "EPA/play", ".3f")],
-         links=pd.Series({y: ui.link("player", player=pid, season=y) for y in career.index}),
-         highlight=pd.Series(career.index == season, index=career.index))
+# --- games, career, projection ------------------------------------------------------------
+left, right = st.columns([54, 46])
+with left:
+    ui.section("Game log", "W = week, P = playoffs, @ = away · bar = [[EPA]] in the game")
+    if log.empty:
+        ui.note("No games for this season.")
+    else:
+        g = log.copy()
+        post = (g["season_type"] == "POST").cumsum()
+        g["wk"] = ["W" + str(w) if t == "REG" else "P" + str(k) for w, t, k in zip(g["week"], g["season_type"], post)]
+        g["opp"] = ["@" * (v == "@") + o for v, o in zip(g["venue"], g["opponent"])]
+        g["rolling"] = g["epa"].rolling(ROLLING, min_periods=1).mean()
+        g["cmp"] = [f"{c:.0f}/{d - k:.0f}" for c, d, k in zip(g["completions"], g["dropbacks"], g["sacks"])]
+        g["rec"] = [f"{r:.0f}/{t:.0f}" for r, t in zip(g["receptions"], g["targets"])]
+        passing = [Col("cmp", "Cmp"), Col("passing_yards", "Yds", ".0f", phone=True), Col("passing_tds", "TD", ".0f"),
+                   Col("interceptions", "INT", ".0f"), Col("sacks", "Sk", ".0f")]
+        rushing = [Col("carries", "Car", ".0f"), Col("rushing_yards", "Rush", ".0f", phone=group == "RB"),
+                   Col("rushing_tds", "RTD", ".0f")]
+        receiving = [Col("rec", "Rec", phone=group in ("WR", "TE")),
+                     Col("receiving_yards", "RYds", ".0f", phone=group in ("WR", "TE")), Col("receiving_tds", "RecTD", ".0f")]
+        stats = {"QB": passing + rushing, "RB": rushing + receiving}.get(group, receiving + rushing[:2])
+        ui.table(g, [Col("wk", "Wk", left=True, phone=True), Col("opp", "Opp", left=True, phone=True),
+                     Col("epa", "EPA", "+.1f", kind="sign", phone=True), Col("epa", "", kind="div"),
+                     Col("rolling", f"Avg {ROLLING}", "+.1f", kind="dim", term="rolling")] + stats,
+                 links=pd.Series({i: ui.link("games", game=x) for i, x in g["game_id"].items()}))
+
+with right:
+    # projection: only for the season the published snapshot covers
+    proj = latest_snapshot("PLAYER_PROJECTIONS")
+    if not proj.empty and int(proj["SEASON"].iloc[0]) == season:
+        p = proj[proj["PLAYER_ID"] == pid]
+        ui.section("Rest-of-season projection", snapshot_caption(proj))
+        if p.empty:
+            ui.note("No projection for this player. Projections cover players with at least two "
+                       "games and a regular role (volume floors per position) as of the published week.")
+        else:
+            p = p.iloc[0]
+            held = ui.range_coverage(p["POSITION_GROUP"])
+
+            def proj_tile(label, key, fmt):
+                return (f"{label}, projected season", format(p[f"PROJ_{key}_TOTAL"], fmt),
+                        f"range {ui.span(p[f'PROJ_{key}_TOTAL_LO'], p[f'PROJ_{key}_TOTAL_HI'], fmt)}"
+                        + (f" · held {held[key.lower()]:.0%}" if key.lower() in held else ""))
+            ui.stat_tiles([proj_tile("Yards", "YARDS", ",.0f"), proj_tile("TDs", "TDS", ".1f"),
+                           proj_tile("EPA", "EPA", ".1f")])
+            named = {"QB": "quarterbacks", "RB": "running backs", "WRTE": "receivers and tight ends"}[p["POSITION_GROUP"]]
+            so_far = (f"So far: {p['TOTAL_YARDS']:,.0f} yards, {p['TOTAL_TDS']:.0f} TDs, {p['TOTAL_EPA']:.1f} EPA, with "
+                      f"{int(p['TEAM_GAMES_REMAINING'])} team games left. ")
+            words = {"yards": "yards", "tds": "TDs", "epa": "EPA"}
+            rates = ", ".join(f"{held[t]:.0%} for {w}" for t, w in words.items() if t in held)
+            measured = (f" Across all weeks of past seasons they held {rates} for {named}; ranges made late in a "
+                        "season hold more often." if rates else "")
+            ui.note(so_far + f"**The ranges aim to hold 80% of the time.{measured}** "
+                       "The projections assume the player misses no games. "
+                       "Yards, TDs and EPA combine passing, rushing and receiving.")
+
+    ui.section("Career", "regular season · rates are season totals over season totals")
+    career = mine.sort_values("season", ascending=False).set_index("season", drop=False)
+    ui.table(career, [Col("season", "Season", "d", left=True), Col("teams", "Team", left=True, kind="dim"),
+                      Col("games", "G", ".0f", kind="dim")] + CAREER_COLS[career_grp]
+             + [Col("total_epa", "Total EPA", ".1f"), Col("epa_per_play", "EPA/play", ".3f")],
+             links=pd.Series({y: ui.link("player", player=pid, season=y) for y in career.index}),
+             highlight=pd.Series(career.index == season, index=career.index))

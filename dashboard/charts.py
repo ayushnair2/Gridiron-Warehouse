@@ -1,4 +1,7 @@
-"""Chart builders shared by pages, so polish lives in one place (theme.chart_theme sets chrome)."""
+"""Chart builders shared by pages, so polish lives in one place (theme.chart_theme sets chrome).
+
+One reading rule: the subject is the bright line or mark, everyone else is thin and grey.
+"""
 
 import altair as alt
 import numpy as np
@@ -6,26 +9,46 @@ import pandas as pd
 
 import theme
 
-BAR = "#5F6A7D"  # neutral per-game bars; the accent line carries the trend
-# categorical slots for 2-4 compared players: the reference palette's first four dark
-# steps, which pass the adjacent-pair colour-vision checks in that order
-SERIES = ["#338CED", "#E76624", "#00A888", "#D28E05"]
+# 2-4 compared players, where no one is the subject. none is the blue or orange that mean
+# above and below; the closest pair stays distinct under every simulated colour vision
+SERIES = ["#E8E8E8", "#E3B53C", "#3FBFA0", "#C78BFF"]
+DASHES = [[1, 0], [6, 3], [2, 2], [10, 3, 2, 3]]
 
 
-def by_game(g: pd.DataFrame, value: str, label: str, rolling: str, rolling_label: str,
-            tooltip: list, height: int = 260) -> alt.LayerChart:
-    """Bars per game with a rolling line. `g` needs a `game` label "week|opponent"."""
-    order = g["game"].tolist()
-    x = alt.X("game:N", sort=order, title=None,
-              axis=alt.Axis(labelAngle=0, labelExpr="split(datum.label, '|')", labelFontSize=11,
-                            labelOverlap="parity", labelLineHeight=13))
-    base = alt.Chart(g)
-    bars = base.mark_bar(color=BAR, width={"band": 0.62}).encode(
-        x=x, y=alt.Y(f"{value}:Q", title=label), tooltip=tooltip)
-    line = base.mark_line(color=theme.ACCENT, point=alt.OverlayMarkDef(color=theme.ACCENT, size=40)).encode(
-        x=x, y=alt.Y(f"{rolling}:Q", title=label), tooltip=tooltip)
+def week_axis(last: int, title: str | None = None) -> alt.X:
+    return alt.X("week:Q", title=title, scale=alt.Scale(domain=[1, max(last, 2)], nice=False),
+                 axis=alt.Axis(tickMinStep=1, format="d", labelExpr="'W' + datum.label", labelOverlap="parity",
+                               labelSeparation=8))
+
+
+def spread(values: list[float], gap: float) -> list[float]:
+    """Label positions, highest first, pushed apart so none overlap."""
+    out = list(values)
+    for i in range(1, len(out)):
+        out[i] = min(out[i], out[i - 1] - gap)
+    return out
+
+
+def cumulative(d: pd.DataFrame, named: list[str], last: int, y_title: str, height: int = 300) -> alt.LayerChart:
+    """Running totals as step lines: `named` ids bright and labelled at the end (the first is
+    the subject), the rest a grey field. `d` has id, name, week and cum."""
+    tip = [alt.Tooltip("name:N", title="Player"), alt.Tooltip("week:Q", title="Through week"),
+           alt.Tooltip("cum:Q", title=y_title, format=".1f")]
+    x, y = week_axis(last), alt.Y("cum:Q", title=y_title, axis=alt.Axis(tickCount=6))
+    in_front = d["id"].isin(named)
+    field = alt.Chart(d[~in_front]).mark_line(interpolate="step-after", color="#5E5E5E", strokeWidth=1).encode(
+        x=x, y=y, detail="id:N", tooltip=tip)
+    front = d[in_front].assign(lead=d["id"] == named[0])
+    lines = alt.Chart(front).mark_line(interpolate="step-after").encode(
+        x=x, y=y, detail="id:N", tooltip=tip,
+        color=alt.condition("datum.lead", alt.value(theme.TEXT), alt.value(theme.TEXT_2)),
+        strokeWidth=alt.condition("datum.lead", alt.value(3), alt.value(1.5)))
+    ends = front[front["week"] == last].sort_values("cum", ascending=False)
+    ends = ends.assign(at=spread(ends["cum"].tolist(), 0.075 * ((d["cum"].max() - d["cum"].min()) or 1)),
+                       text=[f"{n.split(' ', 1)[-1]} {v:.0f}" for n, v in zip(ends["name"], ends["cum"])])
+    labels = alt.Chart(ends).mark_text(align="left", dx=6).encode(x="week:Q", y="at:Q", text="text:N")
     zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=theme.AXIS).encode(y="y:Q")
-    return (zero + bars + line).properties(height=height)
+    return (field + zero + lines + labels).properties(height=height)
 
 
 def legend_html(items: list[tuple[str, str]], note: str = "") -> str:
@@ -56,17 +79,17 @@ def scatter(d: pd.DataFrame, x: str, y: str, x_title: str, y_title: str, color: 
                axis=alt.Axis(grid=True, labelOverlap="greedy", labelFlush=True))
     ys = alt.Y(f"{y}:Q", title=y_title, scale=alt.Scale(zero=False, nice=True, reverse=reverse_y))
     base = alt.Chart(d)
-    dots = base.mark_circle(size=100, opacity=0.95, stroke=theme.BG, strokeWidth=1.5).encode(
+    dots = base.mark_circle(size=100, opacity=1, stroke=theme.BG, strokeWidth=1.5).encode(
         x=xs, y=ys, color=alt.Color(f"{color}:N", scale=None), tooltip=tooltip)
     if select is not None:
         dots = dots.add_params(select)
     text = base.transform_filter(f"datum['{label}'] != ''").mark_text(
-        align="left", dx=8, dy=-6, fontSize=11, color=theme.TEXT).encode(x=xs, y=ys, text=f"{label}:N")
+        align="left", dx=8, dy=-6, fontSize=13, color=theme.TEXT).encode(x=xs, y=ys, text=f"{label}:N")
     med = alt.Chart(pd.DataFrame({"x": [mx], "y": [my], "t": ["median"]}))
     rule = dict(color=theme.TEXT_2, strokeDash=[4, 4], opacity=0.6)
     vline = med.mark_rule(**rule).encode(x="x:Q")
     hline = med.mark_rule(**rule).encode(y="y:Q")
-    vtag = med.mark_text(align="left", baseline="top", dx=4, dy=2, fontSize=10, color=theme.TEXT_2).encode(
+    vtag = med.mark_text(align="left", baseline="top", dx=4, dy=2, fontSize=13, color=theme.TEXT_2).encode(
         x="x:Q", y=alt.value(0), text="t:N")
     layers = [vline, hline, vtag, dots, text]
     return alt.layer(*layers).properties(height=height)
@@ -78,20 +101,18 @@ def trend(d: pd.DataFrame, x: str, y: str, series: str, order: list[str], x_titl
     d = d.reset_index(drop=True)  # frames concatenated per series share index values
     colors = alt.Scale(domain=order, range=SERIES[:len(order)])
     base = alt.Chart(d)
-    lines = base.mark_line(point=alt.OverlayMarkDef(size=30)).encode(
-        x=alt.X(f"{x}:Q", title=x_title, axis=alt.Axis(tickMinStep=1, format="d")),
-        y=alt.Y(f"{y}:Q", title=y_title),
-        # identity comes from the direct labels and the page's legend, not a chart legend
-        color=alt.Color(f"{series}:N", scale=colors, sort=order, legend=None), tooltip=tooltip)
+    xs = alt.X(f"{x}:Q", title=x_title, axis=alt.Axis(tickMinStep=1, format="d"))
+    ys = alt.Y(f"{y}:Q", title=y_title)
+    # identity comes from the dash, the direct label and the page's legend, not colour alone
+    lines = base.mark_line().encode(
+        x=xs, y=ys, tooltip=tooltip, color=alt.Color(f"{series}:N", scale=colors, sort=order, legend=None),
+        strokeDash=alt.StrokeDash(f"{series}:N", scale=alt.Scale(domain=order, range=DASHES[:len(order)]), legend=None))
+    dots = base.mark_circle(size=34, opacity=1).encode(
+        x=xs, y=ys, tooltip=tooltip, color=alt.Color(f"{series}:N", scale=colors, sort=order, legend=None))
     last = d.loc[d.groupby(series)[x].idxmax()].sort_values(y, ascending=False).copy()
-    # end labels that would overlap are pushed apart vertically, keeping their order
-    gap = 0.07 * ((d[y].max() - d[y].min()) or 1)
-    ys = last[y].tolist()
-    for i in range(1, len(ys)):
-        ys[i] = min(ys[i], ys[i - 1] - gap)
-    last["label_y"] = ys
+    last["label_y"] = spread(last[y].tolist(), 0.08 * ((d[y].max() - d[y].min()) or 1))
     # labels in text ink; the line beside each carries the colour
-    labels = alt.Chart(last).mark_text(align="left", dx=8, fontSize=11, color=theme.TEXT).encode(
+    labels = alt.Chart(last).mark_text(align="left", dx=8, color=theme.TEXT).encode(
         x=f"{x}:Q", y="label_y:Q", text=f"{series}:N")
     zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=theme.AXIS).encode(y="y:Q")
-    return (zero + lines + labels).properties(height=height)
+    return (zero + lines + dots + labels).properties(height=height)

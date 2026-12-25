@@ -1,13 +1,30 @@
 # base theme for the dashboard; component styles and the chart theme are in dashboard/theme.py
 [theme]
 base = "dark"
-primaryColor = "#3CC8B4"
-backgroundColor = "#12151B"
-secondaryBackgroundColor = "#1A1E26"
-textColor = "#E8EAED"
-borderColor = "#2A303B"
-font = "sans-serif"
-baseRadius = "8px"
+primaryColor = "#E8E8E8"
+backgroundColor = "#000000"
+secondaryBackgroundColor = "#141414"
+textColor = "#E8E8E8"
+borderColor = "#3A3A3A"
+linkColor = "#E8E8E8"
+font = "Iosevka Charon Mono, ui-monospace, Menlo, Consolas, monospace"
+codeFont = "Iosevka Charon Mono, ui-monospace, Menlo, Consolas, monospace"
+baseFontSize = 14
+baseRadius = "0px"
+
+# served from dashboard/static, so a visitor's browser never contacts a font host
+[[theme.fontFaces]]
+family = "Iosevka Charon Mono"
+url = "app/static/iosevka-charon-mono-regular.woff2"
+weight = 400
+
+[[theme.fontFaces]]
+family = "Iosevka Charon Mono"
+url = "app/static/iosevka-charon-mono-bold.woff2"
+weight = 700
+
+[server]
+enableStaticServing = true
 
 [client]
 toolbarMode = "minimal"
