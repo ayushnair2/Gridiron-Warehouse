@@ -2,6 +2,7 @@
 similar seasons and games. Synthetic data; each loader records its calls, so a question
 that doesn't need one is shown not to load it."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -504,3 +505,30 @@ def test_every_example_parses_to_an_answer():
         a = ask(q)
         # names missing from this small league may come back unknown, but no example may be refused by rule
         assert not re.search(r"outside|at a time|Say which", a.headline), (q, a.headline)
+
+
+def _page_examples():
+    tree = ast.parse((Path(search.__file__).parent / "views/search.py").read_text())
+    groups = next(ast.literal_eval(n.value) for n in tree.body
+                  if isinstance(n, ast.Assign) and n.targets[0].id == "EXAMPLES")
+    return [(kind, e) for kind, (_, _, examples) in groups.items() for e in examples]
+
+
+@pytest.mark.parametrize("kind, q", _page_examples())
+def test_page_examples_are_the_kind_they_are_listed_under(kind, q):
+    a = ask(q)
+    if a.kind == "unknown_name" or "loaded" in a.headline or "couldn't match" in a.headline:
+        return  # names and seasons this small league doesn't have
+    expected = {"player": {"player_season", "player_seasons"}, "teams": {"team_rank", "team_season"}, "throws": {"passing_map"},
+                "situations": {"split"}, "usage": {"usage", "leaders"}}.get(kind, {kind})
+    assert a.kind in expected, (q, a.kind, a.headline)
+
+
+def test_a_bare_shared_name_links_to_players_not_to_itself(run_app):  # noqa: F811
+    html = _html(run_app("views/search.py", {"q": "mike williams"}))
+    assert "player?player=WR-W1" in html and "player?player=WR-W2" in html and "search?q=" not in html
+
+
+def test_a_refusal_offers_every_kind_of_example(run_app):  # noqa: F811
+    empty, refused = (set(re.findall(r'search\?q=[^"]+', _html(run_app("views/search.py", {"q": q})))) for q in ("", "kicker stats"))
+    assert refused == empty and refused

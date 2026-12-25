@@ -142,6 +142,25 @@ def test_box_scores():
     assert gp.player_box(players, "rushing").index.tolist() == ["r", "lateral", "q"]
 
 
+def _game(**kw):
+    return pd.Series({"game_id": "g", "game_type": "REG", "home_team": "BUF", "away_team": "NYJ", "home_score": 24,
+                      "away_score": 20, "overtime": False, "has_plays": True, "gameday": "2026-12-06"} | kw)
+
+
+def test_scoreline_and_slate_mark_the_winner_and_escape_names():
+    names = {"BUF": "Bills", "NYJ": "<b>Jets"}
+    links = {"BUF": "teams?team=BUF", "NYJ": "teams?team=NYJ"}
+    line = gp.scoreline_html(_game(), names, links, {})
+    assert 'class="side home won"' in line and 'class="side away"' in line and "won by 4" in line
+    assert "<b>Jets" not in line and "&lt;b&gt;Jets" in line
+    tie = gp.scoreline_html(_game(home_score=20, overtime=True), names, links, {})
+    assert ' won"' not in tie and "<b>Tie</b> after overtime" in tie
+    assert "neutral field, listed as home" in gp.scoreline_html(_game(game_type="SB"), names, links, {})
+    slate = gp.slate_html([_game(has_plays=False)], names, ["games?game=g"], {})
+    assert '<span class="won">Bills</span><span class="p won">24</span>' in slate
+    assert "&lt;b&gt;Jets" in slate and "BUF by 4 · Sun 6 Dec 2026 · no play-by-play" in slate
+
+
 # --- the page ---------------------------------------------------------------------
 
 def _html(at):
@@ -180,7 +199,10 @@ def test_one_game(run_app):  # noqa: F811
     at = run_app(PAGE, {"game": game.lower()})
     _clean(at)
     html = _html(at)
-    assert at.title[0].value.endswith(" 24") and " 20, " in at.title[0].value
+    assert at.title[0].value == "Week 14, 2026 season"
+    score = html.split('class="gw-score')[1].split('class="gw-section')[0]
+    assert score.count('<div class="pts">20</div>') == score.count('<div class="pts">24</div>') == 1
+    assert score.count(" won\"") == 1 and "won by 4" in score  # the winner is marked, once
     assert len(at.get("vega_lite_chart") or at.get("arrow_vega_lite_chart")) == 1
     assert "J.Allen pass deep left to S.Moves for 32 yards" in html
     assert "First downs" in html
@@ -194,7 +216,7 @@ def test_unknown_game_shows_the_list_and_never_echoes_the_url(run_app, game):  #
     assert "No played game" in at.warning[0].value
     everything = _html(at) + at.warning[0].value
     assert game not in everything and game.upper() not in everything
-    assert "gw-table" in everything
+    assert "gw-slate" in everything
 
 
 @registered

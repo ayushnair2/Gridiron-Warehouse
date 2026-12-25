@@ -12,6 +12,7 @@ from html import escape
 from typing import Callable
 from urllib.parse import urlencode
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -47,7 +48,7 @@ def top_bar(pages: dict[str, list], current, state: str) -> None:
         with st.container(key="links", horizontal=True, gap=None):
             links(everything)
         with st.container(key="menu"):
-            with st.popover(f"Menu · {current.title}"):
+            with st.popover("Menu"):
                 for group, items in pages.items():
                     st.caption(group)
                     links(items)
@@ -57,8 +58,7 @@ def top_bar(pages: dict[str, list], current, state: str) -> None:
 def footer(data_date: str) -> None:
     """How to read the page, attribution, source and the data date, at the foot of every page."""
     _html('<div class="gw-foot gw-bleed">'
-          f'<span>{define("Dotted words", "epa", "Hover, or tap, any word with a dotted line under it for a plain-English definition.")}'
-          ' explain themselves</span>'
+          '<span>Words with a dotted underline explain themselves: hover or tap</span>'
           '<span>Data: <a href="https://github.com/nflverse" target="_blank">nflverse</a>, '
           '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a></span>'
           f'<span>{escape(data_date)}</span>'
@@ -154,10 +154,18 @@ def player_header(name: str, number, team: str, team_row: pd.Series | None, meta
           f'<div class="gw-meta"><b>{escape(team_name)}</b> · {escape(meta)}</div></div></div>')
 
 
+def _ranked(sub: str) -> str:
+    """Escaped, with a leading ordinal ("3rd of 29 QBs") bolded."""
+    head, _, rest = escape(sub).partition(" ")
+    if head[:1].isdigit() and head[-2:] in ("st", "nd", "rd", "th"):
+        return f"<b>{head}</b> {rest}"
+    return escape(sub) or "&nbsp;"
+
+
 def hero(items: list[tuple[str, str, str]]) -> None:
     """(label, value, sub). The first is the page's headline figure, the rest support it."""
     _html('<div class="gw-hero gw-bleed">' + "".join(
-        f'<div><small>{define(label)}</small><b>{escape(value)}</b><em>{escape(sub)}</em></div>'
+        f'<div><small>{define(label)}</small><strong>{escape(value)}</strong><em>{_ranked(sub)}</em></div>'
         for label, value, sub in items) + "</div>")
 
 
@@ -177,17 +185,10 @@ def stat_tiles(tiles: list[tuple[str, str, str]]) -> None:
 
     A sub that starts with an ordinal ("3rd of 29 QBs") gets the ordinal bolded.
     """
-    def sub_html(sub: str) -> str:
-        if not sub:
-            return "&nbsp;"
-        head, _, rest = escape(sub).partition(" ")
-        if head[:1].isdigit() and head[-2:] in ("st", "nd", "rd", "th"):
-            return f"<b>{head}</b> {rest}"
-        return escape(sub)
     cells = "".join(
         f'<div class="gw-tile"><div class="gw-tile-label">{define(label)}</div>'
         f'<div class="gw-tile-value">{escape(value)}</div>'
-        f'<div class="gw-tile-sub">{sub_html(sub)}</div></div>'
+        f'<div class="gw-tile-sub">{_ranked(sub)}</div></div>'
         for label, value, sub in tiles)
     _html(f'<div class="gw-tiles gw-bleed">{cells}</div>')
 
@@ -221,6 +222,36 @@ def peers(rows: list[tuple[str, str, float, float, pd.Series, bool]]) -> None:
                    f'<span class="gw-bar-value">{escape(text)}</span><span class="gw-trk">{marks}</span>'
                    f'<span class="gw-bar-pct {sign_class(pct, 50)}" title="percentile">{num}</span></div>')
     _html(f'<div class="gw-peers gw-bleed">{"".join(out)}</div>')
+
+
+def range_strip(rows: list[tuple[str, str, str, float, float, float, float]], fmt: str, first: str = "Player") -> None:
+    """(name HTML, detail, link, so far, projected finish, low, high), drawn on one scale that includes zero.
+
+    The bar is what is already banked, the box is the 80% range and the block is the projected
+    finish. Every value is printed beside its marks.
+    """
+    lo, hi = min(0, *(min(r[3], r[5]) for r in rows)), max(0, *(max(r[3], r[6]) for r in rows))
+    size = (hi - lo) or 1
+    step = 10 ** np.floor(np.log10(size / 2))
+    step *= next(m for m in (1, 2, 5, 10) if size / (step * m) <= 6)
+
+    def at(v):
+        return (v - lo) / size * 100
+    ticks = [k * step for k in range(int(np.ceil(lo / step)), int(np.floor(hi / step)) + 1)]
+    grid = "".join(f'<i class="g{" zero" if v == 0 else ""}" style="left:{at(v):.2f}%"></i>' for v in ticks)
+    axis = "".join(f'<span class="t" style="left:{at(v):.2f}%">{v:{",.0f" if step >= 1 else ".1f"}}</span>' for v in ticks)
+    out = [f'<div class="hd"><span class="who">{escape(first)}</span><span class="trk">{axis}</span><span class="v">So far</span>'
+           f'<span class="f">Projected</span><span class="r">{define("80% range")}</span></div>']
+    for name, detail, href, now, finish, a, b in rows:
+        z, w = sorted((at(0), at(now)))
+        out.append(
+            f'<div><span class="who"><a href="{escape(href)}" target="_self">{name}</a> <em>{escape(detail)}</em></span>'
+            f'<span class="trk" aria-hidden="true">{grid}<i class="sofar" style="left:{z:.2f}%;width:{w - z:.2f}%"></i>'
+            f'<i class="box" style="left:{at(a):.2f}%;width:{at(b) - at(a):.2f}%"></i>'
+            f'<i class="fin" style="left:{at(finish):.2f}%"></i></span>'
+            f'<span class="v"><small>so far </small>{now:{fmt}}</span><span class="f">{finish:{fmt}}</span>'
+            f'<span class="r"><small>range </small>{span(a, b, fmt)}</span></div>')
+    _html(f'<div class="gw-ranges gw-bleed">{"".join(out)}</div>')
 
 
 def percentile_legend() -> None:
@@ -285,7 +316,9 @@ def _fmt(v, fmt) -> str:
         return "–"
     if callable(fmt):
         return fmt(v)
-    return format(v, fmt) if fmt else str(v)
+    text = format(v, fmt) if fmt else str(v)
+    # a value that rounds to zero has no sign to show
+    return text.lstrip("-") if text.startswith("-") and not text.strip("-0.,%") else text
 
 
 def _bar_cell(v: float, lo: float, hi: float) -> str:

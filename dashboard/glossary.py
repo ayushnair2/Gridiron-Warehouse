@@ -11,8 +11,8 @@ TERMS = {
                 "offence; +0.10 a play is very good over a season.",
     "epa_dropback": "EPA per dropback: expected points added each time the quarterback drops back to pass, "
                     "sacks included.",
-    "epa_defence": "What the opponents' offence gained per play against this defence. Lower is better.",
-    "net": "Offence EPA per play minus what the defence allows. The best single number here for how good a team has been.",
+    "epa_defence": "Defence: what the opponents' offence gained per play against this defence. Lower is better.",
+    "net": "Net: offence EPA per play minus what the defence allows. The best single number here for how good a team has been.",
     "success": "Success rate: the share of plays that improved the team's expected points at all, big or small.",
     "cpoe": "CPOE, completion % over expected: how much more often a passer completes throws than an average "
             "passer would on throws that hard. Recorded since 2006.",
@@ -33,17 +33,22 @@ TERMS = {
     "gap": "Typical gap: how far apart two seasons are on an average stat, in standard deviations. 0 is identical; "
            "under 0.5 is a close match.",
     "estimate": "Model estimate: what a statistical model trained on past seasons expects. Not a poll, not betting odds.",
-    "range80": "The range the model expects to contain the real total 80% of the time. In practice it does so less "
+    "range80": "80% range: the range the model expects to contain the real total 80% of the time. In practice it does so less "
                "often, mostly when players miss games.",
     "logloss": "Log loss: how surprised the model was by the real winners. Lower is better; guessing at random "
                "scores about 3 to 5.",
     "mae": "Mean absolute error: how far off a prediction is on average. Lower is better.",
     "pace": "Pace: assume a player keeps doing exactly what they have done so far. The simple rule a model has to beat.",
     "shrunk": "Shrunk pace: pace, pulled toward the average player at the position when there are few games to go on.",
-    "coverage": "How often the model's 80% range contained what really happened. Close to 80% is honest.",
-    "vs_league": "Difference from the league's rate in the same situation and season.",
-    "rolling": "The average of this game and the three before it.",
-    "peers": "How many players at the position played enough to be compared, before and recently.",
+    "coverage": "80% coverage: how often the model's 80% range contained what really happened. Close to 80% is honest.",
+    "vs_league": "Vs league: the difference from the league's rate in the same situation and season.",
+    "rolling": "Rolling average: the average of this game and the three before it.",
+    "peers": "Compared with: how many players at the position played enough to be compared, before and recently.",
+    "completions": "Cmp: completions, passes caught. Cmp and Att read as caught/thrown when they share a column.",
+    "attempts": "Att: pass attempts, not counting sacks.",
+    "carries": "Car: carries, times the player ran with the ball.",
+    "receptions": "Rec: receptions, passes this player caught. 5/8 means 5 catches on 8 throws.",
+    "sacked": "Sacked: times the quarterback was tackled behind the line before throwing.",
     "wins": "Team win %: the share of its games the player's team has won.",
 }
 
@@ -66,7 +71,7 @@ ALIASES = {
     "sack_rate": ["sack %"],
     "int_rate": ["int %"],
     "gap": ["typical gap (sd)", "gap"],
-    "estimate": ["model estimate", "model est.", "est."],
+    "estimate": ["estimate", "model estimate", "model est.", "est."],
     "range80": ["80% range"],
     "logloss": ["log loss", "log loss (lower is better)"],
     "mae": ["ridge mae"],
@@ -76,6 +81,11 @@ ALIASES = {
     "vs_league": ["vs league"],
     "peers": ["compared with", "peers"],
     "wins": ["team win %"],
+    "completions": ["cmp"],
+    "attempts": ["att"],
+    "carries": ["car"],
+    "receptions": ["rec"],
+    "sacked": ["sacked", "sk"],
 }
 _LOOKUP = {alias: key for key, names in ALIASES.items() for alias in names}
 

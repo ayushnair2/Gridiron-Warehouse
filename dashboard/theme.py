@@ -133,7 +133,14 @@ header[data-testid="stHeader"] {{ display: none; }}
 .st-key-bar [data-testid="stPageLink"] a {{ padding: 8px 11px; min-height: 0; border-radius: 0; background: transparent; }}
 .st-key-bar [data-testid="stPageLink"] a p {{ color: var(--bg) !important; font-size: {FS['sm']}px; line-height: 1.45; }}
 .st-key-bar [data-testid="stPageLink"] a:hover, .st-key-bar [data-testid="stPageLink"] a:focus-visible {{ background: #C2C2C2; }}
-.st-key-menu {{ display: none; }}
+.st-key-menu {{ display: none; margin-left: auto; }}
+.st-key-menu button {{ background: var(--bg) !important; color: var(--text) !important; border-radius: 0; min-height: 44px; white-space: nowrap; }}
+.st-key-menu button * {{ color: var(--text) !important; white-space: nowrap; }}
+[data-testid="stPopoverBody"] {{ border-radius: 0; min-width: min(300px, 92vw); padding: 10px 6px; }}
+[data-testid="stPopoverBody"] [data-testid="stElementContainer"] {{ padding-inline: 10px; }}
+[data-testid="stPopoverBody"] [data-testid="stCaptionContainer"] {{ padding: 12px 0 2px; }}
+[data-testid="stPopoverBody"] [data-testid="stPageLink"] a {{ min-height: 40px; padding: 8px 10px; border-radius: 0; width: 100%; }}
+[data-testid="stPopoverBody"] .here {{ background: var(--text); color: var(--bg); font-weight: 700; padding: 9px 10px; }}
 
 /* --- page title: what this page is, in one plain sentence --- */
 [data-testid="stElementContainer"]:has(h1) {{ padding-top: 18px; }}
@@ -149,12 +156,15 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 [data-testid="stWidgetLabel"] {{ min-height: 0; margin-bottom: 3px; }}
 [data-testid="stWidgetLabel"] p {{ font-size: {FS['xs']}px; color: var(--text-2); text-transform: uppercase; letter-spacing: .03em; }}
 [data-testid="stTextInputRootElement"], [data-baseweb="select"] > div, [data-baseweb="input"] {{ border-radius: 0 !important; }}
+[data-tag] {{ border-radius: 0 !important; }}
+[data-tag], [data-tag] * {{ color: var(--bg) !important; }}
 .stApp input::placeholder {{ color: var(--text-2) !important; opacity: 1; }}
 [data-testid="stButtonGroup"] button {{ border-radius: 0 !important; font-size: {FS['sm']}px; min-height: 36px; }}
 [data-testid="stButtonGroup"] button p {{ font-size: {FS['sm']}px; }}
 [data-testid="stButtonGroup"] button[kind$="Active"], [data-testid="stButtonGroup"] button[aria-checked="true"] {{ background: var(--text) !important;
   border-color: var(--text) !important; }}
 [data-testid="stButtonGroup"] button[kind$="Active"] *, [data-testid="stButtonGroup"] button[aria-checked="true"] * {{ color: var(--bg) !important; font-weight: 700; }}
+[class*="st-key-cmd"] [data-testid="stElementContainer"]:has([data-testid="stButtonGroup"]) {{ padding-block: 0; }}
 [data-testid="InputInstructions"] {{ display: none; }}
 [data-testid="stAlert"] {{ padding: 10px 0; }}
 [data-testid="stAlertContainer"] {{ background: #141414 !important; color: var(--text) !important; border-left: 3px solid var(--text);
@@ -171,6 +181,10 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 .gw-note {{ color: var(--text-2); font-size: {FS['xs']}px; padding: 2px 0 14px; max-width: 110ch; line-height: 1.55; }}
 .gw-note b {{ color: var(--text); }}
 .gw-pane {{ padding: 10px var(--pad) 14px; }}
+
+#vg-tooltip-element {{ font-family: {FONT} !important; font-size: {FS['xs']}px !important; background: {SURFACE} !important; color: var(--text) !important;
+  border: 1px solid var(--text) !important; border-radius: 0 !important; box-shadow: none !important; opacity: 1 !important; }}
+#vg-tooltip-element table tr td.key {{ color: var(--text-2) !important; }}
 
 /* --- definitions: a status line at the foot of the screen, like a terminal's --- */
 .gw-def {{ border-bottom: 1px dotted var(--text-2); cursor: help; outline: none; }}
@@ -193,9 +207,11 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 .gw-hero > div {{ padding: 14px var(--pad) 16px; border-left: 1px solid var(--border); min-width: 0; }}
 .gw-hero > div:first-child {{ border-left: 0; }}
 .gw-hero small {{ display: block; font-size: {FS['xs']}px; color: var(--text-2); }}
-.gw-hero b {{ display: block; font-size: {FS['xl']}px; line-height: 1.25; font-weight: 700; }}
-.gw-hero > div:first-child b {{ font-size: {FS['hero']}px; line-height: 1.1; letter-spacing: -.02em; }}
+.gw-hero strong {{ display: block; font-size: {FS['xl']}px; line-height: 1.25; font-weight: 700; }}
+.gw-hero > div:first-child strong {{ font-size: {FS['hero']}px; line-height: 1.1; letter-spacing: -.02em; }}
 .gw-hero em {{ font-style: normal; font-size: {FS['xs']}px; color: var(--text-2); }}
+.gw-hero em b {{ color: var(--text); }}
+.gw-hero > div:first-child em {{ font-size: {FS['lg']}px; }}
 
 .gw-tiles {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border-top: 1px solid var(--border);
   overflow: hidden; }}
@@ -219,6 +235,29 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 .gw-race > div.first .p {{ font-size: {FS['xxl']}px; }}
 .gw-race > div.first .b {{ height: 36px; }}
 .gw-race > div.first .b i {{ background: var(--text); }}
+
+/* ranges: what is banked, the 80% range, and the projected finish on one scale */
+.gw-ranges {{ padding: 8px var(--pad) 12px; }}
+.gw-ranges > div {{ display: grid; grid-template-columns: 22ch minmax(0, 1fr) 8ch 10ch 16ch; gap: 0 14px; align-items: center;
+  min-height: 34px; }}
+.gw-ranges > .hd {{ min-height: 24px; color: var(--text-2); }}
+.gw-ranges .hd > * {{ font-size: {FS['xs']}px; }}
+.gw-ranges .who {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.gw-ranges .who em, .gw-ranges .v, .gw-ranges .r {{ font-style: normal; color: var(--text-2); }}
+.gw-ranges .v, .gw-ranges .f, .gw-ranges .r {{ text-align: right; white-space: nowrap; }}
+.gw-ranges .f {{ font-size: {FS['lg']}px; font-weight: 700; }}
+.gw-ranges .hd .f {{ font-size: {FS['xs']}px; font-weight: 400; }}
+.gw-ranges small {{ display: none; }}
+.gw-ranges .trk {{ position: relative; display: block; height: 34px; }}
+.gw-ranges .hd .trk {{ height: 20px; }}
+.gw-ranges .trk > * {{ position: absolute; box-sizing: border-box; }}
+.gw-ranges .g {{ top: 0; bottom: 0; width: 1px; background: var(--line); }}
+.gw-ranges .g.zero {{ background: {AXIS}; }}
+.gw-ranges .sofar {{ top: 13px; height: 8px; background: {FIELD}; }}
+.gw-ranges .box {{ top: 8px; height: 18px; border: 1px solid var(--text); background: rgba(255,255,255,.14); }}
+.gw-ranges .fin {{ top: 4px; height: 26px; width: 4px; margin-left: -2px; background: var(--text); }}
+.gw-ranges .t {{ transform: translateX(-50%); white-space: nowrap; }}
+.gw-ranges .t:first-child {{ transform: none; }}
 
 /* peers: one tick per qualified player, a block for this one */
 .gw-peers {{ padding: 10px var(--pad) 6px; display: grid; gap: 9px; }}
@@ -250,7 +289,7 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 .gw-table th:has(.gw-def:hover), .gw-table th:has(.gw-def:focus) {{ z-index: 60; position: relative; }}
 .gw-table tbody tr:hover td {{ background: var(--line); }}
 .gw-table tr.hl td {{ background: var(--text) !important; color: var(--bg); font-weight: 700; }}
-.gw-table tr.hl td a {{ color: var(--bg) !important; }}
+.gw-table tr.hl td a, .gw-table tr.hl .pos, .gw-table tr.hl .neg {{ color: var(--bg) !important; }}
 .gw-table .tinted {{ padding-right: .8ch !important; }}
 .gw-table .p {{ font-size: {FS['xs']}px; margin-left: 1ch; display: inline-block; min-width: 2ch; text-align: right; font-weight: 700; }}
 .gw-table .bar {{ width: 22%; min-width: 90px; }}
@@ -263,9 +302,11 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 
 .gw-legend {{ display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: {FS['xs']}px; color: var(--text-2); padding: 6px 0 10px; }}
 .gw-legend i {{ display: inline-block; width: 10px; height: 10px; margin-right: 6px; }}
-.gw-answer {{ font-size: {FS['xl']}px; font-weight: 700; line-height: 1.4; margin: 4px 0 14px; max-width: 78ch; }}
+.gw-answer {{ font-size: {FS['xxl']}px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; margin: 0 0 16px; max-width: 70ch; }}
 .gw-options {{ margin: 0 0 12px; padding: 0; list-style: none; }}
-.gw-options li {{ padding: 3px 0; }}
+.gw-options li {{ margin: 0; padding: 0; }}
+.gw-options a {{ display: inline-block; padding: 4px 0; }}
+.st-key-search_q input {{ font-size: {FS['lg']}px !important; font-weight: 700; }}
 .gw-options li::before {{ content: "> "; color: var(--text-2); }}
 
 .gw-foot {{ border-top: 1px solid var(--border); margin-top: 24px; padding: 12px var(--pad); font-size: {FS['xs']}px; color: var(--text-2);
@@ -276,12 +317,23 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 
 @media (max-width: 1100px) {{ .st-key-bar .state {{ display: none; }} }}
 @media (max-width: 900px) {{
-  .st-key-links {{ display: none !important; }}
-  .st-key-menu {{ display: flex; }}
+  [data-testid="stLayoutWrapper"]:has(> .st-key-links), [data-testid="stElementContainer"]:has(.state) {{ display: none !important; }}
+  .st-key-menu {{ display: flex; align-items: flex-end; }}
+  .st-key-bar {{ padding-right: 0; }}
 }}
 @media (max-width: 640px) {{
   :root {{ --pad: 14px; }}
   [data-testid="stColumn"] {{ border-left: 0; flex: 1 1 100% !important; width: 100% !important; min-width: 100% !important; }}
+  /* three or more inputs pair up instead of pushing the data off the screen */
+  [class*="st-key-cmd"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(3)) {{ flex-wrap: wrap; }}
+  [class*="st-key-cmd"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(3)) > [data-testid="stColumn"] {{
+    flex: 1 1 50% !important; width: 50% !important; min-width: 50% !important; }}
+  [class*="st-key-cmd"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(3)) > [data-testid="stColumn"]:has([data-testid="stButtonGroup"]) {{
+    flex-basis: 100% !important; width: 100% !important; }}
+  .gw-answer {{ font-size: {FS['xl']}px; }}
+  .gw-options a {{ padding: 9px 0; }}
+  /* the chart tooltip is wider than the room beside the pointer: pin it on screen */
+  #vg-tooltip-element {{ left: 16px !important; right: auto !important; max-width: calc(100vw - 32px) !important; }}
   .gw-section {{ flex-wrap: wrap; gap: 0 14px; }}
   .gw-section span.n {{ text-align: left; }}
   h1 {{ font-size: 26px !important; }}
@@ -298,6 +350,13 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   .gw-race .b {{ grid-column: 1 / -1; }}
   .gw-race > div.first .who {{ font-size: {FS['xl']}px; }}
   .gw-race > div.first .b {{ height: 24px; }}
+  .gw-ranges > div {{ grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 12px; }}
+  .gw-ranges .trk {{ grid-column: 1 / -1; }}
+  .gw-ranges > .hd {{ padding-bottom: 0; }}
+  .gw-ranges .hd > :not(.trk) {{ display: none; }}
+  .gw-ranges .who {{ grid-area: 1 / 1; }} .gw-ranges .f {{ grid-area: 1 / 2; }}
+  .gw-ranges .v {{ text-align: left; }}
+  .gw-ranges small {{ display: inline; font-size: inherit; }}
   .gw-bar {{ grid-template-columns: 1fr 8ch 4ch; gap: 0 10px; }}
   .gw-bar .gw-trk {{ grid-column: 1 / -1; grid-row: 2; }}
   .gw-table {{ line-height: 32px !important; }}

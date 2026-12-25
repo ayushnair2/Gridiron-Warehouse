@@ -1,47 +1,80 @@
-"""Published rest-of-season projections, as a leaderboard. Backtests are on the Methods page."""
+"""Published rest-of-season projections: the leaders' ranges on one scale, then everyone.
+
+Backtests are on the Methods page.
+"""
+
+from html import escape
 
 import pandas as pd
 import streamlit as st
 
 import components as ui
 from components import Col
-from warehouse import latest_snapshot, snapshot_caption
+from warehouse import latest_snapshot, snapshot_caption, teams
 
 GROUP_LABELS = {"QB": "QB", "RB": "RB", "WRTE": "WR/TE"}
+GROUP_NAMES = {"QB": "quarterbacks", "RB": "running backs", "WRTE": "receivers and tight ends"}
+STATS = {"YARDS": ("Yards", ",.0f"), "TDS": ("TDs", ".1f"), "EPA": ("EPA", ".1f")}
+LEADERS = 10
 
-
-def interval(lo, hi, digits=0) -> str:
-    return ui.span(lo, hi, f",.{digits}f")
-
-
-st.title("Projections")
+LEAD = ("Where each player's season is heading: what they have so far, the total the model expects by the end, and the "
+        "[[80% range]] around it. Yards and TDs combine passing, rushing and receiving, and so does [[EPA]].")
 proj = latest_snapshot("PLAYER_PROJECTIONS")
 if proj.empty:
+    ui.page("Projections", LEAD)
     st.info("No projections published yet. The weekly pipeline's project task writes them.")
     st.stop()
 
-st.markdown(f'<div class="gw-kicker">{snapshot_caption(proj)} · rest-of-season ridge regression · '
-            'held-out accuracy on <a href="methods" target="_self">Methods</a></div>',
-            unsafe_allow_html=True)
-group = st.segmented_control("Position", list(GROUP_LABELS), format_func=GROUP_LABELS.get,
-                             default="QB", key="proj_group") or "QB"
-g = proj[proj["POSITION_GROUP"] == group].sort_values("PROJ_YARDS_TOTAL", ascending=False)
+ui.page("Projections", LEAD, f"{snapshot_caption(proj)} · <b>model estimates</b>")
+with ui.controls():
+    pick, by = st.columns(2)
+    with pick:
+        group = st.segmented_control("Position", list(GROUP_LABELS), format_func=GROUP_LABELS.get,
+                                     default="QB", key="proj_group") or "QB"
+    with by:
+        stat = st.segmented_control("Rank by projected", list(STATS), format_func=lambda s: STATS[s][0],
+                                    default="YARDS", key="proj_stat") or "YARDS"
+word, fmt = STATS[stat]
+unit = "yards" if stat == "YARDS" else word
 season = int(proj["SEASON"].iloc[0])
-g = g.set_index("PLAYER_ID", drop=False)
-g["yards_range"] = [interval(lo, hi) for lo, hi in g[["PROJ_YARDS_TOTAL_LO", "PROJ_YARDS_TOTAL_HI"]].to_numpy()]
-g["tds_range"] = [interval(lo, hi, 1) for lo, hi in g[["PROJ_TDS_TOTAL_LO", "PROJ_TDS_TOTAL_HI"]].to_numpy()]
-g["epa_range"] = [interval(lo, hi, 1) for lo, hi in g[["PROJ_EPA_TOTAL_LO", "PROJ_EPA_TOTAL_HI"]].to_numpy()]
+g = proj[proj["POSITION_GROUP"] == group].sort_values(f"PROJ_{stat}_TOTAL", ascending=False).set_index("PLAYER_ID", drop=False)
+if g.empty:
+    st.info(f"No projections published for {GROUP_NAMES[group]}.")
+    st.stop()
+info = teams()
+links = pd.Series({pid: ui.link("player", player=pid, season=season) for pid in g.index})
+swatches = pd.Series({pid: ui.team_swatch(t, info) for pid, t in g["TEAM"].items()})
 
-ui.section("Projected season totals", "point estimate, then the 80% range · names open the player")
-ui.table(g, [Col("PLAYER_NAME", "Player", left=True), Col("TEAM", "Team", left=True),
-             Col("GAMES_TO_DATE", "G", ".0f"), Col("TEAM_GAMES_REMAINING", "Left", ".0f"),
-             Col("TOTAL_YARDS", "Yds so far", ",.0f"), Col("PROJ_YARDS_TOTAL", "Proj. yds", ",.0f"),
-             Col("yards_range", "80% range"), Col("TOTAL_TDS", "TD so far", ".0f"),
-             Col("PROJ_TDS_TOTAL", "Proj. TD", ".1f"), Col("tds_range", "80% range"),
-             Col("TOTAL_EPA", "EPA so far", ".1f"), Col("PROJ_EPA_TOTAL", "Proj. EPA", ".1f"),
-             Col("epa_range", "80% range")],
-         rank=True,
-         links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in g.index}))
+# --- focal point: the leaders on one scale ---------------------------------------------------
+top = g.head(LEADERS)
+left_to_play = sorted(top["TEAM_GAMES_REMAINING"].astype(int).unique())
+games_left = " or ".join(map(str, left_to_play)) + (" game" if left_to_play == [1] else " games") + " left"
+ui.section(f"Projected {word}", f"top {len(top)} {GROUP_NAMES[group]} · {games_left} · bar = so far, box = 80% range, block = projected")
+ui.range_strip([(swatches[pid] + escape(r["PLAYER_NAME"]), r["TEAM"], links[pid], r[f"TOTAL_{stat}"], r[f"PROJ_{stat}_TOTAL"],
+              r[f"PROJ_{stat}_TOTAL_LO"], r[f"PROJ_{stat}_TOTAL_HI"]) for pid, r in top.iterrows()], fmt)
+held = ui.range_coverage(group).get(stat.lower())
+if held is not None:
+    ui.note(f"**How good are the ranges?** They aim to contain the real total 80% of the time. For {unit} by "
+            f"{GROUP_NAMES[group]}, across all weeks of past seasons, they did so {held:.0%} of the time.")
+
+# --- everyone ----------------------------------------------------------------------------------
+ui.section("Every projection", f"{len(g)} {GROUP_NAMES[group]}, highest projected {unit} first · names open the player")
+for key, (_, f) in STATS.items():
+    g[f"{key}_RANGE"] = [ui.span(lo, hi, f) for lo, hi in g[[f"PROJ_{key}_TOTAL_LO", f"PROJ_{key}_TOTAL_HI"]].to_numpy()]
+
+
+def stat_cols(key, name, f, so_far_fmt):
+    on = key == stat
+    return [Col(f"TOTAL_{key}", f"{name[0].upper()}{name[1:]} so far", so_far_fmt, kind="dim"), Col(f"PROJ_{key}_TOTAL", f"Proj. {name}", f, phone=on),
+            Col(f"{key}_RANGE", "80% range", kind="dim", phone=on)]
+
+
+ui.table(g, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "Team", left=True, kind="dim"),
+             Col("GAMES_TO_DATE", "G", ".0f", kind="dim"), Col("TEAM_GAMES_REMAINING", "Left", ".0f", kind="dim"),
+             *stat_cols("YARDS", "yds", ",.0f", ",.0f"), *stat_cols("TDS", "TD", ".1f", ".0f"),
+             *stat_cols("EPA", "EPA", ".1f", ".1f")],
+         rank=True, links=links, swatches=swatches, phone_rows=20)
 # the season-total ranges under-cover because players miss games; say so next to
 # the numbers, using the latest backtest so the figure stays true after retraining
-st.caption(ui.coverage_note() + " Yards, TDs and EPA combine passing, rushing and receiving.")
+ui.note(ui.coverage_note() + " G = games played, Left = games the team still has. The model is a ridge regression; "
+        "how it was tested is on the Methods page.")

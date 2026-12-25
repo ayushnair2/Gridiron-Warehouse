@@ -1,5 +1,6 @@
 """Colour contrast and season-rate arithmetic, checked without rendering anything."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -9,6 +10,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "dashboard"))
 
+import components as ui  # noqa: E402
+import glossary  # noqa: E402
 import metrics  # noqa: E402
 import theme  # noqa: E402
 
@@ -39,6 +42,47 @@ def test_percentile_scale_arms_get_stronger_away_from_the_middle():
         return max(r, g, b) - min(r, g, b)
     assert chroma(fills[0]) > chroma(fills[1]) > chroma(fills[2])
     assert chroma(fills[4]) > chroma(fills[3]) > chroma(fills[2])
+
+
+def test_above_and_below_are_readable_and_never_a_series_colour():
+    import charts
+    for sign in (theme.POS, theme.NEG):
+        assert theme.contrast(sign, theme.BG) >= 4.5
+        assert sign not in charts.SERIES
+    assert all(theme.contrast(c, theme.BG) >= 4.5 for c in charts.SERIES)
+
+
+def test_nothing_is_set_smaller_than_13px():
+    sources = [ROOT / "dashboard" / f for f in ("theme.py", "charts.py", "passingmap.py", "gamepage.py")]
+    for path in sources:
+        text = path.read_text()
+        sizes = re.findall(r"font-size: (\d+(?:\.\d+)?)px", text) + re.findall(r"(?:fontSize|FontSize)[\"']?[=:] ?(\d+)", text)
+        assert all(float(s) >= 13 for s in sizes), (path.name, sorted(set(sizes)))
+    assert min(theme.FS.values()) >= 13
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "dashboard/views").glob("*.py")), ids=lambda p: p.stem)
+def test_pages_carry_no_styling_of_their_own(path):
+    """Looks live in the theme and the shared components, so every page changes together."""
+    text = path.read_text()
+    assert "style=" not in text and "<style" not in text and "font-size" not in text
+    assert not re.search(r"#[0-9A-Fa-f]{6}\b", text), "a page names a colour"
+
+
+def test_definitions_are_found_by_the_labels_pages_use():
+    assert set(glossary.ALIASES) <= set(glossary.TERMS)
+    for label in ["EPA/play", "Total EPA", "CPOE (approx.)", "Tgt share", "80% range", "Sack %"]:
+        assert "gw-tip" in ui.define(label), label
+    assert ui.define("Games") == "Games"  # plain words stay plain
+    html = ui.explain("rank by [[plays|epa_play]] <b>")
+    assert "gw-tip" in html and "&lt;b&gt;" in html and "[[" not in html
+
+
+def test_metric_labels_that_need_explaining_have_definitions():
+    plain = {"Completion %", "TD %", "Pass yds / game", "Rush yds / game", "Rec yds / game", "Total TDs", "Catch %",
+             "Yards / carry", "Yards / target", "Targets / game"}
+    for m in metrics.METRICS.values():
+        assert m.label in plain or glossary.find(m.label), m.label
 
 
 def _season(**kw):

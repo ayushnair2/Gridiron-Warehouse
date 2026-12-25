@@ -23,5 +23,5 @@ def opoy_note(backtest: pd.DataFrame) -> str:
     if row.empty or int(row["TOP1_MODEL"].iloc[0]) >= OLDER_OPOY_TOP1:
         return ""
     hits, n = int(row["TOP1_MODEL"].iloc[0]), int(row["SEASONS"].iloc[0])
-    return (f"For Offensive Player of the Year, the model's top pick won in {hits} of {n} test seasons. An older "
-            f"version managed {OLDER_OPOY_TOP1}.")
+    return (f"**Treat the top name with care:** for Offensive Player of the Year, the model's top pick won in {hits} of "
+            f"{n} test seasons. An older version managed {OLDER_OPOY_TOP1}.")

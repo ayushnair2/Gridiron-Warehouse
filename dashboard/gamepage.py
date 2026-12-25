@@ -1,4 +1,6 @@
-"""One game: win-probability line, biggest plays and box scores. Pure pandas and chart specs.
+"""Games drawn: the week's slate, the scoreline, the win-probability chart and its ledger, box scores.
+
+Pure pandas, chart specs and markup; CSS here is only for these visuals, from theme tokens.
 
 nflverse's estimate is for the moment BEFORE each play, so the line needs the result added as
 its last point. Ordering, faulty rows and swings are settled in fct_game_play.sql.
@@ -14,11 +16,16 @@ import theme
 
 ROUNDS = {"WC": "Wild Card round", "DIV": "Divisional round", "CON": "Conference championships",
           "SB": "Super Bowl"}
+SHORT_ROUNDS = {"WC": "Wild card", "DIV": "Divisional", "CON": "Conference", "SB": "Super Bowl"}
 LABELLED = 6  # more numbers than this start to cover the line at phone width
 
 
 def round_name(week: int, game_type: str) -> str:
     return ROUNDS.get(game_type, f"Week {int(week)}")
+
+
+def short_round(week: int, game_type: str) -> str:
+    return SHORT_ROUNDS.get(game_type, f"Week {int(week)}")
 
 
 def quarter(qtr: int) -> str:
@@ -134,8 +141,12 @@ def _place(big: pd.DataFrame, start: float, end: float) -> list[float]:
     return [y for _, y in placed]
 
 
-def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height: int = 360) -> alt.LayerChart:
-    """The home team's win probability over game time, with the biggest plays numbered."""
+def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height: int = 460) -> alt.LayerChart:
+    """The home team's win probability over game time, with the biggest plays numbered.
+
+    The fill runs from the line to 50%, so its side says who was ahead and its depth by how
+    much. It is one ink: the halves are named, and no colour stands for a team.
+    """
     d = line.copy()
     d["when"] = ["Final" if f else f"{quarter(q)} {clock(s)}" for f, q, s in
                  zip(d["is_final"], d["qtr"], d["quarter_seconds_remaining"])]
@@ -154,29 +165,30 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
     x = alt.X("elapsed_seconds:Q", title=None, scale=alt.Scale(domain=[0, 1.02 * stop], nice=False),
               axis=alt.Axis(values=list(mids), labelOverlap=False, labelExpr="{%s}[datum.value]" % ",".join(
                   f"'{m:g}': '{name}'" for m, name in mids.items())))
-    y = alt.Y("home_wp:Q", title=f"{home} win probability", scale=alt.Scale(domain=[-0.12, 1.12], nice=False),
+    y = alt.Y("home_wp:Q", title=None, scale=alt.Scale(domain=[-0.12, 1.12], nice=False),
               axis=alt.Axis(values=[0, 0.25, 0.5, 0.75, 1], format=".0%"))
     base = alt.Chart(d).encode(x=x, y=y)
 
     periods = alt.Chart(pd.DataFrame({"x": [starts[q] for q in ends if q > 1]})).mark_rule(
         color=theme.AXIS, strokeDash=[2, 4]).encode(x="x:Q")
-    even = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(color=theme.TEXT_2, strokeDash=[4, 4]).encode(y="y:Q")
+    even = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(color=theme.TEXT_2).encode(y="y:Q")
     # the names sit above and below the 0-100% range, where the line never runs
     sides = alt.Chart(pd.DataFrame({"x": [0, 0], "y": [1.07, -0.07], "t": [
         f"↑ {home} more likely to win", f"↓ {away} more likely to win"]})).mark_text(
-        align="left", fontSize=12, color=theme.TEXT_2).encode(x="x:Q", y="y:Q", text="t:N")
+        align="left", dx=6, fontSize=14, fontWeight="bold", color=theme.TEXT).encode(x="x:Q", y="y:Q", text="t:N")
 
     hover = alt.selection_point(name="wp_hover", nearest=True, on="pointerover", clear="pointerout",
                                 encodings=["x"], empty=False)
+    fill = base.mark_area(color=theme.FIELD, opacity=0.42, interpolate="step-before").encode(y2=alt.datum(0.5))
     # each play moves the line where it was snapped, and the new estimate holds to the next snap
-    curve = base.mark_line(color=theme.ACCENT, strokeWidth=2, interpolate="step-before").transform_window(
+    curve = base.mark_line(color=theme.ACCENT, strokeWidth=2.5, interpolate="step-before").transform_window(
         row="row_number()").encode(order=alt.Order("row:Q"))
     points = base.mark_point(size=70, filled=True, color=theme.ACCENT).encode(
         opacity=alt.condition(hover, alt.value(1), alt.value(0)),
         tooltip=[alt.Tooltip("when:N", title="Time"), alt.Tooltip("score:N", title="Score"),
                  alt.Tooltip("home_wp:Q", title=home, format=".0%"),
                  alt.Tooltip("away_wp:Q", title=away, format=".0%")]).add_params(hover)
-    layers = [periods, even, sides, curve, points]
+    layers = [fill, periods, even, sides, curve, points]
 
     if not big.empty:
         b = big.copy()
@@ -189,27 +201,98 @@ def wp_chart(line: pd.DataFrame, big: pd.DataFrame, home: str, away: str, height
         marks = alt.Chart(b).encode(x=alt.X("elapsed_seconds:Q"), tooltip=tip)
         layers += [
             marks.mark_rule(color=theme.TEXT_2, strokeWidth=1).encode(y="home_wp_after:Q", y2="badge_y:Q"),
-            marks.mark_rule(color=theme.TEXT, strokeWidth=3).encode(y="home_wp:Q", y2="home_wp_after:Q"),
-            marks.mark_circle(size=300, color=theme.TEXT, opacity=1).encode(y="badge_y:Q"),
-            marks.mark_text(fontSize=12, fontWeight="bold", color=theme.BG, baseline="middle").encode(
+            marks.mark_rule(color=theme.TEXT, strokeWidth=6).encode(y="home_wp:Q", y2="home_wp_after:Q"),
+            marks.mark_square(size=440, color=theme.TEXT, opacity=1, stroke=theme.BG, strokeWidth=2).encode(y="badge_y:Q"),
+            marks.mark_text(fontSize=14, fontWeight="bold", color=theme.BG, baseline="middle").encode(
                 y="badge_y:Q", text="number:Q"),
         ]
     return alt.layer(*layers).properties(height=height)
 
 
-PLAYS_CSS = f"""<style>
-.gw-plays {{ list-style: none; margin: 0 0 1rem !important; padding: 0 !important; }}
-.gw-plays li {{ display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 2px 10px; margin: 0;
-  padding: 9px 0; border-bottom: 1px solid {theme.LINE}; font-size: {theme.FS['sm']}px; line-height: 1.45; }}
-.gw-plays .n {{ width: 20px; height: 20px; border-radius: 50%; background: {theme.TEXT}; color: {theme.BG};
-  font-weight: 700; font-size: {theme.FS['xs']}px; display: flex; align-items: center; justify-content: center; }}
+CSS = f"""<style>
+/* the scoreline: the winner bright and heavy, the loser grey, a tie bright and light */
+.gw-score {{ display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+  border-top: 1px solid {theme.BORDER}; padding: 14px var(--pad) 18px; }}
+.gw-score .side {{ display: flex; align-items: center; justify-content: flex-end; gap: 32px; color: {theme.TEXT_2}; }}
+.gw-score .side.home {{ flex-direction: row-reverse; }}
+.gw-score .name {{ font-size: {theme.FS['xxl']}px; line-height: 1.2; letter-spacing: -.01em; }}
+.gw-score .name a {{ color: inherit !important; }}
+.gw-score .name a:hover, .gw-score .name a:focus-visible {{ color: {theme.BG} !important; }}
+.gw-score .name small {{ display: block; font-size: {theme.FS['xs']}px; line-height: 1.6; letter-spacing: 0; color: {theme.TEXT_2};
+  font-weight: 400; }}
+.gw-score .pts {{ font-size: {2 * theme.FS['hero']}px; line-height: 1; letter-spacing: -.03em; }}
+.gw-score .won {{ color: {theme.TEXT}; font-weight: 700; }}
+.gw-score .tied, .gw-slate .tied {{ color: {theme.TEXT}; }}
+.gw-score .how {{ padding: 0 32px; text-align: center; font-size: {theme.FS['sm']}px; color: {theme.TEXT_2}; line-height: 1.5; }}
+.gw-score .how b {{ display: block; color: {theme.TEXT}; text-transform: uppercase; }}
+/* the slate: one ruled cell per game, the whole cell a link */
+.gw-slate {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); overflow: hidden; margin-bottom: 8px; }}
+.gw-slate a {{ display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 12px var(--pad) 11px;
+  border-right: 1px solid {theme.BORDER}; border-bottom: 1px solid {theme.BORDER}; margin-right: -1px;
+  color: {theme.TEXT_2} !important; font-size: {theme.FS['lg']}px; line-height: 1.5; }}
+.gw-slate .p {{ text-align: right; }}
+.gw-slate .won {{ color: {theme.TEXT}; font-weight: 700; }}
+.gw-slate .m {{ grid-column: 1 / -1; font-size: {theme.FS['xs']}px; margin-top: 3px; }}
+.gw-slate a:hover *, .gw-slate a:focus-visible * {{ color: {theme.BG}; }}
+/* the ledger the chart's numbers point to */
+.gw-plays {{ list-style: none; margin: 0 !important; padding: 0 var(--pad) 10px !important; }}
+.gw-plays li {{ display: grid; grid-template-columns: 22px 9ch 32ch minmax(0, 1fr) auto; gap: 2px 16px; margin: 0; padding: 8px 0;
+  border-top: 1px solid {theme.LINE}; font-size: {theme.FS['sm']}px; line-height: 1.5; }}
+.gw-plays li:first-child {{ border-top: 0; }}
+.gw-plays .n {{ width: 21px; height: 21px; background: {theme.TEXT}; color: {theme.BG}; font-weight: 700; line-height: 21px;
+  text-align: center; }}
 .gw-plays .m {{ color: {theme.TEXT_2}; }}
-.gw-plays b {{ color: {theme.TEXT}; font-weight: 650; }}
-/* on a phone the tooltip is wider than the room beside the pointer and runs off screen: pin it */
+.gw-plays .s {{ text-align: right; }}
+.gw-plays .nb {{ white-space: nowrap; }}
+.gw-plays b {{ color: {theme.TEXT}; }}
+@media (max-width: 1100px) {{
+  .gw-plays li {{ grid-template-columns: 22px auto minmax(0, 1fr); gap: 2px 10px; }}
+  .gw-plays .t, .gw-plays .s {{ grid-column: 2 / -1; text-align: left; }}
+}}
 @media (max-width: 640px) {{
-  #vg-tooltip-element {{ left: 16px !important; right: auto !important; max-width: calc(100vw - 32px) !important; }}
+  .gw-score {{ grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 12px 14px; }}
+  .gw-score .side {{ justify-content: space-between; }}
+  .gw-score .side.home {{ flex-direction: row; }}
+  .gw-score .name {{ font-size: {theme.FS['xl']}px; }}
+  .gw-score .pts {{ font-size: {theme.FS['hero']}px; }}
+  .gw-score .how {{ order: 3; padding: 0; text-align: left; }}
+  .gw-score .how b {{ display: inline; }}
+  .gw-slate a {{ padding-block: 10px; }}
 }}
 </style>"""
+
+
+def _won(points: float, other: float) -> str:
+    return " won" if points > other else " tied" if points == other else ""
+
+
+def scoreline_html(g, names: dict[str, str], links: dict[str, str], swatches: dict[str, str]) -> str:
+    """The final score, away side first as the schedule has it. Swatches are trusted markup."""
+    neutral = g["game_type"] == "SB"
+    tags = ("neutral field", "neutral field, listed as home") if neutral else ("away", "home")
+    sides = []
+    for (side, other), tag in zip((("away", "home"), ("home", "away")), tags):
+        code, points = g[f"{side}_team"], g[f"{side}_score"]
+        sides.append(f'<div class="side {side}{_won(points, g[f"{other}_score"])}"><div class="name">{swatches.get(code, "")}'
+                     f'<a href="{escape(links[code])}" target="_self">{escape(names[code])}</a><small>{tag}</small></div>'
+                     f'<div class="pts">{int(points)}</div></div>')
+    margin = abs(int(g["home_score"] - g["away_score"]))
+    how = "Tie" if not margin else "Final"
+    detail = " · ".join(["after overtime"] * bool(g["overtime"]) + [f"won by {margin}"] * bool(margin))
+    return f'{CSS}<div class="gw-score gw-bleed">{sides[0]}<div class="how"><b>{how}</b> {detail}</div>{sides[1]}</div>'
+
+
+def slate_html(rows: list, names: dict[str, str], links: list[str], swatches: dict[str, str]) -> str:
+    """Every game of one week as a scoreboard. Rows are games() rows; swatches are trusted markup."""
+    cells = []
+    for g, href in zip(rows, links):
+        lines = "".join(
+            f'<span class="{_won(p, q).strip()}">{swatches.get(t, "")}{escape(names.get(t, t))}</span>'
+            f'<span class="p{_won(p, q)}">{int(p)}</span>'
+            for t, p, q in [(g.away_team, g.away_score, g.home_score), (g.home_team, g.home_score, g.away_score)])
+        meta = [result_text(g), f"{pd.Timestamp(g.gameday):%a %-d %b %Y}"] + ["no play-by-play"] * (not g.has_plays)
+        cells.append(f'<a href="{escape(href)}" target="_self">{lines}<span class="m">{escape(" · ".join(meta))}</span></a>')
+    return f'{CSS}<div class="gw-slate gw-bleed">{"".join(cells)}</div>'
 
 
 def _possession(r: pd.Series, names: dict[str, str]) -> str:
@@ -225,16 +308,16 @@ def plays_html(big: pd.DataFrame, names: dict[str, str], home: str, away: str,
     items = []
     for _, r in big.iterrows():
         side = home if r["swing"] > 0 else away
-        score = score_text(names[away], r["away_score_before"], names[home], r["home_score_before"])
+        score = escape(score_text(names[away], r["away_score_before"], names[home], r["home_score_before"]))
         if (r["home_score"], r["away_score"]) != (r["home_score_before"], r["away_score_before"]):
-            score += f" → {int(r['away_score'])}–{int(r['home_score'])}"
+            score += f' <span class="nb">→ {int(r["away_score"])}–{int(r["home_score"])}</span>'
         items.append(
-            f'<li><span class="n">{int(r["number"])}</span><div>'
-            f'<div><b>{points_moved(r["swing"])} toward {swatches.get(side, "")}{escape(names[side])}</b> '
-            f'<span class="m">· {quarter(r["qtr"])} {clock(r["quarter_seconds_remaining"])} · '
-            f'{escape(_possession(r, names))} · {escape(score)}</span></div>'
-            f'<div>{escape(r["text"])}</div></div></li>')
-    return f'{PLAYS_CSS}<ol class="gw-plays">{"".join(items)}</ol>'
+            f'<li><span class="n">{int(r["number"])}</span>'
+            f'<span class="m">{quarter(r["qtr"])} {clock(r["quarter_seconds_remaining"])}</span>'
+            f'<span><b>{points_moved(r["swing"])} toward {swatches.get(side, "")}{escape(names[side])}</b></span>'
+            f'<span class="t">{escape(r["text"])}</span>'
+            f'<span class="m s">{escape(_possession(r, names))} · {score}</span></li>')
+    return f'<ol class="gw-plays gw-bleed">{"".join(items)}</ol>'
 
 
 # --- box scores ---------------------------------------------------------------------
@@ -263,10 +346,6 @@ def player_box(rows: pd.DataFrame, role: str) -> pd.DataFrame:
     d = rows[(rows[volume] > 0) | (rows[yards] != 0)]
     d = d.sort_values([yards, volume], ascending=False).set_index("player_id")
     return d.assign(attempts=d["dropbacks"] - d["sacks"])  # nflverse pass attempts count sacks
-
-
-def game_label(g, names: dict[str, str]) -> str:
-    return f"{names.get(g.away_team, g.away_team)} v {names.get(g.home_team, g.home_team)}"
 
 
 def result_text(g) -> str:

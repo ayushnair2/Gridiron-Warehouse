@@ -23,6 +23,8 @@ SITUATIONS = [
     ("score", "within 8", "Score within 8"), ("score", "ahead by 9+", "Ahead by 9+"),
     ("score", "behind by 9+", "Behind by 9+"),
 ]
+HEADINGS = {"down": "Down", "distance": "Yards to go", "red_zone": "Field position", "quarter": "Quarter",
+            "score": "Score"}
 PLAYER_ROLES = {"passing": "Passing", "rushing": "Rushing", "receiving": "Receiving"}
 TEAM_ROLES = {"offence": "Offence", "defence": "Defence"}
 PLAY_WORD = {"passing": "dropbacks", "rushing": "carries", "receiving": "targets",
@@ -58,48 +60,87 @@ def compare(splits: pd.DataFrame, entity: str, role: str, entity_id: str) -> pd.
     return out.reindex([k for k in labels.index if k in out.index])
 
 
+def grouped(t: pd.DataFrame, better: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The table as printed, a heading above each kind of situation, and which cells are bold.
+
+    `edge` is the EPA gap turned so that right is better: a defence wants a negative one.
+    A split under SMALL plays has no bar, or one wild afternoon would set the scale.
+    """
+    def text(v, fmt):
+        return "–" if pd.isna(v) else format(v, fmt)
+    blank = dict.fromkeys(["plays", "epa_play", "epa_play_diff", "success", "success_diff", "cmp", "cmp_diff"], "")
+    rows = []
+    for split, group in t.groupby(level=0, sort=False):
+        rows.append({"situation": HEADINGS[split], **blank, "edge": None, "heading": True})
+        for r in group.to_dict("records"):
+            rows.append({"situation": r["situation"], "plays": f"{r['plays']:,.0f}{'*' if r['plays'] < SMALL else ''}",
+                         "epa_play": text(r["epa_play"], ".3f"), "epa_play_diff": text(r["epa_play_diff"], "+z.3f"),
+                         "success": text(r["success"], ".1f"), "success_diff": text(r["success_diff"], "+z.1f"),
+                         "cmp": text(r["cmp"], ".1f"), "cmp_diff": text(r["cmp_diff"], "+z.1f"),
+                         "edge": better * r["epa_play_diff"] if r["plays"] >= SMALL else None, "heading": False})
+    out = pd.DataFrame(rows)
+    out["edge"] = out["edge"].astype(float)
+    return out, out[["heading"]].rename(columns={"heading": "situation"})
+
+
 def render(splits: pd.DataFrame, entity: str, role: str, entity_id: str, season: int) -> None:
     t = compare(splits, entity, role, entity_id)
     if t.empty:
-        st.info(f"No situational splits for {season}.")
+        ui.note(f"No situational splits for {season}.")
         return
-    cols = [Col("situation", "Situation", left=True),
-            Col("plays", PLAY_WORD[role].capitalize(), lambda v: f"{v:,.0f}{'*' if v < SMALL else ''}"),
-            Col("epa_play", "EPA/play", ".3f"), Col("epa_play_diff", "vs league", "+.3f"),
-            Col("success", "Success %", ".1f"), Col("success_diff", "vs league", "+.1f")]
+    defence = role == "defence"
+    rows, bold = grouped(t, -1 if defence else 1)
+    cols = [Col("situation", "Situation", left=True, phone=True), Col("plays", PLAY_WORD[role].capitalize(), phone=True),
+            Col("epa_play", "EPA/play", phone=True), Col("epa_play_diff", "vs league", phone=True),
+            Col("edge", "← worse, better →", kind="div"),
+            Col("success", "Success %"), Col("success_diff", "vs league")]
     if role != "rushing":
-        cols += [Col("cmp", "Cmp %", ".1f"), Col("cmp_diff", "vs league", "+.1f")]
-    ui.table(t.reset_index(drop=True), cols)
-    who = f"all {TEAM_ROLES[role].lower()}s" if entity == "team" else f"all {PLAY_WORD[role]}"
-    # escaped: a leading asterisk would turn the caption into a bullet
-    few = f"\\* under {SMALL} {PLAY_WORD[role]}. " if (t["plays"] < SMALL).any() else ""
-    st.caption(
-        few + "Small samples are noisy: a few big plays can decide a split, so read these as what happened, "
-        f"not as a lasting trait. League = {who} that season, total over total. Success = a play with positive EPA. "
-        + ("Defence rows are what the opponents did, so below the league is better. " if role == "defence" else "")
-        + ("Completion % leaves out sacks. " if role not in ("rushing", "receiving") else "")
-        + "Regular season; spikes and kneels left out.")
+        cols += [Col("cmp", "Cmp %"), Col("cmp_diff", "vs league")]
+    table, reading = st.columns([68, 32])
+    with table:
+        ui.section({**PLAYER_ROLES, **TEAM_ROLES}[role] + " by situation", "bar = [[EPA per play]] against the league")
+        ui.table(rows, cols, bold=bold)
+    with reading:
+        ui.section("Reading the splits")
+        big = rows.dropna(subset=["edge"])
+        if len(big) > 1:
+            ends = [("Best situation", big.loc[big["edge"].idxmax()]), ("Worst situation", big.loc[big["edge"].idxmin()])]
+            ui.stat_tiles([(label, r["situation"], f"{r['epa_play_diff']} EPA a play against the league, on "
+                            f"{r['plays']} {PLAY_WORD[role]}") for label, r in ends])
+        who = f"all {TEAM_ROLES[role].lower()}s" if entity == "team" else f"all {PLAY_WORD[role]}"
+        ui.note("Defence rows are what the opponents did, so below the league is better. The bars are turned to match: "
+                "**right, in blue, is better than the league**; left, in orange, is worse." if defence else
+                "**Bars to the right, in blue, are better than the league**; to the left, in orange, worse.")
+        ui.note(
+            (f"* under {SMALL} {PLAY_WORD[role]}, so no bar. " if (t["plays"] < SMALL).any() else "")
+            + "Small samples are noisy: a few big plays can decide a split, so read these as what happened, "
+            "not as a lasting trait.")
+        ui.note(
+            f"League = {who} that season, total over total. [[Success|success]] = a play with positive EPA. "
+            + ("Completion % leaves out sacks. " if role not in ("rushing", "receiving") else "")
+            + "Regular season; spikes and kneels left out.")
 
 
-def render_player(splits: pd.DataFrame, player_id: str, season: int) -> None:
+def render_player(splits: pd.DataFrame, player_id: str, season: int, slot=st) -> None:
+    """`slot` is where the role control goes, for a player with more than one."""
     if splits.empty:
-        st.info(f"Situational splits for {season} aren't in the data loaded here yet.")
+        ui.note(f"Situational splits for {season} aren't in the data loaded here yet.")
         return
     roles = roles_of(splits, player_id)
     if not roles:
-        st.info(f"No splits for {season}: they need at least 20 dropbacks, carries or targets in the season.")
+        ui.note(f"No splits for {season}: they need at least 20 dropbacks, carries or targets in the season.")
         return
     role = roles[0]
     if len(roles) > 1:
-        role = st.segmented_control("Role", roles, default=roles[0], required=True,
-                                    format_func=PLAYER_ROLES.get, key=f"sit_role_{player_id}_{season}")
+        role = slot.segmented_control("Plays", roles, default=roles[0], required=True,
+                                      format_func=PLAYER_ROLES.get, key=f"sit_role_{player_id}_{season}")
     render(splits, "player", role, player_id, season)
 
 
 def render_team(splits: pd.DataFrame, team: str, season: int) -> None:
     if splits.empty:
-        st.info(f"Situational splits for {season} aren't in the data loaded here yet.")
+        ui.note(f"Situational splits for {season} aren't in the data loaded here yet.")
         return
-    role = st.segmented_control("Side", list(TEAM_ROLES), default="offence", required=True,
+    role = st.segmented_control("Side of the ball", list(TEAM_ROLES), default="offence", required=True,
                                 format_func=TEAM_ROLES.get, key=f"sit_side_{team}")
     render(splits, "team", role, team, season)

@@ -76,7 +76,7 @@ def scatter(d: pd.DataFrame, x: str, y: str, x_title: str, y_title: str, color: 
     """
     mx, my = d[x].median(), d[y].median()
     xs = alt.X(f"{x}:Q", title=x_title, scale=alt.Scale(zero=False, nice=True),
-               axis=alt.Axis(grid=True, labelOverlap="greedy", labelFlush=True))
+               axis=alt.Axis(grid=True, labelOverlap="greedy", labelFlush=True, tickCount=alt.expr("ceil(width/110)")))
     ys = alt.Y(f"{y}:Q", title=y_title, scale=alt.Scale(zero=False, nice=True, reverse=reverse_y))
     base = alt.Chart(d)
     dots = base.mark_circle(size=100, opacity=1, stroke=theme.BG, strokeWidth=1.5).encode(
@@ -101,7 +101,8 @@ def trend(d: pd.DataFrame, x: str, y: str, series: str, order: list[str], x_titl
     d = d.reset_index(drop=True)  # frames concatenated per series share index values
     colors = alt.Scale(domain=order, range=SERIES[:len(order)])
     base = alt.Chart(d)
-    xs = alt.X(f"{x}:Q", title=x_title, axis=alt.Axis(tickMinStep=1, format="d"))
+    xs = alt.X(f"{x}:Q", title=x_title, scale=alt.Scale(domain=[int(d[x].min()), int(d[x].max())], nice=False),
+               axis=alt.Axis(tickMinStep=1, format="d", labelOverlap="parity"))
     ys = alt.Y(f"{y}:Q", title=y_title)
     # identity comes from the dash, the direct label and the page's legend, not colour alone
     lines = base.mark_line().encode(
@@ -112,7 +113,9 @@ def trend(d: pd.DataFrame, x: str, y: str, series: str, order: list[str], x_titl
     last = d.loc[d.groupby(series)[x].idxmax()].sort_values(y, ascending=False).copy()
     last["label_y"] = spread(last[y].tolist(), 0.08 * ((d[y].max() - d[y].min()) or 1))
     # labels in text ink; the line beside each carries the colour
+    # all at the right edge: a season that ended early would otherwise be named on top of a line
+    last["edge"] = d[x].max()
     labels = alt.Chart(last).mark_text(align="left", dx=8, color=theme.TEXT).encode(
-        x=f"{x}:Q", y="label_y:Q", text=f"{series}:N")
+        x="edge:Q", y="label_y:Q", text=f"{series}:N")
     zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=theme.AXIS).encode(y="y:Q")
     return (zero + lines + dots + labels).properties(height=height)

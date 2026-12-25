@@ -7,6 +7,7 @@ sys.modules first, so these tests need no Snowflake and no secrets.
 import re
 import sys
 import types
+from html import unescape
 from pathlib import Path
 
 import numpy as np
@@ -380,6 +381,13 @@ def _html(at) -> str:
     return " ".join(m.value for m in at.markdown)
 
 
+def _words(at) -> str:
+    """The text a visitor reads, notes and captions included: no tags, no hidden definitions."""
+    text = " ".join([m.value for m in at.markdown if "<style>" not in m.value] + [c.value for c in at.caption])
+    text = re.sub(r'<span class="gw-tip".*?</span>', "", text)
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", text)).replace("**", "").split())
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_every_page_renders(run_app, page):
     at = run_app(page, params={"player": ALLEN})
@@ -419,7 +427,7 @@ def test_player_page_header_percentiles_projection_and_coverage(run_app):
     html = _html(at)
     assert "Josh Allen" in html and "Buffalo Bills" in html and ">17<" in html  # jersey badge
     assert "3,400" in html  # pass yards tile from the season totals
-    captions = " ".join(c.value for c in at.caption)
+    captions = _words(at)
     assert "qualified QBs" in captions and "14 attempts per team game" in captions
     assert "misses no games" in captions
     # the measured coverage for this position, not a range over all of them
@@ -431,9 +439,9 @@ def test_player_with_one_game(run_app):
     at = run_app("views/player.py", {"player": ONE_GAME})
     assert not _errors(at), _errors(at)
     assert "1 game" in _html(at) and "1 games" not in _html(at)
-    captions = " ".join(c.value for c in at.caption)
+    captions = _words(at)
     assert "Below the qualifier" in captions
-    career = _html(at).split('class="gw-table"')[1]
+    career = _html(at).split("Career")[-1]
     assert career.count("<tr") == 2  # header + the one season
 
 
@@ -443,7 +451,7 @@ def test_traded_player_shows_both_teams_and_finishing_team(run_app):
     html = _html(at)
     assert "Baltimore Ravens" in html  # header: where he finished
     assert "played for GB, then BAL" in html
-    assert "<td class=\"l\">GB/BAL</td>" in _html(at)
+    assert re.search(r'<td class="l[^"]*">GB/BAL</td>', _html(at))
 
 
 def test_players_with_the_same_name_stay_separate(run_app):
@@ -492,7 +500,7 @@ def test_other_prediction_errors_are_not_disguised_as_missing_data(run_app):
 
 def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_app):
     at = run_app("views/projections.py")
-    captions = " ".join(c.value for c in at.caption)
+    captions = _words(at)
     assert "misses no games" in captions
     assert "only 65%–88% of the time" in captions
 
@@ -500,8 +508,8 @@ def test_projected_totals_state_the_no_missed_games_assumption_and_coverage(run_
 def test_mvp_race_warns_about_non_quarterback_estimates(run_app):
     at = run_app("views/awards.py")
     at.segmented_control(key="award").set_value("MVP").run()
-    assert any("quarterbacks and running backs only" in i.value for i in at.info)
-    assert any("Lamar Jackson, 2023" in c.value for c in at.caption)
+    assert "quarterbacks and running backs only" in _words(at)
+    assert "Lamar Jackson, 2023" in _words(at)
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -518,7 +526,7 @@ def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
     html = _html(at)
     assert "data updated" in html and "Dec 23, 2026 08:54 UTC" in html
     assert "Passing yards" in html and "Josh Allen" in html
-    assert "Model est." in html and "model estimates" in html
+    assert "MVP race" in html and "model estimates" in html
     # Passer 0 jumps in the last four weeks and must lead the risers
     risers = html.split("Rising")[1]
     assert re.search(r'player\?player=[^"]+"[^>]*>([^<]+)</a>', risers).group(1) == "Passer 0"
@@ -544,7 +552,7 @@ def test_teams_overview_labels_defence_as_allowed(run_app):
     at = run_app("views/teams.py")
     assert not _errors(at), _errors(at)
     html = _html(at)
-    assert "opponent's offensive EPA per play" in html
+    assert "offensive EPA per play in the same games (EPA allowed), so lower is better" in _words(at)
     assert html.count('href="teams?team=') == len(TEAM_CODES)
 
 
@@ -555,7 +563,7 @@ def test_team_page_has_tiles_trend_and_top_players(run_app):
     html = _html(at)
     assert "Defence EPA / play allowed" in html and "of 8" in html
     assert "Passer 0" in html  # KC players listed under their main team
-    assert any("allowed" in c.value for c in at.caption)
+    assert "allowed" in _words(at)
 
 
 def test_a_team_goes_by_its_name_of_the_season(run_app):
@@ -581,7 +589,7 @@ def test_compare_side_by_side_from_a_shared_link(run_app):
     assert not _errors(at), _errors(at)
     html = _html(at)
     assert "Josh Allen 2026" in html and "Josh Allen 2025" in html and "Passer 1 2026" in html
-    assert "<b>4,300</b>" in html  # best pass-yards cell in the row is bolded
+    assert "<b>▸4,300</b>" in html  # best pass-yards cell in the row is bolded
     assert at.query_params["p"] == [f"{ALLEN}:2026,{ALLEN}:2025,QB1:2026"]
 
 
@@ -598,14 +606,14 @@ def test_award_races_label_estimates_and_show_factors(run_app):
     html = _html(at)
     assert "percentages are model estimates" in html and "Model estimate" in html
     assert "EPA vs position" in html  # main factors column
-    assert any("Small sample" in w.value for w in at.warning)
+    assert "Small sample" in _words(at)
 
 
 def test_opoy_says_its_top_pick_is_right_less_often_than_the_older_model(run_app):
     at = run_app("views/awards.py")
     at.segmented_control(key="award").set_value("OPOY").run()
-    assert any("6 of 12 test seasons" in w.value and "managed 7" in w.value for w in at.warning)
-    assert any("managed 7" in c.value for c in run_app("views/methods.py").caption)
+    assert "6 of 12 test seasons. An older version managed 7." in _words(at)
+    assert "managed 7" in _words(run_app("views/methods.py"))
     assert "quarterbacks and running backs only" in _html(run_app("views/methods.py"))
 
 
@@ -618,9 +626,9 @@ def test_award_races_flag_a_snapshot_with_only_quarterbacks(run_app, monkeypatch
     monkeypatch.setattr(sys.modules[__name__], "_warehouse", qbs_only)
     at = run_app("views/awards.py")
     assert any("considered only quarterbacks" in i.value for i in at.info)
-    assert not any("running backs only" in i.value for i in at.info)
+    assert "running backs only" not in _words(at)
     methods = run_app("views/methods.py")  # old results never sit under the new rule
-    assert "running backs only" not in _html(methods) and not any("managed 7" in c.value for c in methods.caption)
+    assert "running backs only" not in _html(methods) and not "managed 7" in _words(methods)
 
 
 def test_methods_has_backtests_and_the_regression(run_app):
@@ -641,7 +649,7 @@ def test_search_answers_with_interpretation_headline_and_table(run_app):
     at = run_app("views/search.py", {"q": "most passing yards 2026"})
     assert not _errors(at), _errors(at)
     html = _html(at)
-    assert "Interpreted as: <b>Leaders · passing yards · 2026 regular season" in html
+    assert "Read as: Leaders · passing yards · 2026 regular season" in _words(at)
     assert "Josh Allen led the league in passing yards in 2026" in html
     assert 'class="gw-table"' in html
 
