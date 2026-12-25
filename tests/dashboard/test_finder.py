@@ -61,7 +61,7 @@ def test_the_example_question(games):
     assert r.rows[["player_name", "season", "passing_yards"]].values.tolist() == [
         ["Ann Arm", 2011, 400], ["Ann Arm", 2010, 350], ["Bo Ball", 2010, 350]]
     assert r.rows["rank"].tolist() == [1, 2, 2]  # a tie shares the better rank
-    assert F.title(q) == "QB games with 300+ pass yards and 3+ pass TDs"
+    assert F.title(q) == "QB games with 300+ pass yards and 3+ pass TDs since 2010"
     assert F.scope(q, r) == "Quarterbacks · 2010–2011 regular season"
 
 
@@ -104,6 +104,20 @@ def test_ranking_by_a_rate_needs_volume_and_says_so(games):
     assert "minimum 15 attempts" in F.scope(q, r)
     _, r = ask(games, who="QB", level="season", sort="completion_pct")
     assert r.rows.empty  # nobody here has 200 attempts
+
+
+def test_playoff_rates_need_less_volume_and_say_how_much(games):
+    games = games.assign(season_type="POST", dropbacks=60, completions=30, sacks=0)
+    q, r = ask(games, who="QB", level="season", type="POST", sort="completion_pct")
+    assert len(r.rows) and "minimum 50 attempts" in F.scope(q, r)  # a quarter of 200
+    q, r = ask(games, who="QB", level="career", type="POST", sort="completion_pct")
+    assert "minimum 150 attempts" in F.scope(q, r)
+
+
+def test_words_for_one_player_and_for_an_upper_limit(games):
+    q, r = ask(games, who="QB", player="00-0000001", f="completion_pct.lte.60,interceptions.lte.1")
+    assert F.scope(q, r).startswith("Ann Arm")
+    assert F.filter_text(q) == ["completion % of 60 or lower", "interceptions thrown of 1 or fewer"]
 
 
 def test_a_stat_that_was_not_recorded_is_left_out_never_zero(defenders):
@@ -153,3 +167,28 @@ def test_every_subject_describes_itself(who):
             t = F.title(F.Query(who=who, level=level, sort=key))
             assert t and "  " not in t and t == t.strip()
         assert s.is_rate == (s.floor is not None)
+
+
+@pytest.mark.parametrize("params, title", [
+    ({"level": "career"}, "Most pass yards since 1999"),
+    ({"level": "career", "from": "2010"}, "Most pass yards since 2010"),
+    ({"level": "career", "f": "passing_tds.gte.300"}, "Quarterbacks with 300+ pass TDs since 1999"),
+    ({"level": "game"}, "Most pass yards in a game"),
+    ({"level": "season", "to": "2005"}, "Most pass yards in a season from 1999 to 2005"),
+    ({"level": "season", "from": "2020", "to": "2020"}, "Most pass yards in a season in 2020"),
+    ({"level": "game", "type": "POST"}, "Most pass yards in a game in the playoffs"),
+    ({"level": "season", "sort": "completion_pct", "dir": "asc"}, "Lowest completion % in a season"),
+    ({"who": "K", "level": "game", "sort": "fg_long"}, "Longest field goal in a game"),
+    ({"who": "K", "level": "game", "f": "fg_long.gte.58"}, "Kicker games with a longest field goal of 58 or more")])
+def test_a_title_never_claims_seasons_it_does_not_cover(params, title):
+    assert F.title(F.parse(params)) == title
+
+
+@pytest.mark.parametrize("level", F.LEVELS)
+def test_ties_are_listed_by_name_however_the_text_is_stored(games, level):
+    tied = games.assign(passing_yards=300, position="QB", season=2010, season_type="REG").iloc[::-1]
+    coded = tied.assign(player_name=pd.Categorical(tied["player_name"], categories=["Cy Catch", "Bo Ball", "Ann Arm"]))
+    plain, stored = (F.run(F.Query(level=level), d).rows for d in (tied, coded))
+    assert plain["player_name"].astype(str).tolist() == stored["player_name"].astype(str).tolist()
+    for _, g in stored.groupby("rank"):
+        assert g["player_name"].astype(str).is_monotonic_increasing

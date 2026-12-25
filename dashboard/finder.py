@@ -64,6 +64,7 @@ OFFENCE = _stats(
     _rate("yards_per_catch", "Yards per catch", "receiving_yards", "receptions", ".1f", (4, 40, 250)),
     _rate("catch_pct", "Catch %", "receptions", "targets", ".1f", (6, 60, 400), 100),
     _count("scrimmage_yards", "Rush + receiving yards"), _count("total_tds", "Total TDs"),
+    _count("scrimmage_tds", "Rush + receiving TDs"),
     _count("epa", "Total EPA", fmt=".1f"),
     _rate("epa_per_play", "EPA per play", "epa", "plays", ".3f", (15, 200, 1500)),
 )
@@ -233,6 +234,8 @@ _DERIVED = {
                         lambda d: d["rushing_yards"].astype("int32") + d["receiving_yards"]),
     "total_tds": ("passing_tds", "rushing_tds", "receiving_tds",
                   lambda d: d["passing_tds"].astype("int32") + d["rushing_tds"] + d["receiving_tds"]),
+    "scrimmage_tds": ("rushing_tds", "receiving_tds",
+                      lambda d: d["rushing_tds"].astype("int32") + d["receiving_tds"]),
     "tackle_tries": ("tackles", "missed_tackles", lambda d: d["tackles"] + d["missed_tackles"]),
 }
 _INPUT_LABELS = {"attempts": "attempts", "carries": "carries", "receptions": "catches", "targets": "targets",
@@ -249,6 +252,15 @@ def _needs(stats: list[Stat]) -> list[str]:
 
 def recorded(stat: Stat, season: int) -> bool:
     return not any(a <= season <= b for a, b in stat.gaps)
+
+
+def floor(stat: Stat, q: Query) -> int:
+    """Least volume for a rate. A playoff run is a few games, so it needs a quarter (a season) or a
+    tenth (a career) of the regular-season volume."""
+    least = stat.floor[q.level]
+    if q.season_type != "POST":
+        return least
+    return max(2, round(least * {"season": 0.25, "career": 0.1}.get(q.level, 1)))
 
 
 def seasons_of(stat: Stat, first: int, last: int) -> list[int]:
@@ -342,7 +354,7 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None) -> Result:
     minimum = []
     for s in decisive:
         if s.is_rate:
-            least = s.floor[q.level]
+            least = floor(s, q)
             ok &= out[s.over[1]] >= least
             minimum.append(f"{least:,} {_INPUT_LABELS[s.over[1]]}")
     for key, op, v in q.filters:
@@ -350,6 +362,11 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None) -> Result:
     sort = stats[0]
     ok &= out[sort.key].notna()
     out = out[ok]
+    if isinstance(out["player_name"].dtype, pd.CategoricalDtype):
+        # text stored as codes sorts by code, which is the file's order: ties would be listed
+        # differently in the two data modes
+        names = out["player_name"].cat
+        out = out.assign(player_name=names.set_categories(sorted(names.categories)))
     out = out.sort_values([sort.key, "season" if "season" in out else "last_season", "player_name"],
                           ascending=[not q.descending, False, True], kind="stable")
     # rank on the printed value: two players both shown as 4.52 are tied to the reader
@@ -392,7 +409,12 @@ def filter_text(q: Query) -> list[str]:
     for key, op, v in q.filters:
         s = q.subject.stats[key]
         n = format(v, ",.0f") if v == int(v) else f"{v:g}"
-        out.append(f"{n}+ {_lower_label(s)}" if op == "gte" else f"{_lower_label(s)} of {n} or fewer")
+        if s.peak:
+            out.append(f"a {_lower_label(s)} of {n} or {'more' if op == 'gte' else 'less'}")
+        elif op == "gte":
+            out.append(f"{n}+ {_lower_label(s)}")
+        else:
+            out.append(f"{_lower_label(s)} of {n} or {'lower' if s.is_rate else 'fewer'}")
     return out
 
 
@@ -401,25 +423,41 @@ def _lower_label(s: Stat) -> str:
     return t if t.split()[0].isupper() or t.startswith(("QB", "EPA")) else t[0].lower() + t[1:]
 
 
+def _span(q: Query) -> str:
+    """ " in the playoffs since 2010": what narrows the games, when something does. A career list
+    always says where it starts, because some careers began before the data."""
+    if q.first == q.last:
+        when = f" in {q.first}"
+    elif q.last != 9999:
+        when = f" from {q.first} to {q.last}"
+    elif q.first != FIRST_SEASON or q.level == "career":
+        when = f" since {q.first}"
+    else:
+        when = ""
+    return (" in the playoffs" if q.season_type == "POST" else "") + when
+
+
 def title(q: Query) -> str:
-    """ "QB games with 300+ pass yards and 3+ pass TDs"."""
+    """ "QB games with 300+ pass yards and 3+ pass TDs since 2010"."""
     w, conds = q.subject, filter_text(q)
     noun = {"game": f"{w.one} games", "season": f"{w.one} seasons", "career": w.label}[q.level]
     text = noun[0].upper() + noun[1:]
     if conds:
-        return f"{text} with " + (", ".join(conds[:-1]) + " and " + conds[-1] if len(conds) > 1 else conds[0])
-    rate = q.sort_stat.is_rate or q.sort_stat.peak
+        conds = ", ".join(conds[:-1]) + " and " + conds[-1] if len(conds) > 1 else conds[0]
+        return f"{text} with {conds}{_span(q)}"
+    s = q.sort_stat
+    rate = s.is_rate or s.peak
     word = (("Highest" if rate else "Most") if q.descending else ("Lowest" if rate else "Fewest"))
-    when = {"game": "in a game", "season": "in a season", "career": "since 1999"}[q.level]
-    if q.sort_stat.peak and q.descending:
-        word = ""  # "Longest field goal" already says it
-    return f"{word} {_lower_label(q.sort_stat) if word else q.sort_stat.label} {when}".strip()
+    # "Longest field goal" already says it
+    lead = s.label if s.peak and q.descending else f"{word} {_lower_label(s)}"
+    return lead + {"game": " in a game", "season": " in a season", "career": ""}[q.level] + _span(q)
 
 
 def scope(q: Query, r: Result, names: dict[str, str] | None = None) -> str:
     """Everything that decided the rows besides the title: who, when, which games, least volume."""
     names = names or {}
-    parts = [q.subject.label, f"{years(*r.seasons)} {TYPES[q.season_type]}"]
+    who = str(r.rows["player_name"].iloc[0]) if q.player and len(r.rows) else q.subject.label
+    parts = [who, f"{years(*r.seasons)} {TYPES[q.season_type]}"]
     if q.team:
         parts.append(f"for the {names.get(q.team, q.team)}")
     if q.opponent:

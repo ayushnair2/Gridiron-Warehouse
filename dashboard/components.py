@@ -372,6 +372,7 @@ class Col:
     term: str | None = None
     define: bool = False
     full: float | None = None
+    href: str | None = None  # the df column holding this cell's link
 
 
 PHONE_COLUMNS = 4
@@ -397,7 +398,7 @@ def _bar_cell(v: float, lo: float, hi: float) -> str:
 
 def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
           links: pd.Series | None = None, swatches: pd.Series | None = None,
-          highlight: pd.Series | None = None, rank: bool = False, bold: pd.DataFrame | None = None,
+          highlight: pd.Series | None = None, rank: bool | pd.Series = False, bold: pd.DataFrame | None = None,
           phone_rows: int | None = None) -> None:
     """A dense HTML table, sorted by the caller.
 
@@ -409,8 +410,10 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
       prints the percentile beside the value
     - `swatches` (same index) holds pre-rendered team swatches for the first column
     - `phone_rows` is how many rows a phone shows before the tap
+    - `rank` numbers the rows; a Series (same index) gives the numbers, so ties can share one
     - `highlight` (same index) reverses a row; `bold` marks single cells
     """
+    ranks = rank if isinstance(rank, pd.Series) else pd.Series(range(1, len(df) + 1), index=df.index) if rank else None
     chosen = [i for i, c in enumerate(cols) if c.phone] or list(range(PHONE_COLUMNS))
     hidden = {i for i in range(1, len(cols)) if i not in chosen}
     if len(hidden) == 1:  # a button to reveal one column costs more than the column
@@ -424,7 +427,7 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
 
     def pair(a, b):
         return f'<span class="gw-pair"><span>{a}</span><span>{b}</span></span>'
-    head = ('<th class="rk">#</th>' if rank else "") + "".join(
+    head = ('<th class="rk">#</th>' if ranks is not None else "") + "".join(
         f'<th class="{cls(i, c)}">{pair(*map(escape, c.label.split("|"))) if c.kind == "pair" else define(c.label, c.term)}</th>' for i, c in enumerate(cols))
 
     def limits(c):
@@ -435,7 +438,7 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
     limits = {i: limits(c) for i, c in enumerate(cols) if c.kind in ("div", "bar")}
     rows = []
     for n, (idx, r) in enumerate(df.iterrows(), start=1):
-        cells = [f'<td class="rk">{n}</td>'] if rank else []
+        cells = [f'<td class="rk">{ranks[idx]}</td>'] if ranks is not None else []
         for i, c in enumerate(cols):
             v = r[c.key]
             style, extra, names = "", "", []
@@ -454,11 +457,16 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
                     text = f'<a href="{escape(links[idx])}" target="_self">{text}</a>'
                 if swatches is not None:
                     text = swatches.get(idx, "") + text
+            elif c.href and isinstance(r[c.href], str):
+                text = f'<a href="{escape(r[c.href])}" target="_self">{text}</a>'
             if pct is not None and c.key in pct.columns and pd.notna(pct.at[idx, c.key]):
                 p = pct.at[idx, c.key]
                 names.append("tinted")
                 style = f' style="background:{theme.tint(theme.pct_fill(p))}"'
                 extra = f'<span class="p">{int(round(p))}</span>'  # the cell's tint carries the side
+            elif pct is not None and c.key in pct.columns and pct[c.key].notna().any():
+                names.append("tinted")  # no percentile here: only keeps the value in line with the rest
+                extra = '<span class="p"></span>'
             if bold is not None and c.key in bold.columns and bool(bold.at[idx, c.key]):
                 text = f"<b>{text}</b>"
             cells.append(f'<td class="{cls(i, c, *names)}"{style}>{text}{extra}</td>')

@@ -196,6 +196,10 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 [data-testid="stMarkdownContainer"] a.gw-make {{ display: inline-block; font-size: {FS['xs']}px; font-weight: 400; text-transform: none; letter-spacing: 0;
   color: var(--text) !important; text-decoration: none; border: 1px solid {FIELD}; padding: 1px 8px; margin-left: 12px; white-space: nowrap; }}
 .gw-make-row a.gw-make {{ margin: 6px 0 10px; padding: 6px 12px; }}
+/* the same button beside a popover, which has no padding of its own */
+.st-key-share {{ padding: 0 var(--pad) 10px; gap: 10px !important; }}
+.st-key-share [data-testid="stElementContainer"] {{ padding: 0; }}
+.st-key-share .gw-make-row a.gw-make {{ margin: 0; }}
 .gw-section span.n {{ font-size: {FS['xs']}px; color: #B8B8B8; text-align: right; }}
 .gw-note {{ color: var(--text-2); font-size: {FS['xs']}px; padding: 2px 0 14px; max-width: 110ch; line-height: 1.55; }}
 .gw-note b {{ color: var(--text); }}

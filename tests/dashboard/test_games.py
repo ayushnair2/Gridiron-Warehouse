@@ -13,8 +13,7 @@ import gamepage as gp  # noqa: E402
 from test_app import APP, published, run_app  # noqa: E402, F401
 
 PAGE = "views/games.py"
-registered = pytest.mark.skipif("views/games.py" not in Path(APP).read_text(),
-                                reason="the Games page isn't in app.py")
+
 
 
 # --- play text --------------------------------------------------------------------
@@ -171,7 +170,6 @@ def _clean(at):
     assert not at.exception, [e.value for e in at.exception]
 
 
-@registered
 def test_page_lists_the_latest_week_and_filters_by_team(run_app):  # noqa: F811
     at = run_app(PAGE)
     _clean(at)
@@ -182,7 +180,6 @@ def test_page_lists_the_latest_week_and_filters_by_team(run_app):  # noqa: F811
     assert _html(at).count('href="games?game=2026_') == 14  # the team's whole season
 
 
-@registered
 def test_season_and_week_can_come_from_the_url(run_app):  # noqa: F811
     at = run_app(PAGE, {"season": "2025", "week": "3"})
     _clean(at)
@@ -192,7 +189,6 @@ def test_season_and_week_can_come_from_the_url(run_app):  # noqa: F811
     assert 'href="games?game=2026_14_' in _html(at)
 
 
-@registered
 def test_one_game(run_app):  # noqa: F811
     listed = _html(run_app(PAGE))
     game = "2026_14_" + listed.split("game=2026_14_")[1].split('"')[0]
@@ -208,7 +204,6 @@ def test_one_game(run_app):  # noqa: F811
     assert "First downs" in html
 
 
-@registered
 def test_a_phone_shows_completions_with_attempts(run_app, monkeypatch):  # noqa: F811
     import test_app
     real = test_app._warehouse
@@ -228,7 +223,6 @@ def test_a_phone_shows_completions_with_attempts(run_app, monkeypatch):  # noqa:
     assert '<td class="">43/62</td>' in box  # no "wide" class, which a phone hides
 
 
-@registered
 @pytest.mark.parametrize("game", ["<b>hax", "2026_14_XXX_YYY", "a" * 5000])
 def test_unknown_game_shows_the_list_and_never_echoes_the_url(run_app, game):  # noqa: F811
     at = run_app(PAGE, {"game": game})
@@ -239,14 +233,12 @@ def test_unknown_game_shows_the_list_and_never_echoes_the_url(run_app, game):  #
     assert "gw-slate" in everything
 
 
-@registered
 def test_empty_warehouse(run_app):  # noqa: F811
     at = run_app(PAGE, {"game": "2026_14_NYJ_BUF"}, empty=True)
     _clean(at)
     assert "No games" in at.info[0].value
 
 
-@registered
 def test_snapshot_mode_and_a_snapshot_older_than_game_pages(run_app, published, tmp_path):  # noqa: F811
     at = run_app(PAGE, snapshot_from=published)
     _clean(at)
@@ -264,7 +256,6 @@ def test_snapshot_mode_and_a_snapshot_older_than_game_pages(run_app, published, 
     assert "No games" in at.info[0].value
 
 
-@registered
 def test_a_game_without_play_by_play(run_app, monkeypatch):  # noqa: F811
     import test_app
     real = test_app._warehouse

@@ -29,7 +29,8 @@ def spread(values: list[float], gap: float) -> list[float]:
     return out
 
 
-def cumulative(d: pd.DataFrame, named: list[str], last: int, y_title: str, height: int = 300) -> alt.LayerChart:
+def cumulative(d: pd.DataFrame, named: list[str], last: int, y_title: str, height: int = 300,
+               fmt: str = ".0f") -> alt.LayerChart:
     """Running totals as step lines: `named` ids bright and labelled at the end (the first is
     the subject), the rest a grey field. Two names mean the subject against the best of the
     others, and the label says so. `d` has id, name, week and cum."""
@@ -46,7 +47,7 @@ def cumulative(d: pd.DataFrame, named: list[str], last: int, y_title: str, heigh
         strokeWidth=alt.condition("datum.lead", alt.value(3), alt.value(1.5)))
     ends = front[front["week"] == last].sort_values("cum", ascending=False)
     ends = ends.assign(at=spread(ends["cum"].tolist(), 0.075 * ((d["cum"].max() - d["cum"].min()) or 1)),
-                       text=[f"{n.split(' ', 1)[-1]} {v:.0f}" for n, v in zip(ends["name"], ends["cum"])])
+                       text=[f"{n.split(' ', 1)[-1]} {v:{fmt}}" for n, v in zip(ends["name"], ends["cum"])])
     if len(named) == 2 and len(ends) == 2:
         subject = ends.set_index("id").at[named[0], "cum"]
         ends["text"] = [t if i == named[0] else f"{'best' if v >= subject else 'next'}: {t}"
