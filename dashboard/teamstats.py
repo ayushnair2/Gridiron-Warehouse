@@ -23,10 +23,11 @@ def team_seasons(games: pd.DataFrame, season_type: str = "REG") -> pd.DataFrame:
     s["def_epa_play"] = s["def_epa"] / s["def_plays"]
     s["def_success"] = s["def_successes"] / s["def_plays"]
     s["net_epa_play"] = s["off_epa_play"] - s["def_epa_play"]
-    by = s.groupby("season")
-    s["off_rank"] = by["off_epa_play"].rank(ascending=False, method="min").astype(int)
-    s["def_rank"] = by["def_epa_play"].rank(ascending=True, method="min").astype(int)
-    s["net_rank"] = by["net_epa_play"].rank(ascending=False, method="min").astype(int)
+    # ranked as printed, to three decimals: two teams shown level share a place
+    level = s[["off_epa_play", "def_epa_play", "net_epa_play"]].round(3).groupby(s["season"])
+    s["off_rank"] = level["off_epa_play"].rank(ascending=False, method="min").astype(int)
+    s["def_rank"] = level["def_epa_play"].rank(ascending=True, method="min").astype(int)
+    s["net_rank"] = level["net_epa_play"].rank(ascending=False, method="min").astype(int)
     return s
 
 

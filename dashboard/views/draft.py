@@ -158,7 +158,7 @@ if view == "class":
             ("Most career value", value["value_text"], f"{value['player_name']}, {theme.ordinal(int(value['pick']))} pick"),
             ("Furthest below", worst["player_name"], f"{theme.ordinal(int(worst['pick']))} pick: value {worst['value_text']}, {worst['slot_value']:.0f} expected"),
             ("Never played", str(never), f"of {len(c)} picks")])
-        ui.section("Every pick", "above the line did better than the spot usually does", graphic=studio)
+        ui.section("Every pick", "above the line did better than the spot usually does", graphic=ui.graphic("draft", season=season, t="scatter"))
         st.altair_chart(class_chart(c), theme=None, width="stretch", key=f"dr_chart_{season}")
         st.markdown(charts.legend_html([(theme.POS, "above expected"), (theme.NEG, "below expected"), (theme.TEXT, "expected at that pick")]),
                     unsafe_allow_html=True)

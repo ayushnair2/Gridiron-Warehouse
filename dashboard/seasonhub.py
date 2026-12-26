@@ -334,10 +334,12 @@ def team_profile(team_games: pd.DataFrame, player_games: pd.DataFrame, games: pd
                 f"{side}_epa": s["total_epa"] / s["plays"], f"{side}_games": n}
     t = pd.DataFrame(out)
     for m in MEASURES:
-        t[f"off_{m.key}_rank"] = t[f"off_{m.key}"].rank(ascending=not m.up, method="min")
-        t[f"def_{m.key}_rank"] = t[f"def_{m.key}"].rank(ascending=m.up, method="min")
+        # ranked as printed: two teams shown level share a place
+        places = int(m.fmt[-2]) + 2 * m.fmt.endswith("%")
+        t[f"off_{m.key}_rank"] = t[f"off_{m.key}"].round(places).rank(ascending=not m.up, method="min")
+        t[f"def_{m.key}_rank"] = t[f"def_{m.key}"].round(places).rank(ascending=m.up, method="min")
     t["net"] = t["off_epa"] - t["def_epa"]
-    t["net_rank"] = t["net"].rank(ascending=False, method="min")
+    t["net_rank"] = t["net"].round(3).rank(ascending=False, method="min")
     return t
 
 

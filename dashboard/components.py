@@ -204,9 +204,12 @@ def _ranked(sub: str) -> str:
 
 
 def hero(items: list[tuple[str, str, str]]) -> None:
-    """(label, value, sub). The first is the page's headline figure, the rest support it."""
+    """(label, value, sub). The first is the page's headline figure, the rest support it. A number
+    never breaks across lines; a name does, or it would run off a phone."""
+    def kind(value):
+        return ' class="words"' if " " in value and value[0].isalpha() else ""
     _html('<div class="gw-hero gw-bleed">' + "".join(
-        f'<div><small>{define(label)}</small><strong>{escape(value)}</strong><em>{_ranked(sub)}</em></div>'
+        f'<div><small>{define(label)}</small><strong{kind(value)}>{escape(value)}</strong><em>{_ranked(sub)}</em></div>'
         for label, value, sub in items) + "</div>")
 
 

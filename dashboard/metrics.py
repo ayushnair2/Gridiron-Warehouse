@@ -134,7 +134,9 @@ def rank_text(row: pd.Series, column: str, reference: pd.DataFrame, group: str,
     """ "3rd of 29 QBs" for a qualified player; empty otherwise, since the player isn't in that group."""
     if not row.get("qualified", False) or reference.empty:
         return ""
-    r = rank_in(row[column], reference[column], higher_is_better)
+    # ranked as printed: two players shown level share a place
+    places = int(METRICS[column].fmt.strip("+,f").lstrip(".") or 0) if column in METRICS else 0
+    r = rank_in(round(row[column], places), reference[column].round(places), higher_is_better)
     if r is None:
         return ""
     suffix = "th" if 10 <= r % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(r % 10, "th")

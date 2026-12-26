@@ -210,3 +210,28 @@ def test_the_headline_figure_has_its_own_row_up_to_900px_and_never_wraps():
     narrow = theme.CSS.split("@media (max-width: 900px) {")[1].split("\n}")[0]
     assert ".gw-hero > div:first-child { grid-column: 1 / -1" in narrow
     assert "white-space: nowrap" in theme.CSS.split(".gw-hero strong {")[1].split("}")[0]
+
+
+def test_a_headline_name_wraps_on_a_phone_and_a_number_never_does(monkeypatch):
+    html = _markup(monkeypatch, lambda: ui.hero([("Best record", "San Francisco 49ers", ""), ("Net", "+0.101", ""),
+                                                 ("Made", "8 of 12", ""), ("Record", "14–3", "")]))
+    assert '<strong class="words">San Francisco 49ers' in html
+    assert "<strong>+0.101" in html and "<strong>14–3" in html and "<strong>8 of 12" in html
+    assert "white-space: normal" in theme.CSS.split(".gw-hero strong.words {")[1].split("}")[0]
+
+
+def test_departed_visitors_are_not_kept_for_long():
+    import tomllib
+    config = tomllib.loads((ROOT / ".streamlit/config.toml").read_text())
+    assert config["server"]["disconnectedSessionTTL"] <= 30  # each one holds 2-3 MB
+
+
+def test_places_are_given_by_the_printed_value():
+    import teamstats
+    g = pd.DataFrame([{"season": 2024, "team": t, "season_type": "REG", "game_id": f"g{i}", "plays": 1000, "total_epa": e, "success_rate": 0.5,
+                       "def_plays": 1000, "def_epa": 0.0, "def_success_rate": 0.5}
+                      for i, (t, e) in enumerate((("AA", 100.4), ("BB", 100.1), ("CC", 90.0)))])
+    s = teamstats.team_seasons(g).set_index("team")
+    assert s["net_rank"].to_dict() == {"AA": 1, "BB": 1, "CC": 3}  # both print +0.100
+    ref = pd.DataFrame({"total_epa": [50.04, 50.01, 40.0], "qualified": True})
+    assert [metrics.rank_text(r, "total_epa", ref, "QB") for _, r in ref.iterrows()] == ["1st of 3 QBs", "1st of 3 QBs", "3rd of 3 QBs"]

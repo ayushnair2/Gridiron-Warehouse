@@ -233,6 +233,7 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 .gw-hero > div:first-child {{ border-left: 0; }}
 .gw-hero small {{ display: block; font-size: {FS['xs']}px; color: var(--text-2); }}
 .gw-hero strong {{ display: block; font-size: {FS['xl']}px; line-height: 1.25; font-weight: 700; white-space: nowrap; }}
+.gw-hero strong.words {{ white-space: normal; overflow-wrap: break-word; }}
 .gw-hero > div:first-child strong {{ font-size: {FS['hero']}px; line-height: 1.1; letter-spacing: -.02em; }}
 .gw-hero em {{ font-style: normal; font-size: {FS['xs']}px; color: var(--text-2); }}
 .gw-hero em b {{ color: var(--text); }}
@@ -392,6 +393,10 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   .st-key-bar {{ padding-right: 0; }}
 }}
 @media (max-width: 640px) {{
+  /* room for a thumb: buttons in pane headers, and the names that open a row */
+  [data-testid="stMarkdownContainer"] .gw-section a.gw-make {{ padding: 7px 12px; }}
+  .gw-table td.stick a {{ display: inline-block; padding: 7px 0; margin: -7px 0; }}
+  .gw-section span.n a, .gw-note a {{ padding-block: 6px; }}
   :root {{ --pad: 14px; }}
   [data-testid="stColumn"] {{ border-left: 0; flex: 1 1 100% !important; width: 100% !important; min-width: 100% !important; }}
   /* three or more inputs pair up instead of pushing the data off the screen */

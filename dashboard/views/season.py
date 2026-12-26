@@ -91,7 +91,7 @@ team_links = {t: ui.link("teams", team=t, season=season) for t in table["team"]}
 for box, (conference, rows) in zip(st.columns(2), table.groupby("conference")):
     with box:
         ui.section(f"{conference} standings", "regular season" if done or len(post) else f"through {through}",
-                   graphic="" if len(post) else studio)
+                   graphic=ui.graphic("season", season=season, conf=conference))
         st.markdown(hub.standings_html(rows, name, team_links, swatches, ui.define), unsafe_allow_html=True)
 ui.note("W–L is wins and losses, with ties last when there are any. PF and PA are points for and against. Home, Div and Conf are records at "
         "home, against the team's own division and against its own conference."
