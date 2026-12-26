@@ -228,6 +228,27 @@ def test_a_wide_row_keeps_its_detail():
         assert not check(k, Spec(template="leaderboard", size="wide", rows=9)).shortened
 
 
+def test_a_detail_loses_whole_parts():
+    """ "GB · 16 g…" says less than "GB"."""
+    parts = ["LV/MIN", "Conference championship, 2016 v KC", "quarterback", "16 games"]
+    k = replace(BASE, rows=tuple(replace(r, detail=" · ".join(parts), extra=()) for r in BASE.rows))
+    for size, rows in itertools.product(model.SIZES, (3, 10, 15)):
+        drawn = check(k, Spec(template="leaderboard", size=size, rows=rows))
+        texts = [s for s, _ in drawn.texts]
+        assert not any("…" in s for s in texts)
+        got = [s for s in texts if "2016" in s]  # the year is on every row, whatever else had to go
+        assert len(got) == len([s for s in texts if s in {r.text for r in k.rows}])
+        whole = {" · ".join(p) for n in (1, 2, 3, 4) for p in itertools.combinations(parts, n)}
+        assert set(got) <= whole | {"Conference championship, 2016"}
+        assert bool(drawn.shortened) == any(s != " · ".join(parts) for s in got)
+
+
+def test_figures_in_a_sentence():
+    said = templates._said_after
+    assert said("Points against", "309") == "309 points against" and said("Pass TDs", "1") == "1 pass TD"
+    assert said("TFL", "12") == "12 TFL" and said("Tackles for loss", "1") == "1 tackles for loss" and said("EPA/play", "0.1") == "0.1 EPA/play"
+
+
 def test_versus_marks():
     f = lambda v, s=None: Figure("x", s or f"{v}", "", v)  # noqa: E731
     assert templates._better(f(2.0), f(1.0), False) == 0 and templates._better(f(2.0), f(1.0), True) == 1

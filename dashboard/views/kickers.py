@@ -233,10 +233,12 @@ def player(pid: str) -> None:
         ui.note("**Block = this kicker**, blue at or above the middle, orange below. " + POINTS_NOTE
                 + ("" if row["is_qualified"] else " This kicker isn't in the group shown."))
     with right:
-        ui.section("Week by week", "running points, qualified kickers behind")
         run = defence.running(log, season, [*ref["player_id"], pid], "points",
                               seasons[seasons["season"] == season].set_index("player_id")["player_name"].to_dict()) \
             if len(log) else log
+        drawn = len(run) and pid in set(run["id"]) and row["points"]
+        ui.section("Week by week", "running points, qualified kickers behind",
+                   graphic=ui.graphic("kicker", player=pid, season=season, t="trend") if drawn else "")
         if run.empty or pid not in set(run["id"]):
             ui.note("No game-by-game kicks are loaded for this season.")
         else:

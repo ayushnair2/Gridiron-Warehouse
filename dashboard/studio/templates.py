@@ -8,6 +8,7 @@ which is 1 on the 1080 square: nothing in a pane is under 22u and the accent mar
 
 import io
 import math
+import re
 from dataclasses import dataclass, replace
 
 import theme
@@ -18,6 +19,7 @@ from studio.model import CREDIT, SITE, SIZES, SUBTITLE_MAX, TITLE_MAX, Card, Con
 
 UNIT = {"square": 1.0, "wide": 1.12, "story": 1.12}
 MARGIN = {"square": 44, "wide": 52, "story": 48}
+YEAR = re.compile(r"\b(?:19|20)\d\d\b")
 MISSING = {"", "nan", "none", "nat", "<na>", "inf", "-inf"}
 
 
@@ -192,6 +194,33 @@ def _split_tie(k: Content, n: int) -> str:
     return f"+{tied:,} more tied for {theme.ordinal(k.rows[n - 1].rank)}" if tied else ""
 
 
+def _whole(c: Canvas, text: str, room: float, size: float) -> str:
+    """The parts of "RB · CAR · Week 13, 2008 @ GB" that fit, the last dropped first, so none is cut in the
+    middle. The one with the year goes last of all: it tells a player's two rows apart."""
+    text = whole = glyphs(text)
+    parts = text.split(" · ")
+    while len(parts) > 1 and width(" · ".join(parts), round(size)) > room:
+        undated = [i for i, part in enumerate(parts) if not YEAR.search(part)]
+        parts.pop(undated[-1] if undated else -1)
+    text = " · ".join(parts)
+    if width(text, round(size)) > room and (year := YEAR.search(text)):
+        text = text[:year.end()]  # without the opponent
+    if text != whole:
+        c.drawn.shortened.append(whole)
+    return text
+
+
+def _said_after(label: str, text) -> str:
+    """A figure in a line of text: "309 points against", "1 pass TD"."""
+    label, text = glyphs(label), said(text)
+    first = label.split()[0] if label else ""
+    if not any(x.isupper() for x in first[1:]):
+        label = label[:1].lower() + label[1:]
+    if text == "1" and label.endswith("s") and not label.endswith("ss"):
+        label = label[:-1]
+    return f"{text} {label}"
+
+
 def _bars(rows, lower_better: bool = False) -> str:
     """How bars from zero would read: "up", "both" sides of zero, or "" when they'd mislead or say nothing."""
     if lower_better:  # the best would have the shortest bar, and blue would mean worse
@@ -328,9 +357,9 @@ def _rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, extras: bool = T
             c.text(box.x1, across + ns * CAP / 2, texts[i], ns, color if kind != "both" else ink, True, "r")
             dy = ty + hi * CAP + under
             free = box.x1 - x_text - width(texts[i], ns, True) - 24 * u
-            line = glyphs(row.detail)
+            line = _whole(c, row.detail, free, 22 * u)
             for label, text in row.extra if labels else ():
-                more = f"{line} · {said(text)} {glyphs(label)}" if line else f"{said(text)} {glyphs(label)}"
+                more = " · ".join(filter(None, [line, _said_after(label, text)]))
                 if width(more, ds) > free:
                     break
                 line = more
@@ -343,8 +372,9 @@ def _rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, extras: bool = T
             c.swatch(x_text - sw - 14 * u, cy, sw, row.color)
             if lines2:
                 f = fit(row.name or "–", text_w, hi, 22 * u, True)
-                df = fit(row.detail, text_w, ds, 22 * u) if row.detail else None
-                block = f.height + (h * 0.13 + df.height if df else 0)
+                df = fit(_whole(c, row.detail, text_w, 22 * u), text_w, ds, 22 * u) if row.detail else None
+                # a "g" above and a "/" below reach into the space between
+                block = f.height + (max(h * 0.13, f.tail + 4 * u) + df.height if df else 0)
                 c.put(x_text, cy - block / 2, f)
                 if df:
                     c.put(x_text, cy + block / 2 - df.height, df, t.text2)
@@ -353,7 +383,7 @@ def _rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, extras: bool = T
                 c.mid(x_text, cy, f)
                 left = text_w - name_w - 18 * u
                 if row.detail and left > 60 * u:
-                    df = fit(row.detail, left, ds, 22 * u)
+                    df = fit(_whole(c, row.detail, left, 22 * u), left, ds, 22 * u)
                     c.text(x_text + name_w + 18 * u, cy + f.size * CAP / 2, df.lines[0], df.size, t.text2)
                     if df.cut:
                         c.drawn.shortened.append(df.cut)
@@ -381,9 +411,9 @@ def _tall_rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, r: float, g
         name = fit(row.name or "–", room - 44 * u, name_size * (1.12 if first and grow > 1 else 1), 24 * u, True, 2)
         num = fit(texts[i], room, num_size * (1.25 if first and grow > 1 else 1), 40 * u, True)
         ds = round(min(36 * u, r * 0.13))
-        line = glyphs(row.detail)
+        line = _whole(c, row.detail, room, 22 * u)
         for label, text in row.extra:
-            more = f"{line} · {said(text)} {glyphs(label)}" if line else f"{said(text)} {glyphs(label)}"
+            more = " · ".join(filter(None, [line, _said_after(label, text)]))
             if width(more, ds) > room:
                 break
             line = more

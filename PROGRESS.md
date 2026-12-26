@@ -809,12 +809,17 @@ sections. The new code was run against that snapshot with no errors.
 - Dropped RAW_DEV_TMP, RAW_DEV_FULL and ANALYTICS_DEV_FULL after listing them and finding no
   reference from any view, file or setting.
 
-# Progress — feature/redesign (2026-12-24)
+# Progress — feature/redesign (finished 2026-12-25)
 
-- Direction: dense analytics terminal on every page, through shared theme, components and
-  glossary. Pushed, not merged.
-- Critique 1 (an agent that built none of it, as a first-time visitor and as a recruiter) and an
-  independent code review: findings being fixed. Then critique 2, checks, after screenshots.
+- Dense analytics terminal on every page, through shared theme, components and glossary. Pushed
+  (`072810e`), not merged. 563 tests pass.
+- Two critiques by agents that built none of it, as a first-time visitor and as a recruiter, and an
+  independent code review. Worst findings, all fixed: Explorer crashed with one stat on both
+  axes; a generated sentence about least-used zones was false for 310 of 352 receivers; three
+  tests could no longer fail; the phone menu stayed open after choosing a page; award reasons
+  contradicted each other.
+- Declined: US spelling (the site uses British), moving the Super Bowl markers further apart.
+- Before and after screenshots: ~/Desktop/gridiron-shots/redesign.
 
 # Progress — feature/studio (started 2026-12-25)
 
@@ -835,8 +840,39 @@ sections. The new code was run against that snapshot with no errors.
   final scores.
 - dashboard/finder.py: one query engine for the Stat Finder, Records and the Studio.
 
+## Part 2: new views — done
+
+Stat Finder, Records, Defenders, Kickers, Season, Matchups, Draft, each with its own agent and files,
+then Search extended to all of them and the menu grouped (every page fits one phone screen).
+Checked by recomputing from the raw files: 319,780 defender games and 40,728 seasons, 14,869 kicker
+games, 893 team seasons and 30 varied queries, no mismatch.
+
+## Part 3: Graphics Studio — done
+
+dashboard/studio: model.py (what a graphic holds), sources.py (the same functions as the pages),
+draw.py and templates.py (Pillow, 8 templates, 3 sizes, dark and light), views/studio.py. The address
+holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
+
+## Part 4: limits and checks — done
+
+- Found while testing the second weekly load: nflverse changed the injury files' columns in 2025,
+  so every load after the first would have been refused. Every season gets the same columns now.
+- Memory: the first page walk peaked at 616 MB, and eight people making graphics then stalled the
+  server. Fixed: repeated text loaded as codes, freed memory handed back, big questions one at a
+  time, one game's plays read instead of a season's, departed visitors dropped after 10 seconds.
+- Reviewed by two agents that wrote none of it. Fixed: a dbt test that would have failed in week 1
+  of a new season, Search reading "no more than 5" as 6 or more and "0 interceptions" as any,
+  a target-share graphic that printed the team code as its number, headlines cut off on phones,
+  two ranking rules for the same table.
+
 ## Decisions to review
 
 1. nflverse licenses its compilation as CC BY 4.0, but snaps, coverage stats and draft careers
    originate at Pro Football Reference. Approximate Value (Draft page) is their own measure.
 2. FTN data (share-alike) isn't used, so nothing here has to be published as share-alike.
+3. A team's old code is used for old seasons everywhere (STL, SD, OAK); links keep today's.
+4. "Built by Ayush Nair" is on Home. Remove it in views/home.py if it shouldn't be.
+5. The app keeps a disconnected visitor for 10 seconds instead of Streamlit's 120.
+6. Merging: production RAW lacks the four new tables. The first run after the merge creates and
+   backfills them (about 2 minutes more, once); until it finishes the live site shows the old
+   snapshot, and the new pages say their data isn't loaded yet.

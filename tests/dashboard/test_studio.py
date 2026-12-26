@@ -327,6 +327,24 @@ def test_finder_games_and_seasons(studio):
     assert c.rows[0].text == "9" and c.rows[0].rank == c.rows[-1].rank == 1 and c.more_tied == (k["points"] == 9).sum() - 25
 
 
+def test_finder_says_how_far_a_running_season_has_got(studio):
+    one = studio.content("src=finder&who=QB&level=season&sort=passing_yards&from=2026&to=2026")
+    assert "2026 regular season through week 14" in one.scope and one.subtitle == "2026 regular season through week 14"
+    many = studio.content("src=finder&who=QB&level=season&sort=passing_yards")
+    assert many.scope.endswith("2026 through week 14") and "1999–2026 regular season" in many.scope
+    assert "week" not in studio.content("src=finder&who=QB&level=season&sort=passing_yards&to=2025").scope
+
+
+def test_a_search_answer_runs_its_query_once(studio, monkeypatch):
+    import finder
+    ran = []
+    real = finder.run
+    st.cache_resource.clear()
+    monkeypatch.setattr(finder, "run", lambda q, *a, **k: ran.append(q) or real(q, *a, **k))
+    c = studio.content("src=search&q=qb games with 200+ passing yards")
+    assert c.rows and len(ran) == len(set(ran)), ran
+
+
 def test_finder_states_its_filters_and_gaps(studio):
     c = studio.content("src=finder&who=LB&level=season&sort=tackles&f=tackles.gte.20&from=2004&to=2026")
     assert "20+ tackles" in c.scope and "2004–2026 regular season" in c.scope and "20+ tackles" in c.title
@@ -443,6 +461,22 @@ def test_season_records(studio):
     assert all(f"{want[r.name][2]:+.0f} points" in r.detail for r in c.rows)
 
 
+@pytest.mark.parametrize("scored", [True, False])
+def test_records_are_final_once_the_playoffs_start(studio, scored):
+    """The 2026 season isn't complete, but its regular season is over: one wild card game is played, or only scheduled."""
+    before = studio.content("src=season&season=2026")
+    assert before.subtitle.startswith("Through week 14") and "so far" in before.scope
+    games, ahead = studio.w.games(), studio.w.upcoming_games()
+    if scored:
+        card = games[games["season"] == 2026].iloc[:1].assign(game_id="2026_19_KC_BUF", week=19, season_type="POST", game_type="WC")
+        w = Changed(studio.w, games=pd.concat([games, card], ignore_index=True), upcoming_games=ahead.iloc[:0])
+    else:
+        w = Changed(studio.w, upcoming_games=ahead.iloc[:1].assign(game_id="2026_19_KC_BUF", week=19, game_type="WC"))
+    c = studio.sources.make(studio.spec("src=season&season=2026"), w).content
+    assert c.subtitle == "Regular season" and "so far" not in c.scope
+    assert [(r.name, r.text) for r in c.rows] == [(r.name, r.text) for r in before.rows]
+
+
 def test_matchup(studio):
     c = studio.content(QUERIES["matchup"])
     assert [k.name for k in c.versus] == ["Chiefs", "Bills"]
@@ -465,6 +499,10 @@ def test_draft(studio):
     check_ranking(c, dict(zip(now["player_name"], now["over"])), "+.0f")
     assert {(p.x, p.y) for p in c.scatter.points} == set(zip(now["pick"], now["career_value"].fillna(0)))
     assert "career value yet" in studio.refused("src=draft&season=2026")
+    worst = studio.content("src=search&q=worst draft picks 2018")
+    check_ranking(worst, dict(zip(now["player_name"], now["over"])), "+.0f", up=False)
+    assert f"{now['career_value'].isna().sum()} never played, counted as 0" in worst.scope
+    assert any(n.startswith("Career value =") for n in worst.notes) and any(n.startswith("Expected =") for n in worst.notes)
     old = d[d["slot_value"].notna()]
     built = studio.make("src=draft&team=KC&from=1985&to=2026")
     kc = old[old["team"] == "KC"]
@@ -514,6 +552,58 @@ def test_one_place_is_one_number(studio):
         studio.sources.KEEP = keep
     assert [(r.name, r.rank, r.text) for r in got["rows"]] == [("a", 1, "5.0"), ("b", 2, "4.0"), ("c", 2, "4.0"), ("d", 4, "3.0"), ("e", 4, "3.0")]
     assert (got["more_rows"], got["more_tied"], got["rows_lower_better"]) == (2, 2, False)
+
+
+class Changed:
+    """The warehouse with some frames swapped."""
+
+    def __init__(self, w, **frames):
+        self._w, self._frames = w, frames
+
+    def __getattr__(self, name):
+        return (lambda *_: self._frames[name]) if name in self._frames else getattr(self._w, name)
+
+
+def test_teams_that_print_alike_share_a_place(studio):
+    g = studio.w.team_games().copy()
+    # a hair apart: +0.0500 and +0.0499 a play, +0.0571 and +0.0570 a pass
+    g["total_epa"], g["def_epa"] = g["team"].map({"KC": 3.0, "BUF": 2.998}).fillna(1.0), 0.6
+    g["pass_epa"] = g["team"].map({"KC": 2.0, "BUF": 1.999}).fillna(1.0)
+    w = Changed(studio.w, team_games=g)
+    for code in ("KC", "BUF"):
+        got = {f.label: f for f in studio.sources.make(studio.spec(f"src=teams&team={code}&season=2026"), w).content.card.figures}
+        assert (got["Net EPA per play"].text, got["Net EPA per play"].note) == ("+0.040", "1st of 8 teams")
+        assert (got["Offence EPA per play"].text, got["Offence EPA per play"].note) == ("+0.050", "1st of 8")
+        assert got["Defence EPA allowed"].note == "1st of 8"
+    sides = studio.sources.make(studio.spec(QUERIES["matchup"]), w).content.versus
+    got = [next(f for f in s.figures if f.label == "Passing EPA/play") for s in sides]
+    assert [(f.text, f.note) for f in got] == [("+0.057", "1st of 8")] * 2
+    # the player side: two passers who both print 8.1 are level in a comparison
+    s = studio.w.season_table().copy()
+    pair = [("QB1", 8.149), ("QB2", 8.051)]
+    s.loc[(s["group"] == "QB") & (s["season"] == 2026), "sack_rate"] = 9.0
+    for pid, v in pair:
+        s.loc[(s["player_id"] == pid) & (s["season"] == 2026), "sack_rate"] = v
+    c = studio.sources.make(studio.spec("src=compare&p=QB1:2026,QB2:2026"), Changed(studio.w, season_table=s)).content
+    assert [(f.text, f.note) for k in c.versus for f in k.figures if f.label == "Sack %"] == [("8.1", "1st of 7")] * 2
+
+
+def test_every_card_leads_with_a_number(studio):
+    seen = 0
+    for query in [*QUERIES.values(), "src=search&q=mike williams lac target share 2026", "src=search&q=sammy moves target share 2026",
+                  "src=search&q=sammy moves depth of target 2026"]:
+        try:
+            card = studio.content(query).card
+        except studio.sources.NoGraphic:
+            continue
+        for k in filter(None, [card]):
+            seen += 1
+            assert re.fullmatch(r"[+-]?[\d,.]+%?", k.figures[0].text), (query, k.figures[0])
+            assert not any(re.search(r"^[A-Z]{2,3}(/|$)", f.text) for f in k.figures), query  # a team isn't a figure
+    assert seen >= 10
+    usage = studio.content("src=search&q=sammy moves target share 2026").card.figures[0]
+    assert (usage.label, usage.text) == ("Target share", "14.0%")
+    assert studio.content("src=search&q=sammy moves depth of target 2026").card.figures[0].text == "9.0"
 
 
 # --- the address ----------------------------------------------------------------------------------
@@ -574,7 +664,8 @@ def test_opens_with_the_stat_and_links_back(run_app):  # noqa: F811
     at = open_studio(run_app, QUERIES["leaders"])
     assert widget(at, "text_input", "Title").value == "Top QBs by EPA per dropback, 2026"
     assert 'href="explorer?season=2026&amp;pos=QB"' in _html(at)
-    assert at.query_params["t"] == ["leaderboard"] and "title" not in at.query_params
+    assert dict(at.query_params) == {k: [v] for k, v in parse_qsl(QUERIES["leaders"])}  # arriving adds no step for Back
+    assert at.code[0].value.endswith("&t=leaderboard")  # the link to copy names the template all the same
     offered = widget(at, "button_group", "Template").options
     assert [o.content if hasattr(o, "content") else o for o in offered] == ["Leaderboard", "Big stat", "Scatter"]
 
@@ -596,6 +687,39 @@ def test_settings_go_into_the_link_and_come_back(run_app):  # noqa: F811
     widget(again, "button", "Reset title and subtitle").click().run()
     assert widget(again, "text_input", "Title").value == "Top QBs by EPA per dropback, 2026" and "title" not in again.query_params
     assert again.query_params["size"] == ["story"]
+
+
+def test_another_address_resets_the_controls(run_app):  # noqa: F811
+    at = open_studio(run_app, QUERIES["leaders"])
+    first = dict(at.query_params)
+
+    def shows():
+        address = Studio(at).spec("&".join(f"{k}={v[0]}" for k, v in at.query_params.items()))
+        drawn = Studio(at).spec(urlsplit(at.code[0].value).query)
+        assert replace(drawn, template="") == replace(address, template="") and address.template in ("", drawn.template)
+        assert widget(at, "button_group", "Size").value == drawn.size and widget(at, "button_group", "Background").value == drawn.mode
+        assert widget(at, "text_input", "Title").value == (drawn.title or "Top QBs by EPA per dropback, 2026")
+        return drawn
+    widget(at, "button_group", "Size").set_value("wide").run()
+    widget(at, "text_input", "Title").set_value("Mine").run()
+    assert (shows().size, shows().title) == ("wide", "Mine")
+
+    def go_to(to):
+        for k in list(at.query_params):
+            del at.query_params[k]
+        for k, v in to.items():
+            at.query_params[k] = v
+    changed = dict(at.query_params)
+    go_to(first)
+    at.run()
+    assert (shows().size, shows().title) == ("square", "")
+    go_to(changed)
+    at.run()
+    assert (shows().size, shows().title) == ("wide", "Mine")
+    # and another graphic's address opens that graphic
+    go_to(dict(parse_qsl(QUERIES["awards"])))
+    at.run()
+    assert widget(at, "text_input", "Title").value == "MVP race, 2026" and widget(at, "button_group", "Size").value == "square"
 
 
 def test_a_new_template_brings_its_own_title_unless_edited(run_app):  # noqa: F811
@@ -630,7 +754,7 @@ def test_bad_links_on_the_page(run_app, query):  # noqa: F811
 
 def test_a_template_the_stat_cannot_fill_is_replaced(run_app):  # noqa: F811
     at = open_studio(run_app, QUERIES["leaders"] + "&t=map")
-    assert at.query_params["t"] == ["leaderboard"] and widget(at, "text_input", "Title").value.startswith("Top QBs")
+    assert at.code[0].value.endswith("&t=leaderboard") and widget(at, "text_input", "Title").value.startswith("Top QBs")
 
 
 def test_the_download_is_the_graphic(run_app):  # noqa: F811
@@ -662,7 +786,8 @@ PAGES = [("home", {}), ("explorer", {}), ("qb", {}), ("awards", {}), ("projectio
          ("search", {"q": "most passing yards 2026"}), ("search", {"q": "josh allen 2026"}), ("search", {"q": "best offense 2026"}),
          ("search", {"q": "josh allen third down 2026"}), ("search", {"q": "allen vs passer 1 2026"}),
          ("defenders", {}), ("defenders", {"player": RUSHER}), ("defenders", {"player": CORNER}), ("kickers", {}), ("kickers", {"player": KICKER}),
-         ("season", {}), ("season", {"season": "2025"}), ("matchup", {"game": "2026_15_KC_BUF"}), ("finder", {"who": "DL", "level": "season"}), ("records", {}), ("draft", {})]
+         ("season", {}), ("season", {"season": "2025"}), ("matchup", {"game": "2026_15_KC_BUF"}), ("finder", {"who": "DL", "level": "season"}), ("records", {}), ("draft", {}),
+         ("draft", {"view": "teams", "from": "1985"}), ("defenders", {"group": "DB", "by": "tackles", "who": "everyone", "team": "KC"})]
 
 
 @pytest.mark.parametrize("page,params", PAGES)
@@ -683,8 +808,29 @@ def test_buttons_draw_what_their_page_shows(run_app, page, params):  # noqa: F81
             code = asked.source == "teams" and page == "home"
             assert code or c.rows[0].name in words, (href, c.rows[0])
             assert c.rows[0].text.lstrip("+") in words, (href, c.rows[0])
+        if shown == "leaderboard" and page in ("season", "defenders", "kickers", "records", "draft") and "player" not in params:
+            same_rows(page, c, _html(at), href)
         if shown == "card":
             assert all(f.text in words for f in c.card.figures[:1]), href
+
+
+def same_rows(page, c, html, href):
+    """Every row of the page's table is a row of the graphic, and no row between them is missing."""
+    tables = []
+    for t in re.findall(r"<table.*?</table>", html, re.S):
+        t = re.sub(r'<span class="(?:p|gw-tip)".*?</span>', "", t, flags=re.S)
+        tables.append([" ".join(unescape(re.sub(r"<[^>]+>", " ", r)).split()) for r in re.findall(r"<tr.*?</tr>", t.partition("<tbody>")[2], re.S)])
+
+    def finds(row, line):
+        return row.name in line and row.text.lstrip("+") in [w.lstrip("+") for w in line.split()]
+    best = max(tables, key=lambda t: sum(any(finds(r, x) for r in c.rows) for x in t))
+    # a record's holders are printed above its table, and the standings have a line for each division
+    lines = [x for x in best if any(ch.isdigit() for ch in x)][:len(c.rows)]
+    assert lines, href
+    for x in lines:
+        assert any(finds(r, x) for r in c.rows), (href, x)
+    if page not in ("season", "records"):  # those two show a different part of the list, or another order
+        assert [next(i for i, r in enumerate(c.rows) if finds(r, x)) for x in lines] == list(range(len(lines))), href
 
 
 def test_a_filtered_leaderboard_stays_filtered(studio):

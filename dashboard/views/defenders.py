@@ -267,10 +267,12 @@ def player(pid: str) -> None:
                 notes.append(f"Listed in more than one group over the years; {season} counts as {names_g}.")
             ui.note(" ".join(notes))
     with right:
-        ui.section("Week by week", f"running {defence.lower(main)}" + (f", qualified {names_g} behind" if len(ref) else ""))
         run = defence.running(log, season, [*ref["player_id"], pid], main.key,
                               seasons[seasons["season"] == season].set_index("player_id")["player_name"].to_dict()) \
             if len(log) else log
+        drawn = len(run) and pid in set(run["id"]) and row[main.key]
+        ui.section("Week by week", f"running {defence.lower(main)}" + (f", qualified {names_g} behind" if len(ref) else ""),
+                   graphic=ui.graphic("defender", player=pid, season=season, t="trend") if drawn else "")
         if run.empty or pid not in set(run["id"]):
             ui.note("No game-by-game stats are loaded for this season.")
         elif not row[main.key]:

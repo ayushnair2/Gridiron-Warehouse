@@ -178,9 +178,8 @@ def _running(run: pd.DataFrame, named: list[str], y_title: str, fmt: str) -> Tre
 def _finder(a: dict, w, t: str) -> Built:
     teams = _Teams(w)
     q = finder.parse(a, teams.info.index)
-    games = _loaded(w.all_games(q.subject.table), "The all-seasons tables")
-    with w.ONE_AT_A_TIME:
-        r = finder.run(q, games, codes=w.codes_then())
+    _loaded(w.all_games(q.subject.table), "The all-seasons tables")
+    r = fu.answer(q).result  # the answer the Stat Finder, Records and Search keep: its first rows and the count of all
     if r.rows.empty:
         raise NoGraphic("Nothing matches these filters, so there is nothing to draw.")
     first = r.stats[0]
@@ -214,6 +213,9 @@ def _finder(a: dict, w, t: str) -> Built:
         return [(s.label, finder.value_text(s, x[s.key])) for s in more][:4]
     ranked = _ranked(rows, first.key, first.fmt, q.descending, (lambda x: when(x)) if q.player else lambda x: x["player_name"],
                      detail, lambda x: teams.color(str(x["team"]).split("/")[-1]), extra)
+    last = ranked["rows"][-1]
+    ranked |= {"more_rows": r.total - len(ranked["rows"]), "more_tied": int(rows["tied"].iloc[len(ranked["rows"]) - 1])
+               - sum(x.rank == last.rank for x in ranked["rows"])}
     title = finder.title(q)
     if q.player:
         title = f"{who}: {title if q.filters or title.split()[0].isupper() else title[0].lower() + title[1:]}"
@@ -221,10 +223,16 @@ def _finder(a: dict, w, t: str) -> Built:
     scope = finder.scope(q, r, names)
     if q.filters:
         scope += " · " + ", ".join(finder.filter_text(q))
+    # a season still being played is part of the span: say how far it has got
+    so_far = _season_words(w, r.seasons[1]).partition(" through ")[2] if q.season_type != "POST" else ""
+    span_ = f"{finder.years(*r.seasons)} {finder.TYPES[q.season_type]}"
+    if so_far and r.seasons[0] == r.seasons[1]:
+        scope, span_ = scope.replace(span_, f"{span_} through {so_far}"), f"{span_} through {so_far}"
+    elif so_far:
+        scope += f" · {r.seasons[1]} through {so_far}"
     notes = [g for g in r.gaps if g.startswith((*[f"{s.label}:" for s in r.stats if s.key in {first.key, *[f[0] for f in q.filters]}],))]
     if "epa" in first.key:
         notes.append(EPA_NOTE)
-    span_ = f"{finder.years(*r.seasons)} {finder.TYPES[q.season_type]}"
     c = Content(title, span_[0].upper() + span_[1:], scope, _updated(w), tuple(notes), first.label, **ranked,
                 file=_file(title))
     if q.player and q.level == "season" and len(rows) > 1:
@@ -961,7 +969,7 @@ def _specialist(a: dict, w, t: str, kicking: bool) -> Built:
     if len(log):
         names = seasons[seasons["season"] == season].set_index("player_id")["player_name"].to_dict()
         run = defence.running(log, season, [*ref["player_id"], pid], main.key, names)
-        if pid in set(run["id"]):
+        if pid in set(run["id"]) and row[main.key]:  # a line of zeros says nothing
             last = int(run["week"].max())
             best = run[(run["week"] == last) & (run["id"] != pid)].nlargest(1, "cum")["id"].tolist()
             trend = _running(run, [pid, *best], f"{main.label} so far", main.fmt)
@@ -993,11 +1001,14 @@ def _season(a: dict, w, t: str) -> Built:
     done = bool(d["is_complete"].all())
     ranked = _ranked(d.assign(share=d["win_pct"].round(6)), "share", ".6f", True, lambda r: teams.name(r["team"], season),
                      lambda r: f"{r['division']} · {r['diff']:+.0f} points", lambda r: teams.color(r["team"]),
-                     lambda r: [("For", f"{r['points_for']:.0f}"), ("Against", f"{r['points_against']:.0f}"), ("Division", r["division_record"])]
+                     lambda r: [("Points for", f"{r['points_for']:.0f}"), ("Points against", f"{r['points_against']:.0f}"),
+                                ("In the division", r["division_record"])]
                      + ([("Playoffs", r["exit"])] if isinstance(r["exit"], str) else []))
     said = d["record"].tolist()  # the record is what the pages print; its win % only orders the rows
     ranked["rows"] = tuple(replace(r, text=said[i]) for i, r in enumerate(ranked["rows"]))
-    won = hub.champion(hub.playoffs(season, played, ahead)) if len(played) else None
+    post = hub.playoffs(season, played, ahead) if len(played) else played
+    won = hub.champion(post) if len(post) else None
+    done = done or len(post) > 0  # playoffs scheduled or played: the records here are final
     sub = "Regular season" if done else f"Through {hub.progress(season, played, ahead)}" if len(played) else "Regular season so far"
     if won:
         sub = f"{teams.name(won['team'], season, 'team_nick')} beat the {teams.name(won['loser'], season, 'team_nick')} {won['score']} in {won['name']}"
@@ -1229,7 +1240,12 @@ def _search_board(x: search.Answer, w) -> Built:
     if x.kind == "specialist_seasons" and len(d) > 1:
         s = d.sort_values("season")
         trend, first = _by_season(b.title.split(":")[0], zip(s["season"], s[column]), b.label, b.fmt), "trend"
-    c = Content(b.title, b.scope.split(" · ")[1] if x.kind == "specialists" else "Regular season" if first else b.scope, b.scope, _updated(w), b.notes,
+    sub, scope, notes = b.scope.split(" · ")[1] if x.kind == "specialists" else "Regular season" if first else b.scope, b.scope, b.notes
+    if x.kind == "draft":
+        never = int(d["never"].sum())
+        sub, notes = "Career value against what the spot usually returns", DRAFT_NOTES
+        scope += f" · {never} never played, counted as 0" if never else ""
+    c = Content(b.title, sub, scope, _updated(w), notes,
                 b.label, **ranked, trend=trend, file=_file(b.title))
     return Built(c, "", "Search", first or "leaderboard")
 
@@ -1249,7 +1265,8 @@ def _division(built: Built, division: str) -> Built:
 def _search_leaders(x: search.Answer, w) -> Built:
     d, column, lowest = x.ranked
     teams, season = _Teams(w), int(x.links["season"])
-    label, fmt = next((label, fmt) for key, label, fmt in x.columns if key == column)
+    fmt = next(fmt for key, _, fmt in x.columns if key == column)
+    label = x.chart["title"][0].upper() + x.chart["title"][1:]  # the column's own heading has lost its capitals: "Passing tds"
     main = w.season_table()
     main = main[main["season"] == season].set_index("player_id")["team"]
     rate = column in search.RATES or column in search.USAGE_COLS or column.endswith("_pg")
@@ -1274,8 +1291,12 @@ def _usage(x: search.Answer, w) -> Built:
     r, teams = x.table.iloc[0], _Teams(w)
     season = int(r["season"])
     row = _row_of(_seasons(w), {"player": x.links["player"], "season": str(season)})
-    asked = [(key, label, fmt) for key, label, fmt in x.columns if key not in ("season", "teams")]
-    figures = tuple(Figure({"G": "Games with a target"}.get(label, label), say(r[key], fmt)) for key, label, fmt in asked)
+    # the stat asked about first: it is the one a single-number graphic draws
+    first = next((c for c, (label, _) in search.USAGE_COLS.items() if f" · {label} · " in x.interpretation[0]), "target_share")
+    asked = sorted(((key, label, fmt) for key, label, fmt in x.columns if key not in ("season", "teams", "teams_then")),
+                   key=lambda c: c[0] != first)
+    figures = tuple(Figure({"G": "Games with a target"}.get(label, label), say(r[key], fmt),
+                           value=None if pd.isna(r[key]) else float(r[key])) for key, label, fmt in asked)
     name, when = row["player_name"], _season_words(w, season)
     card = Card(name, f"{teams.name(row['last_team'], season)} · {_some(row['position'])} · {season}", figures,
                 teams.color(row["last_team"], True), _jersey(row["jersey_number"]))

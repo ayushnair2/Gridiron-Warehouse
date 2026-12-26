@@ -5,12 +5,11 @@ The numbers come from studio/sources.py, which reads what the stat's own page re
 here reaches them: a title is only drawn, and the line of filters under the graphic can't be edited.
 """
 
-import hashlib
 from dataclasses import replace
 from datetime import timedelta
 from html import escape
 from threading import BoundedSemaphore
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import streamlit as st
 
@@ -121,9 +120,24 @@ def _whole(spec: Spec) -> Spec:
 
 
 def _reset() -> None:
-    st.query_params.pop("title", None)
-    st.query_params.pop("sub", None)
-    st.session_state["gs_fresh"] = st.session_state.get("gs_fresh", 0) + 1  # new inputs, holding the data's words
+    st.session_state["gs_words"] = ("", "")  # new inputs, holding the data's own words
+
+
+def _controls_for(asked: Spec) -> tuple[Spec, int]:
+    """What the controls start from, and which set of them to draw.
+
+    A control keeps what was last chosen in it, whatever the address says, so an address this page
+    didn't write itself gets a new set. That can't cover the browser's Back button: Streamlit neither
+    runs the page then nor tells it the address has changed. The link under the picture is always
+    right, and the next change writes the address again."""
+    state = st.session_state
+    words, n = state.pop("gs_words", None), state.get("gs_set", 0)
+    if words is not None:
+        asked, n = replace(asked, title=words[0], subtitle=words[1]), n + 1
+    elif state.get("gs_drawn") != asked:
+        n += 1
+    state["gs_set"] = n
+    return asked, n
 
 
 def edit(asked: Spec) -> None:
@@ -137,15 +151,15 @@ def edit(asked: Spec) -> None:
         ui.note("[Start from another stat](studio)")
         return
     can = built.content.templates()
-    # a new stat gets new inputs; within one, a new template brings its own title
-    tag = hashlib.sha1(urlencode([("src", spec.source), *spec.args]).encode()).hexdigest()[:10]
+    address = spec
+    spec, tag = _controls_for(spec)
     preview, panel = st.columns([64, 36])  # the preview is first, so a phone has it above the controls
     with panel:
         ui.section("Look")
         with ui.controls("_look"):
             template = st.segmented_control("Template", can, default=spec.template, required=True, format_func=model.TEMPLATES.get,
-                                            key=f"gs_t_{tag}") if len(can) > 1 else spec.template
-            if template != spec.template:
+                                            key=f"gs_template_{tag}") if len(can) > 1 else spec.template
+            if template != address.template:
                 spec = replace(spec, template=template)
                 built = _content(spec.source, spec.args, spec.template, warehouse.data_version())
             c = built.content
@@ -158,10 +172,12 @@ def edit(asked: Spec) -> None:
             rows, held = spec.rows, len(c.rows)
             if template == "leaderboard" and held > model.ROWS[0]:
                 top = min(model.ROWS[1], held)
-                rows = st.slider("Rows", model.ROWS[0], top, min(max(spec.rows, model.ROWS[0]), top), key=f"gs_rows_{tag}")
+                start = min(max(spec.rows, model.ROWS[0]), top)
+                picked = st.slider("Rows", model.ROWS[0], top, start, key=f"gs_rows_{tag}")
+                rows = spec.rows if picked == start else picked  # a short list doesn't change what the address asks for
         ui.section("Words")
         own = {"title": model.clean(c.title, model.TITLE_MAX), "subtitle": model.clean(c.subtitle, model.SUBTITLE_MAX)}
-        key = f"{tag}_{template}_{st.session_state.get('gs_fresh', 0)}"
+        key = f"{tag}_{template}"  # a new template brings its own title
         with ui.controls("_words"):
             title = st.text_input("Title", spec.title or own["title"], max_chars=model.TITLE_MAX, key=f"gs_title_{key}")
             sub = st.text_input("Subtitle", spec.subtitle or own["subtitle"], max_chars=model.SUBTITLE_MAX, key=f"gs_sub_{key}")
@@ -170,8 +186,9 @@ def edit(asked: Spec) -> None:
             changed = {k: "" if v == own[k] else v for k, v in typed.items()}
             st.button("Reset title and subtitle", on_click=_reset, disabled=not any(changed.values()), key=f"gs_reset_{tag}")
     spec = replace(spec, template=template, size=size, mode=mode, accent=accent, rows=rows, **changed)
-    if spec.params() != st.query_params.to_dict():
+    if spec != address:  # arriving changes nothing: a rewritten address would be one more step for Back
         st.query_params.from_dict(spec.params())
+    st.session_state["gs_drawn"] = spec
 
     png, short = draw(spec)
     name, w, h = model.SIZES[spec.size]
@@ -181,7 +198,7 @@ def edit(asked: Spec) -> None:
             # a tall image at full width would push the rest of the page off the screen
             st.image(png, width={"square": 680, "story": 440}.get(spec.size, "stretch"))
         if short:
-            ui.note("Some text is too long for this size, so it ends in “…”. A larger size may fit it.")
+            ui.note("Some text is too long for this size, so part of it is left out. Another size may fit it.")
         with ui.controls("_save"):
             st.download_button("Download PNG", png, f"{c.file}-{spec.template}-{spec.size}.png", "image/png", on_click="ignore",
                                type="primary", width="stretch", key=f"gs_save_{tag}")
