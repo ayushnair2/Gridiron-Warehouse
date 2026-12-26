@@ -782,6 +782,7 @@ def _words(question: str) -> str:
     t = re.sub(r"(?:≥|>=)\s*(\d[\dp]*)", r" \1 plus ", t, flags=re.ASCII)
     t = re.sub(r"(?:≤|<=)\s*(\d[\dp]*)", r" \1 or fewer ", t, flags=re.ASCII)
     t = re.sub(r"(?<=\d)\s*\+", " plus ", t, flags=re.ASCII)
+    t = re.sub(r"\b(fg|field goal|xp|extra point|completion)s?\s*%", r"\1 percentage", t, flags=re.IGNORECASE)
     t = re.sub(r"\b((?:19|20)\d\d)\s*[-–—/]\s*((?:19|20)?\d\d)\b(\s+season\b)?", _year_pair, t, flags=re.ASCII)
     return re.sub(r"\s+", " ", normalize(t).replace("-", " ")).strip()
 
@@ -792,6 +793,8 @@ def _parse(question: str, ctx: Context) -> Answer:
     if len(question) > MAX_LEN:
         return _unsupported(f"That's longer than {MAX_LEN} characters; try a short question.")
     text = _words(question)
+    if re.fullmatch(r"(?:19|20)\d\d", text, re.ASCII):
+        text += " season"  # a year alone asks how that season went
     if not re.search(r"[a-z]", text):
         return _unsupported("I couldn't find any words to work with.")
     text = whole = re.sub(r"\btop ten\b", "top 10", text)
@@ -2283,7 +2286,9 @@ def _team_season(code, season, ctx, notes) -> Answer:
     t = ctx.team_seasons[(ctx.team_seasons["season"] == season) & (ctx.team_seasons["team"] == code)]
     notes.insert(0, f"Team season · {name} · {season} regular season")
     if t.empty:
-        return Answer("team_season", interpretation=notes, headline=f"No games for the {name} in {season}.")
+        first = ctx.team_seasons.loc[ctx.team_seasons["team"] == code, "season"].min()
+        began = f" They first played in {first:.0f}." if first > max(season, ctx.first_season) else ""
+        return Answer("team_season", interpretation=notes, headline=f"No games for the {name} in {season}.{began}")
     _note_names_then([code], season, ctx, notes)
     r = t.iloc[0]
     n_teams = int((ctx.team_seasons["season"] == season).sum())
@@ -2602,7 +2607,7 @@ def _game_table(g: pd.DataFrame, ctx: Context) -> pd.DataFrame:
         gap = int(r.home_score - r.away_score)
         winner = "Tie" if gap == 0 else f"{nick[r.home_team if gap > 0 else r.away_team]} by {abs(gap)}"
         out.append({"game_id": r.game_id, "stage": GAME_STAGES.get(r.game_type, f"Week {int(r.week)}"),
-                    "date": f"{pd.Timestamp(r.gameday):%Y-%m-%d}",
+                    "date": f"{pd.Timestamp(r.gameday):%-d %b %Y}",
                     # a Super Bowl's home team is only a designation
                     "matchup": f"{nick[r.away_team]} {'vs' if r.game_type == 'SB' else 'at'} {nick[r.home_team]}",
                     "score": f"{int(r.away_score)}–{int(r.home_score)}",
@@ -2640,8 +2645,8 @@ def _team_games(codes, season, playoffs, ctx, notes, coming=False) -> Answer:
                 away, home = (ctx.teams.at[nxt[c], "team_name"] for c in ("away_team", "home_team"))
                 notes = [f"Next game · {names[0]} and {names[1]}", *[x for x in notes if not x.startswith("no season given")]]
                 return Answer("games", interpretation=notes, links={**links, "season": int(nxt["season"])}, headline=(
-                    f"The {away} {'meet' if nxt['neutral'] else 'visit'} the {home} in {when} of {int(nxt['season'])}, on {pd.Timestamp(nxt['gameday']):%Y-%m-%d}."))
-            notes.append(f"they are due to play in {when} of {int(nxt['season'])}, on {pd.Timestamp(nxt['gameday']):%Y-%m-%d}: see the preview")
+                    f"The {away} {'meet' if nxt['neutral'] else 'visit'} the {home} in {when} of {int(nxt['season'])}, on {pd.Timestamp(nxt['gameday']):%-d %B %Y}."))
+            notes.append(f"they are due to play in {when} of {int(nxt['season'])}, on {pd.Timestamp(nxt['gameday']):%-d %B %Y}: see the preview")
     if coming:
         notes.append("no game to come between them is on the schedule loaded")
     notes.insert(0, f"Games · {names[0]} and {names[1]} · {season} season · "
@@ -2696,7 +2701,7 @@ def _super_bowl(season, ctx, notes) -> Answer:
     sides = sorted([(r["home_score"], r["home_team"]), (r["away_score"], r["away_team"])], reverse=True)
     codes = [c for _, c in sides]
     _note_names_then(codes, season, ctx, notes)
-    head = (f"Super Bowl of the {season} season, played {day:%Y-%m-%d}: "
+    head = (f"Super Bowl of the {season} season, played {day:%-d %B %Y}: "
             + ", ".join(f"{ctx.teams.at[c, 'team_name']} {int(score)}" for score, c in sides)
             + (" after overtime." if r["overtime"] else "."))
     return Answer("games", interpretation=notes, headline=head, table=_game_table(g, ctx), columns=GAME_COLUMNS,

@@ -437,7 +437,7 @@ def test_two_teams_list_their_games_with_playoffs(q):
 
 def test_two_teams_playoffs_only_and_a_single_game():
     a = ask("bills chiefs playoffs 2021")
-    assert len(a.table) == 1 and "(Divisional round, 2022-01-23): Chiefs 42, Bills 36 after overtime" in a.headline
+    assert len(a.table) == 1 and "(Divisional round, 23 Jan 2022): Chiefs 42, Bills 36 after overtime" in a.headline
     a = ask("chiefs eagles 2022")
     assert "Chiefs 38, Eagles 35" in a.headline and a.table.iloc[0]["matchup"] == "Chiefs vs Eagles"
 
@@ -456,7 +456,7 @@ def test_two_teams_without_a_season_use_the_last_one_they_met():
 @pytest.mark.parametrize("q", ["super bowl 2016", "who won the super bowl 2016", "2016 super bowl score"])
 def test_super_bowl_goes_by_season_and_says_so(q):
     a = ask(q)
-    assert "played 2017-02-05: New England Patriots 34, Atlanta Falcons 28 after overtime" in a.headline
+    assert "played 5 February 2017: New England Patriots 34, Atlanta Falcons 28 after overtime" in a.headline
     assert "belongs to the 2015 season" in interp(a) and a.links["game"] == "2016_21_NE_ATL"
 
 

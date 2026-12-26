@@ -463,7 +463,7 @@ def test_two_teams_with_a_game_to_come_offer_the_preview():
     assert a.kind == "games" and "Bills 38, Chiefs 20" in a.headline and a.links["matchup"] == "2026_17_BUF_KC" and "week 17 of 2026" in interp(a)
     assert ask("bills vs chiefs 2026").links["matchup"] == "2026_17_BUF_KC"  # none played yet this season
     assert "matchup" not in ask("bills vs chiefs 2021").links and "matchup" not in ask("bills vs rams").links
-    assert ask("bills chiefs next game").headline == "The Buffalo Bills visit the Kansas City Chiefs in week 17 of 2026, on 2027-01-03."
+    assert ask("bills chiefs next game").headline == "The Buffalo Bills visit the Kansas City Chiefs in week 17 of 2026, on 3 January 2027."
 
 
 @pytest.mark.parametrize("q", ["<script>alert(1)</script> most sacks 2021", "sacks'; drop table x; --", "²⁰²¹ sacks", "0 0 0 yard games", "+ + 300", "300+", "since", "since 2015",
@@ -662,3 +662,17 @@ def test_the_old_names_are_the_seeds():
 
 def test_a_missing_dataset_is_said_in_a_sentence():
     assert ask("20 sack seasons", BARE).headline == "Games since 1999 aren't in this data snapshot yet."
+
+
+def test_small_phrasings_people_really_type():
+    assert ask("2025").kind == ask("2025 season").kind == "season" and ask("2025").headline == ask("2025 season").headline
+    assert ask("fg% 2024").headline == ask("field goal percentage 2024").headline != ""
+    assert ask("fg% 2024").kind not in ("unsupported", "unknown_name")
+
+
+def test_dates_are_written_as_the_rest_of_the_site_writes_them():
+    import re
+    for q in ("super bowl 2016", "bills vs chiefs 2021"):
+        a = ask(q)
+        words = a.headline + " ".join(a.interpretation) + ("" if a.table is None else a.table.to_csv())
+        assert not re.search(r"\b(19|20)\d\d-\d\d-\d\d\b", words), q
