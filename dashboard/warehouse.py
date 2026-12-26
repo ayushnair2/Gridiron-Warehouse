@@ -173,26 +173,31 @@ class DataUnavailable(Exception):
     """A file the page needs couldn't be downloaded; app.py shows a message for it."""
 
 
-def _read_entry(key: str, whole: str) -> tuple[pd.DataFrame | None, bool]:
-    """(frame, came from a whole-dataset file) for a manifest key, or its fallback."""
+def _read_entry(key: str, whole: str, only: tuple[str, str] | None = None) -> tuple[pd.DataFrame | None, bool]:
+    """(frame, came from a whole-dataset file) for a manifest key, or its fallback. `only`, a
+    column and a value, reads just those rows and caches nothing."""
     m = snapshot_status().manifest
     if m is None:
         raise DataUnavailable("No data snapshot is available.")
     for k in dict.fromkeys((key, whole)):
         if k in m["files"]:
-            return _read_file(m["files"][k]["file"], m["files"][k]), k != key
+            entry = m["files"][k]
+            if only:
+                path = snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, entry)
+                return pd.read_parquet(path, filters=[(only[0], "==", only[1])]), k != key
+            return _read_file(entry["file"], entry), k != key
     return None, False
 
 
-def _from_snapshot(key: str, whole: str) -> tuple[pd.DataFrame | None, bool]:
+def _from_snapshot(key: str, whole: str, only: tuple[str, str] | None = None) -> tuple[pd.DataFrame | None, bool]:
     try:
-        return _read_entry(key, whole)
+        return _read_entry(key, whole, only)
     except (OSError, ValueError):
         # the release may have moved on since this server last looked, and dropped the file:
         # look again now, and give up only if the fresh manifest's file fails too
         _snapshot_status.clear()
         try:
-            return _read_entry(key, whole)
+            return _read_entry(key, whole, only)
         except (OSError, ValueError) as err:
             raise DataUnavailable(key) from err
 
@@ -305,7 +310,12 @@ def games() -> pd.DataFrame:
 
 def game_plays(season: int, game_id: str) -> pd.DataFrame:
     """Win probability by play for one game, in order."""
-    p = _optional("game_plays", season)
+    if SOURCE == "snapshot":
+        # a season of plays is 45,000 rows with their descriptions; a page needs about 180
+        p = _from_snapshot(f"game_plays/{int(season)}", "game_plays", ("GAME_ID", game_id))[0]
+        p = pd.DataFrame() if p is None else _lower(p)
+    else:
+        p = _optional("game_plays", season)
     return p if p.empty else p[p["game_id"] == game_id].sort_values("play_number").reset_index(drop=True)
 
 
