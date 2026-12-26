@@ -46,6 +46,15 @@ def current_week(games: pd.DataFrame) -> tuple[int, int]:
     return season, int(reg.loc[reg["season"] == season, "week"].max())
 
 
+def week_words(games: pd.DataFrame, upcoming: pd.DataFrame) -> str:
+    """How far the running season has got: "week 15", or "week 15 and part of week 16" when some of
+    the latest week's games (`upcoming`) are still to be played."""
+    season, week = current_week(games)
+    if upcoming.empty or not ((upcoming["season"] == season) & (upcoming["week"] == week)).any():
+        return f"week {week}"
+    return f"week {week - 1} and part of week {week}" if week > 1 else "part of week 1"
+
+
 def running_epa(weeks: pd.DataFrame, ids: list[str], last: int) -> pd.DataFrame:
     """Each player's EPA added up week by week: id, week and cum. A week not played adds nothing."""
     return (weeks[weeks["player_id"].isin(ids)]

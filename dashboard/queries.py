@@ -338,7 +338,7 @@ DATASETS = {
 # whole tables only some pages read: downloaded on first use, not at startup
 LAZY = {"receiver_usage", "similar_seasons", "all_player_games", "defender_games", "kicker_games",
         "defender_seasons", "kicker_seasons", "team_seasons", "award_winners", "draft_picks",
-        "upcoming_games", "injuries"}
+        "injuries"}
 
 # name -> (query, sort key). the sort, and rounding sums whose last bits vary between
 # builds, make an unchanged season export to the same bytes, so its file keeps its name and

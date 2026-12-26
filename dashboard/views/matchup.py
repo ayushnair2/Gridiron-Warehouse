@@ -12,7 +12,7 @@ import seasonhub as hub
 import theme
 from components import Col
 from warehouse import (data_version, defender_seasons, games, injuries, kicker_seasons, player_games, season_table,
-                       team_games, team_seasons, teams_in, upcoming_games)
+                       team_games, team_seasons, teams_in, upcoming_games, week_words)
 
 LEAD = "The games still to come. Open one to see where each team is strong and the other is weak."
 
@@ -49,7 +49,7 @@ requested = (st.query_params.get("game") or "").strip().upper()
 def averages_through() -> str:
     g = team_games()
     g = g[(g["season"] == season) & (g["season_type"] == "REG")]
-    return f"week {int(g['week'].max())}" if len(g) else ""
+    return week_words() if len(g) else ""
 
 
 def day_name(day) -> str:

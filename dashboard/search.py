@@ -429,7 +429,7 @@ class Context(Names):
     """Lookups built once from the loaded tables."""
 
     def __init__(self, seasons: pd.DataFrame, teams: pd.DataFrame, team_seasons: pd.DataFrame,
-                 current: tuple[int, int], loaders: Loaders = Loaders()):
+                 current: tuple[int, int], loaders: Loaders = Loaders(), week_words: str = ""):
         seasons = seasons.copy(deep=False)  # shares the cached table; only the new columns are its own
         for col in PER_GAME:
             seasons[f"{col}_pg"] = seasons[col] / seasons["games"].where(seasons["games"] > 0)
@@ -440,6 +440,7 @@ class Context(Names):
         self.teams = teams
         self.team_seasons = team_seasons
         self.current_season, self.current_week = current
+        self.week_words = week_words or f"week {current[1]}"
         self.loaders = loaders
         self.first_season = int(seasons["season"].min()) if not seasons.empty else current[0]
         latest = seasons.sort_values("season").groupby("player_id").tail(1).set_index("player_id")
@@ -2083,7 +2084,7 @@ def _season_or_current(season, ctx, notes):
 
 
 def _so_far(season, ctx):
-    return f" (through week {ctx.current_week})" if season == ctx.current_season else ""
+    return f" (through {ctx.week_words})" if season == ctx.current_season else ""
 
 
 def _leaders(stat, season, group, n, down, ctx, notes) -> Answer:

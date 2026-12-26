@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dashboard"))
 
@@ -58,3 +59,11 @@ def test_no_risers_before_there_are_two_spans():
     groups = pd.Series({"QB1": "QB"})
     weeks = pd.DataFrame({"player_id": ["QB1"] * 3, "week": [1, 2, 3], "team": "A", "plays": 35, "epa": 1.0})
     assert teamstats.risers(weeks, groups, last_week=3, window=4).empty
+
+
+@pytest.mark.parametrize("ahead, words", [([], "week 3"), ([4], "week 3"), ([3, 4], "week 2 and part of week 3")])
+def test_a_week_still_being_played_is_not_called_finished(ahead, words):
+    games = pd.DataFrame({"season": 2026, "season_type": "REG", "week": [1, 2, 3]})
+    upcoming = pd.DataFrame({"season": 2026, "week": pd.Series(ahead, dtype=int)})
+    assert teamstats.week_words(games, upcoming) == words
+    assert teamstats.week_words(games.head(1), upcoming.assign(week=1)) == ("part of week 1" if ahead else "week 1")

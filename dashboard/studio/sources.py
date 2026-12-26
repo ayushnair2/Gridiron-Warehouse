@@ -110,8 +110,7 @@ def _updated(w) -> str:
     g = w.team_games()
     if g.empty:
         return ""
-    season, week = teamstats.current_week(g)
-    return f"Data through week {week} of {season}"
+    return f"Data through {w.week_words()} of {teamstats.current_week(g)[0]}"
 
 
 def _season_words(w, season: int) -> str:
@@ -120,7 +119,7 @@ def _season_words(w, season: int) -> str:
     if len(g):
         now, week = teamstats.current_week(g)
         if season == now and week < 18 and not ((g["season"] == now) & (g["season_type"] == "POST")).any():
-            return f"{season} regular season through week {week}"
+            return f"{season} regular season through {w.week_words()}"
     return f"{season} regular season"
 
 
@@ -1154,8 +1153,9 @@ def search_context(version: str, _w) -> search.Context:
     """Name lookups over every season, built once per data version for the Search page and the Studio."""
     games = _w.team_games()
     return search.Context(_w.season_table(), _w.teams(), teamstats.team_seasons(games), teamstats.current_week(games),
+                          week_words=_w.week_words() if len(games) else "",
                           # large or rarely needed: search.py calls one only when a question needs it
-                          search.Loaders(splits=_w.splits, passing_zones=_w.passing_zones, receiver_usage=_w.receiver_usage,
+                          loaders=search.Loaders(splits=_w.splits, passing_zones=_w.passing_zones, receiver_usage=_w.receiver_usage,
                                          similar_seasons=_w.similar_seasons, games=_w.games,
                                          defender_seasons=_w.defender_seasons, kicker_seasons=_w.kicker_seasons,
                                          award_winners=_w.award_winners, team_records=_w.team_seasons,

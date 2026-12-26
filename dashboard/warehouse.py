@@ -498,8 +498,12 @@ def data_state() -> str:
     g = team_games()
     if g.empty:
         return ""
-    season, week = teamstats.current_week(g)
-    return f"{season} · week {week}"
+    return f"{teamstats.current_week(g)[0]} · {week_words()}"
+
+
+def week_words() -> str:
+    """ "week 15", or "week 15 and part of week 16": what every page and graphic says the data covers."""
+    return teamstats.week_words(team_games(), upcoming_games())
 
 
 def data_date() -> str:
@@ -508,6 +512,7 @@ def data_date() -> str:
         m = snapshot_status().manifest
         if m is None:
             return "No data loaded"
-        return f"Data through week {m['week']} of {m['season']}, exported {stamp(m['exported_at'])}"
+        through = f"week {m['week']}" if team_games().empty else week_words()
+        return f"Data through {through} of {m['season']}, exported {stamp(m['exported_at'])}"
     updated = last_updated()
     return "No data loaded" if updated is None else f"Data updated {stamp(updated)}"

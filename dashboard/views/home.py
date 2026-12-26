@@ -8,7 +8,7 @@ import components as ui
 import metrics
 import teamstats
 from components import Col
-from warehouse import latest_snapshot, player_weeks, season_table, team_games, teams
+from warehouse import latest_snapshot, player_weeks, season_table, team_games, teams, week_words
 
 RISER_WINDOW = 4
 BOARDS = [("passing_yards", "Passing yards", ",.0f"), ("rushing_yards", "Rushing yards", ",.0f"),
@@ -26,7 +26,7 @@ ui.page("NFL analytics since 1999",
         "([[EPA]]). Ask a question, find a player, or start with the leaders below.",
         "A portfolio project by Ayush Nair: nflverse play-by-play → Snowflake → dbt → this app. "
         f'<a href="methods" target="_self">How it\'s built</a> · <a href="{ui.REPO_URL}" target="_blank">Code</a><br>'
-        f"Now showing: the <b>{season}</b> regular season through <b>week {week}</b>")
+        f"Now showing: the <b>{season}</b> regular season through <b>{week_words()}</b>")
 
 seasons = season_table()
 index = metrics.player_index(seasons)

@@ -1016,3 +1016,23 @@ def test_freed_memory_is_handed_back_without_being_asked_too_often(monkeypatch, 
     assert len(calls) == 1
     warehouse.give_back_memory()
     assert len(calls) == 2
+
+
+def test_a_part_played_week_is_worded_the_same_everywhere(run_app, monkeypatch):
+    # one of the latest week's games is still to come: no page may call that week finished
+    real = extras
+
+    def part_played(games):
+        d = real(games)
+        d["upcoming_games"] = d["upcoming_games"].assign(WEEK=[14, 15, 16])
+        return d
+    monkeypatch.setattr(sys.modules[__name__], "extras", part_played)
+    says = "week 13 and part of week 14"
+    for page, params in (("views/home.py", {}), ("views/matchup.py", {"game": "2026_15_KC_BUF"}),
+                         ("views/search.py", {"q": "most passing yards 2026"})):
+        at = run_app(page, params)
+        assert not at.exception
+        words = _words(at).split("Words with a dotted")[0]
+        assert says in words, page
+        assert "through week 14" not in words, page
+    assert "week 13, and 4 of 5 games of week 14" in _words(run_app("views/season.py"))
