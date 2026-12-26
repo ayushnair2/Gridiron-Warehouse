@@ -676,3 +676,11 @@ def test_dates_are_written_as_the_rest_of_the_site_writes_them():
         a = ask(q)
         words = a.headline + " ".join(a.interpretation) + ("" if a.table is None else a.table.to_csv())
         assert not re.search(r"\b(19|20)\d\d-\d\d-\d\d\b", words), q
+
+
+def test_what_fans_call_a_team_and_a_kick():
+    for short, name in (("niners", "San Francisco 49ers"), ("bucs", "Tampa Bay Buccaneers"), ("pats", "New England Patriots"),
+                        ("jags", "Jacksonville Jaguars")):
+        assert ask(f"{short} 2024").interpretation[0].startswith(f"Team season · {name}")
+    assert ask("xp% 2024").headline == ask("extra point percentage 2024").headline
+    assert ask("xp% 2024").kind not in ("unsupported", "unknown_name")

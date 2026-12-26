@@ -124,6 +124,8 @@ OLD_NAMES = [("ARI", "St. Louis Cardinals", 1980, 1987), ("ARI", "Phoenix Cardin
              ("TEN", "Tennessee Oilers", 1997, 1998), ("WAS", "Washington Redskins", 1980, 2019), ("WAS", "Washington Football Team", 2020, 2021)]
 # the ones in use since the games start; only a draft question can mean an older one
 FORMER_NAMES = [(code, name, max(first, 1999), last) for code, name, first, last in OLD_NAMES if last >= 1999]
+# what fans call them, where it can mean only one team
+SHORT_NAMES = {"niners": "SF", "pats": "NE", "bucs": "TB", "jags": "JAX"}
 FORMER_SHORT = {"st louis": "LA", "san diego": "LAC", "oakland": "LV", "redskins": "WAS"}
 
 # award phrase -> its key. Three have a race this season (views/awards.py); past winners of all are held
@@ -458,6 +460,7 @@ class Context(Names):
         self.former = {normalize(name): code for code, name, _, _ in FORMER_NAMES} | FORMER_SHORT
         self.former = {word: code for word, code in self.former.items() if code in teams.index}
         self.team_words.update(self.former)
+        self.team_words.update({word: code for word, code in SHORT_NAMES.items() if code in teams.index})
 
     def load(self, name: str, *args) -> pd.DataFrame | None:
         """One optional dataset, or None if this snapshot doesn't have it."""
@@ -782,7 +785,8 @@ def _words(question: str) -> str:
     t = re.sub(r"(?:≥|>=)\s*(\d[\dp]*)", r" \1 plus ", t, flags=re.ASCII)
     t = re.sub(r"(?:≤|<=)\s*(\d[\dp]*)", r" \1 or fewer ", t, flags=re.ASCII)
     t = re.sub(r"(?<=\d)\s*\+", " plus ", t, flags=re.ASCII)
-    t = re.sub(r"\b(fg|field goal|xp|extra point|completion)s?\s*%", r"\1 percentage", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bxp(?=s?\s*%)", "extra point", t, flags=re.IGNORECASE)
+    t = re.sub(r"\b(fg|field goal|extra point|completion)s?\s*%", r"\1 percentage", t, flags=re.IGNORECASE)
     t = re.sub(r"\b((?:19|20)\d\d)\s*[-–—/]\s*((?:19|20)?\d\d)\b(\s+season\b)?", _year_pair, t, flags=re.ASCII)
     return re.sub(r"\s+", " ", normalize(t).replace("-", " ")).strip()
 
