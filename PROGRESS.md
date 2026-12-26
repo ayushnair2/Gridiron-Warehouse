@@ -891,9 +891,15 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 
 ## Not done
 
-- With part of a week played, Home, the top bar and Matchups say "through week 16" where Season says
-  "through week 15, and 1 of 16 games of week 16" (teamstats.current_week takes the latest week).
 - Browser Back after changing an input changes the address and not the page (Streamlit).
 - Comparing two defenders, punters, and three-way head-to-head graphics.
 - Commits from 64c9215 on are local: not pushed.
+
+## After the checks (2026-12-26)
+
+- A part-played week reads "week 15 and part of week 16" on every page and graphic.
+- Server time per page, warm: every page under 200 ms (game 401 -> 169 ms, Home 302 -> 160, Explorer 277 -> 119).
+  Altair checked each chart twice; the first round is off. Browser time comes on top.
+- Search reads a bare year, fg%, xp% and four team nicknames.
+- 1,442 pytest tests pass at 49e2630.
 
