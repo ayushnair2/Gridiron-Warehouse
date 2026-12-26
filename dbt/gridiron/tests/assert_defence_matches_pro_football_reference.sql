@@ -2,7 +2,9 @@
 -- sacks and interceptions agree on 99.8% of player-games or better, so 0.5% is the limit.
 -- tackles are re-scored during the week and the two pick that up at different times: up to 2.9%
 -- of a season's player-games differ, nearly all by one tackle. 2019 tackles are skipped: that
--- weekly file is 2% short of Pro Football Reference's own season totals, which match this mart
+-- weekly file is 2% short of Pro Football Reference's own season totals, which match this mart.
+-- corrections settle over a season (2023 stood at 5% in its first weeks), so tackles are checked on
+-- finished seasons, and sacks and interceptions once there are enough games to tell
 with pfr as (
 
     select p.gsis_id as player_id, d.*
@@ -20,5 +22,6 @@ select
 from pfr p
 left join {{ ref('fct_defender_game') }} g using (player_id, game_id)
 group by 1
-having greatest(sacks_off, interceptions_off) > 0.005
-    or (tackles_off > 0.035 and p.season <> 2019)
+having (greatest(sacks_off, interceptions_off) > 0.005 and count(*) >= 2000)
+    or (tackles_off > 0.035 and p.season <> 2019
+        and p.season in (select season from {{ ref('fct_team_season') }} where is_complete))

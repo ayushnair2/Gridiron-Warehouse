@@ -47,7 +47,8 @@ def suggest(q: finder.Query, key: str) -> tuple[str, float]:
 def _suggest(url: str, key: str, version: str, _q: finder.Query) -> tuple[str, float]:
     s = _q.subject.stats[key]
     op = "lte" if s.better < 0 else "gte"
-    values = finder.run(replace(_q, sort=key), warehouse.all_games(_q.subject.table)).rows[key].astype("float64")
+    with warehouse.ONE_AT_A_TIME:
+        values = finder.run(replace(_q, sort=key), warehouse.all_games(_q.subject.table)).rows[key].astype("float64")
     if values.empty:
         return op, 1.0
     v = float(values.quantile(0.1 if op == "lte" else 0.9, interpolation="lower"))

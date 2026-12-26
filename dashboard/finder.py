@@ -271,8 +271,9 @@ def _plays(games: pd.DataFrame, keep: pd.Series, positions: tuple[str, ...]) -> 
     """Games of the players mostly listed at these positions. A pass rusher can be a lineman one
     season and a linebacker the next, and a career total has to hold both."""
     d = games.loc[keep, ["player_id", "position"]]
-    share = d["position"].isin(positions).groupby(d["player_id"], observed=True).mean()
-    return games["player_id"].isin(share[share > 0.5].index)
+    here = d["position"].isin(positions).groupby(d["player_id"], observed=True)
+    share, latest = here.mean(), here.last()  # split evenly, the later listing decides
+    return games["player_id"].isin(share[(share > 0.5) | ((share == 0.5) & latest)].index)
 
 
 def _then(teams: pd.Series, seasons: pd.Series, codes: dict[tuple[str, int], str]) -> pd.Series:

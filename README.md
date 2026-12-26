@@ -611,7 +611,7 @@ staging schema, test there, then swap — would protect the failing model too.
 
 **Tackles and long careers can differ from other sites.** Tackles are counted by each stadium's
 crew and re-scored during the week. Of the longest passing, rushing and receiving careers since
-1999, 63–81% match Pro Football Reference exactly and 95% are within 14 yards. Before 2012 a
+1999, 63–74% match Pro Football Reference exactly. Before 2012 a
 defender's games are the ones with a recorded stat, because there are no snap counts to show
 the others. Punters aren't covered.
 

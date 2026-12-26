@@ -140,6 +140,12 @@ def test_a_career_keeps_the_seasons_a_player_was_listed_elsewhere(defenders):
     assert sorted(r.rows["season"]) == [2002, 2012]  # season lists use that season's position
 
 
+def test_a_career_split_evenly_between_two_groups_is_in_one_of_them(defenders):
+    d = defenders[defenders["player_id"] == "00-0000001"].head(2)  # a lineman in 2002, a linebacker in 2005
+    lists = {who: F.run(F.Query(who=who, level="career"), d).total for who in ("DL", "LB")}
+    assert lists == {"DL": 0, "LB": 1}  # the later listing
+
+
 def test_limit_keeps_the_full_count(games):
     _, r = ask(games, 1, who="QB")
     assert len(r.rows) == 1 and r.total == 5
