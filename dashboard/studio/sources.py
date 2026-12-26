@@ -19,6 +19,7 @@ import awardnotes
 import charts
 import defence
 import finder
+import finderui as fu
 import gamepage as gp
 import metrics
 import passingmap
@@ -178,7 +179,8 @@ def _finder(a: dict, w, t: str) -> Built:
     teams = _Teams(w)
     q = finder.parse(a, teams.info.index)
     games = _loaded(w.all_games(q.subject.table), "The all-seasons tables")
-    r = finder.run(q, games, codes=w.codes_then())
+    with w.ONE_AT_A_TIME:
+        r = finder.run(q, games, codes=w.codes_then())
     if r.rows.empty:
         raise NoGraphic("Nothing matches these filters, so there is nothing to draw.")
     first = r.stats[0]
@@ -1143,7 +1145,12 @@ def search_context(version: str, _w) -> search.Context:
     return search.Context(_w.season_table(), _w.teams(), teamstats.team_seasons(games), teamstats.current_week(games),
                           # large or rarely needed: search.py calls one only when a question needs it
                           search.Loaders(splits=_w.splits, passing_zones=_w.passing_zones, receiver_usage=_w.receiver_usage,
-                                         similar_seasons=_w.similar_seasons, games=_w.games))
+                                         similar_seasons=_w.similar_seasons, games=_w.games,
+                                         defender_seasons=_w.defender_seasons, kicker_seasons=_w.kicker_seasons,
+                                         award_winners=_w.award_winners, team_records=_w.team_seasons,
+                                         upcoming_games=_w.upcoming_games, draft_picks=_w.draft_picks,
+                                         find=lambda q: None if _w.all_games(q.subject.table).empty else fu.answer(q).result,
+                                         team_then=_w.team_then))
 
 
 def _search(a: dict, w, t: str) -> Built:
@@ -1160,12 +1167,14 @@ def _search(a: dict, w, t: str) -> Built:
 
 # what a search answer opens on, by its kind; the rest open on their content's best
 OPENS = {"player_seasons": "trend", "player_season": "card", "passing_map": "map", "split": "card", "team_season": "card",
-         "team_rank": "leaderboard"}
+         "team_rank": "leaderboard", "specialist": "card", "specialist_seasons": "trend"}
 
 
 def drawable(x: search.Answer) -> bool:
     """Whether the Studio can draw this answer: it has numbers, and they belong to one thing."""
     if x.kind in ("ambiguous", "unknown_name", "unsupported"):
+        return False
+    if x.kind == "specialist" and "season" not in x.links or not x.graphic:
         return False
     return bool(x.links.get("game")) if x.kind == "games" else x.table is not None and len(x.table) > 0
 
@@ -1198,7 +1207,43 @@ def _answer(x: search.Answer, w, t: str) -> Built:
         return _situations({**who, "season": season, "role": r["role"], "split": f"{r['split']}:{r['value']}"}, w, t)
     if x.kind == "usage":
         return _usage(x, w)
+    if x.kind == "finder":
+        return _finder(x.query.params(), w, t)
+    if x.kind == "specialist":
+        return _specialist({"player": k["player"], "season": season}, w, t, k["side"] == "kicking")
+    if x.board:
+        return _search_board(x, w)
+    if x.kind == "season":
+        return _division(_season({"season": season, "conf": k.get("conf", "")}, w, t), k.get("div", ""))
+    if x.kind == "draft":
+        return _draft({key: str(v) for key, v in k.items() if v}, w, t)
     return _search_leaders(x, w)
+
+
+def _search_board(x: search.Answer, w) -> Built:
+    """A ranking whose words the answer brings along: its own rows, in its own order."""
+    d, column, lowest = x.ranked
+    b, teams = x.board, _Teams(w)
+    ranked = _ranked(d, column, b.fmt, not lowest, lambda r: r["player_name"], lambda r: r["detail"], lambda r: teams.color(r["team"]))
+    trend, first = None, None
+    if x.kind == "specialist_seasons" and len(d) > 1:
+        s = d.sort_values("season")
+        trend, first = _by_season(b.title.split(":")[0], zip(s["season"], s[column]), b.label, b.fmt), "trend"
+    c = Content(b.title, b.scope.split(" · ")[1] if x.kind == "specialists" else "Regular season" if first else b.scope, b.scope, _updated(w), b.notes,
+                b.label, **ranked, trend=trend, file=_file(b.title))
+    return Built(c, "", "Search", first or "leaderboard")
+
+
+def _division(built: Built, division: str) -> Built:
+    """The season's records with only one division's teams, ranked among themselves."""
+    if not division:
+        return built
+    c = built.content
+    rows = [r for r in c.rows if r.detail.startswith(f"{division} ·")]
+    rows = tuple(replace(r, rank=1 + sum(o.value > r.value for o in rows)) for r in rows)
+    title = f"{division} records, {c.title.split(', ')[-1]}"
+    return replace(built, content=replace(c, title=title, scope=c.scope.replace(f"the {division.split()[0]} teams", f"the {division}"), rows=rows,
+                                          more_rows=0, more_tied=0, file=_file(title)))
 
 
 def _search_leaders(x: search.Answer, w) -> Built:

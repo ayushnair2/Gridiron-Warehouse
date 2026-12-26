@@ -34,7 +34,7 @@ with ui.controls():
     ask, find = st.columns([3, 2])
     with ask:
         question = st.text_input("Ask a question", key="home_q", max_chars=160,
-                                 placeholder="most passing yards 2024 / Allen vs Mahomes 2025 / best offense 2023")
+                                 placeholder="most sacks 2021 / Allen vs Mahomes 2025")
     with find:
         pid = st.selectbox("Find a player", index.index.tolist(), index=None,
                            format_func=lambda p: index.at[p, "label"], key="home_player", placeholder="type a name")

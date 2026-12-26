@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from test_app import ALLEN, TRADED, _errors, _html, published, run_app  # noqa: F401
+from test_search_new_views import LOADERS
 from test_search import TEAMS, _p, _qb, _rb, _wr, metrics, search, teamstats
 
 HILLS = [_wr(f"H{i:02d}", f"Player{chr(97 + i)} Hill", "WR", 1999 + i % 3, "NYJ", 100 + i, rec=10 + i) for i in range(15)]
@@ -164,8 +165,7 @@ def test_a_current_name_says_what_the_team_was_called_then():
     assert "played as" not in interp(ask("rams 2024"))
 
 
-@pytest.mark.parametrize("q", ["most rushing yards all time", "most rushing yards since 2002", "career rushing yards leaders",
-                               "best offense ever", "top target share all time", "most rushing yards 2000s"])
+@pytest.mark.parametrize("q", ["best offense ever", "top target share all time"])  # the rest are answered: test_search_new_views.py
 def test_rankings_over_several_seasons_are_refused(q):
     a = ask(q)
     assert a.kind == "unsupported" and "one season at a time" in a.headline and not CALLS
@@ -462,8 +462,8 @@ def test_super_bowl_goes_by_season_and_says_so(q):
 
 @pytest.mark.parametrize("q, why", [
     ("biggest comeback 2022", "aren't ranked"), ("closest games 2021", "aren't ranked"),
-    ("super bowl", "Say which season's"), ("super bowl mvp 2016", "outside what this warehouse"),
-    ("super bowl passing yards 2016", "outside what this warehouse"), ("most playoff passing yards 2021", "'playoff' is outside"),
+    ("super bowl", "Say which season's"), ("super bowl mvp 2016", "that winner isn't held here"),
+    ("super bowl passing yards 2016", "outside what this warehouse"), ("bills playoff offense 2021", "'playoff' is outside"),
     ("bills vs chiefs passing yards 2021", "couldn't use 'passing yards'"), ("bills chiefs odds 2021", "'odds' is outside"),
     ("bills chiefs eagles 2021", "With two teams"), ("josh allen vs chiefs 2024", "one opponent"),
     ("josh allen against chiefs 2024", "one opponent"),
@@ -525,14 +525,14 @@ EXAMPLE_CTX = search.Context(metrics.prepare(pd.concat([SEASONS[["player_id", "p
                                                                  "team_games", "jersey_number", *metrics.COUNT_COLS]], pd.DataFrame([
     _qb("LJ", "Lamar Jackson", 2024, "BAL", 4172), _qb("JA", "Josh Allen", 2025, "BUF", 3900),
     _qb("PM", "Patrick Mahomes", 2023, "KC", 4183), _qb("PM", "Patrick Mahomes", 2025, "KC", 3587)])], ignore_index=True)),
-    TEAMS, teamstats.team_seasons(_team_games()), (2026, 15), CTX.loaders)
+    TEAMS, teamstats.team_seasons(_team_games()), (2026, 15), search.Loaders(**{**{n: _recorder(n) for n in FRAMES if n != "games"}, **LOADERS}))
 
 
 @pytest.mark.parametrize("kind, q", _page_examples())
 def test_page_examples_are_the_kind_they_are_listed_under(kind, q):
     a = ask(q, EXAMPLE_CTX)
-    expected = {"player": {"player_season", "player_seasons"}, "teams": {"team_rank", "team_season"}, "throws": {"passing_map"},
-                "situations": {"split"}, "usage": {"usage", "leaders"}}.get(kind, {kind})
+    expected = {"player": {"player_season", "player_seasons"}, "teams": {"team_rank", "team_season"}, "throws": {"passing_map", "leaders"},
+                "situations": {"split"}, "defence": {"specialists", "specialist_seasons"}, "season": {"season", "award"}}.get(kind, {kind})
     assert a.kind in expected, (q, a.kind, a.headline)
 
 

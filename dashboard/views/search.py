@@ -7,6 +7,7 @@ here builds SQL.
 """
 
 import re
+from dataclasses import replace
 from html import escape
 from urllib.parse import quote
 
@@ -15,6 +16,9 @@ import pandas as pd
 import streamlit as st
 
 import components as ui
+import defence
+import finder
+import finderui as fu
 import search
 import theme
 import warehouse
@@ -24,29 +28,34 @@ from warehouse import season_table, team_games, teams
 
 # what can be asked, by kind: (title, what it gives, examples). An answer offers its own kind again
 EXAMPLES = {
-    "leaders": ("Leaders", "who had the most, or the fewest",
+    "leaders": ("Leaders", "who had the most, or the fewest, in a season",
                 ["most passing yards 2024", "top 5 rushing tds 2002", "best quarterback 2024"]),
-    "player": ("One player", "a season, or a whole career",
-               ["Peyton Manning 2004", "Lamar Jackson EPA by season", "Saquon Barkley 2024"]),
+    "finder": ("Any span of games", "single games, seasons and careers since 1999",
+               ["QB games with 300+ yards and 3+ TDs since 2010", "most rushing yards since 2015", "20 sack seasons"]),
+    "player": ("One player", "a season, or season by season",
+               ["Peyton Manning 2004", "Lamar Jackson EPA by season"]),
+    "defence": ("Defenders and kickers", "leaders, or one player",
+                ["most sacks 2021", "best kicker 2024", "Ed Reed interceptions"]),
+    "season": ("Seasons and awards", "champions, records, winners",
+               ["2019 season", "DPOY 2023", "who will win MVP"]),
+    "draft": ("Drafts", "how the picks turned out, since 1980",
+              ["best draft picks 2017", "Chiefs draft"]),
     "compare": ("Compare", "two players, side by side",
                 ["Allen vs Mahomes 2025", "Marshall Faulk vs Priest Holmes 2002"]),
     "teams": ("Teams", "offence, defence or both",
-              ["best offense 2001", "worst defense 2024", "Eagles 2024"]),
-    "throws": ("Throws", "by depth and direction, since 2006",
-               ["Mahomes deep passing 2023", "Josh Allen passes over the middle 2024"]),
+              ["best offense 2001", "Eagles 2024"]),
+    "games": ("Games", "results, playoffs included",
+              ["Bills vs Chiefs 2021", "super bowl 2016"]),
+    "throws": ("Throws and targets", "where the ball went, and to whom",
+               ["Mahomes deep passing 2023", "top target share 2024"]),
     "situations": ("Situations", "down, distance, red zone, quarter, score",
-                   ["Josh Allen third down 2024", "Eagles defense red zone 2024", "Saquon Barkley when trailing 2024"]),
-    "usage": ("Receiver usage", "who the passes went to",
-              ["top target share 2024", "Ja'Marr Chase target share 2024"]),
+                   ["Josh Allen third down 2024", "Eagles defense red zone 2024"]),
     "similar": ("Similar seasons", "whose year looked like this one",
                 ["seasons like Randy Moss 2003", "seasons like Peyton Manning 2004"]),
-    "award": ("Awards", "who the model favours this season",
-              ["who will win MVP", "offensive rookie of the year"]),
-    "games": ("Games", "results, playoffs included",
-              ["Bills vs Chiefs 2021", "Chiefs Eagles 2022", "super bowl 2016"]),
 }
 KIND = {"player_season": "player", "player_seasons": "player", "team_rank": "teams", "team_season": "teams",
-        "passing_map": "throws", "split": "situations"}
+        "passing_map": "throws", "usage": "throws", "split": "situations", "award": "season", "specialists": "defence",
+        "specialist": "defence", "specialist_seasons": "defence"}
 
 top = st.container()  # shorter once a question is asked, so the answer sits higher
 games = team_games()
@@ -61,7 +70,7 @@ ctx = search_context(warehouse.data_version(), warehouse)
 
 with ui.controls():
     q = st.text_input("Question", value=st.query_params.get("q", ""), max_chars=search.MAX_LEN,
-                      placeholder="type a question and press Enter", icon=":material/chevron_right:", key="search_q")
+                      placeholder="most sacks 2021 / Chiefs draft", icon=":material/chevron_right:", key="search_q")
 if q != st.query_params.get("q", ""):  # rewriting the same question would add a step to the back button
     st.query_params["q"] = q
 with top:
@@ -114,10 +123,18 @@ if a.interpretation:
     read = "Read as: " + " · ".join(escape(x) for x in a.interpretation)
 else:
     read = "Not a question this page can answer"
-st.markdown(f'<div class="gw-kicker">{read}</div><div class="gw-answer">{escape(a.headline)}</div>', unsafe_allow_html=True)
+# a score or a record stays on one line
+headline = re.sub(r"(?<=\d)–(?=\d)", "\u2060–\u2060", a.headline)
+st.markdown(f'<div class="gw-kicker">{read}</div><div class="gw-answer">{escape(headline)}</div>', unsafe_allow_html=True)
 
 if drawable(a):
     ui.graphic_link(ui.graphic("search", q=q))
+
+if a.readings:
+    st.markdown(f'<div class="gw-note">{"Pick one" if a.kind == "ambiguous" else "Ask instead"}: '
+                f'{" · ".join(ask(question, says) for question, says in a.readings)}</div>', unsafe_allow_html=True)
+    if a.kind == "ambiguous":
+        st.stop()
 
 if a.kind in ("ambiguous", "unknown_name"):
     # a question about something needs that question asked again; a bare name wants the player
@@ -127,7 +144,7 @@ if a.kind in ("ambiguous", "unknown_name"):
              if pid in a.followups and not same(a.followups[pid], label.split(" · ")[0])}
 
     def option(pid, label):
-        page = ui.link("player", player=pid)
+        page = ui.link(a.pages.get(pid) or "player", player=pid)
         if pid not in again:
             return anchor(page, label)
         return f'{ask(again[pid], label)} <span class="gw-dim">· or {anchor(page, "player page")}</span>'
@@ -147,6 +164,39 @@ season = a.links.get("season")
 def page_links() -> list[str]:
     """The full pages behind this answer."""
     out = []
+    side = a.links.get("side")
+    if a.kind == "finder":
+        if a.query:
+            out.append(anchor(ui.link("stat-finder", **a.query.params()), "Change any of it in the Stat Finder"))
+            if not (a.query.filters or a.query.player or a.query.team or a.query.opponent) and a.query.descending \
+                    and (a.query.first, a.query.last) == (1999, 9999) and a.query.season_type in ("REG", "POST"):
+                out.append(anchor(ui.link("records", side=a.query.subject.table, level=a.query.level, type=a.query.season_type), "Open Records since 1999"))
+            if a.query.player:
+                page = {"defence": "defenders", "kicking": "kickers"}.get(a.query.subject.table, "player")
+                out.append(anchor(ui.link(page, player=a.query.player), "Open the player's page"))
+        return out
+    if side:
+        page = "kickers" if side == "kicking" else "defenders"
+        if a.kind != "specialists":
+            return [anchor(ui.link(page, player=a.links["player"], season=season), "Open the player's page"),
+                    anchor(ui.link(page, season=season), f"Every {page.removesuffix('s')}{f' of {season}' if season else ''}")]
+        group, by = a.links["group"], a.links["by"]
+        listed = by in [x.key for x in defence.group_metrics(group, season)] if by else False
+        out.append(anchor(ui.link(page, season=season, group=None if side == "kicking" else group, by=by if listed else None, team=a.links["team_code"]),
+                          f"Open the {page.capitalize()} page"))
+        who = finder.WHO[defence.FINDER_WHO[group]]
+        if by in who.stats and not a.links["team_code"]:
+            q_ = finder.Query(who=who.key, level="season", first=season, last=season, sort=by)
+            out.append(anchor(ui.link("stat-finder", **q_.params()), "Every player, no minimum, in the Stat Finder"))
+        return out
+    if a.kind == "season" or a.kind == "award" and season:
+        return [*[anchor(ui.link(a.pages[pid], player=pid, season=season), name) for pid, name in a.options if pid in a.pages],
+                anchor(ui.link("season", season=season), f"Open the {season} season"),
+                *([anchor(ui.link("games", season=season), "Every game")] if a.kind == "season" else [])]
+    if a.kind == "draft":
+        return [anchor(ui.link("draft", **a.links), "Open the Draft page")]
+    if a.links.get("matchup"):
+        out.append(anchor(ui.link("matchups", game=a.links["matchup"]), "Preview their next game"))
     if a.links.get("player"):
         out.append(anchor(ui.link("player", player=a.links["player"], season=season), "Open the player page"))
     if a.kind == "compare" and a.links.get("pos"):
@@ -163,6 +213,8 @@ def page_links() -> list[str]:
         info = teams()
         out += [anchor(ui.link("teams", team=c, season=season), f"{info.at[c, 'team_nick']} {season}")
                 for c in a.links.get("teams", [])]
+        if (played := a.table) is not None and "stage" in played and (played["stage"] == "Super Bowl").any():
+            out.append(anchor(ui.link("season", season=season), f"The whole {season} season"))
     if a.kind == "team_rank":
         out.append(anchor(ui.link("teams", season=season), "Open the Teams page"))
     if a.links.get("award"):
@@ -179,7 +231,7 @@ def where_next(beside: bool = False) -> None:
         with pages_box:
             ui.section("See more")
             listing(pages)
-    group = "usage" if a.kind == "leaders" and "games_with_target" in (a.table if a.table is not None else ()) \
+    group = "throws" if a.kind == "leaders" and "games_with_target" in (a.table if a.table is not None else ()) \
         else KIND.get(a.kind, a.kind)
     if more := [e for e in loaded(EXAMPLES[group][2]) if search.normalize(e) != search.normalize(q)]:
         with asks_box:
@@ -192,19 +244,21 @@ if t is None or t.empty:
     where_next()
     st.stop()
 
-if a.kind in ("player_season", "team_season"):
-    ui.stat_tiles([(r["stat"], r["value"], "") for _, r in t.iterrows()])
+if a.kind in ("player_season", "team_season", "specialist"):
+    ui.stat_tiles([(r["stat"], r["value"], r.get("note", "")) for _, r in t.iterrows()])
     where_next()
     st.stop()
 
 # --- the numbers behind the sentence ----------------------------------------------------
-TEXT_COLUMNS = {"player_name", "teams_then", "name", "stat", "role_label", "matchup", "result", "date"}
-DIM = {"teams_then", "games", "games_with_target", "date"}
+TEXT_COLUMNS = {"player_name", "teams_then", "name", "stat", "role_label", "matchup", "result", "date", "position", "team_name", "exit"}
+DIM = {"teams_then", "games", "games_with_target", "date", "position", "made", "pick"}
 TERMS = {"distance": "gap", "depth_of_target": "depth", "lg_epa_att": "epa", "epa_att": "epa",
          "rec_epa_per_target": "epa", "rush_epa_per_carry": "epa", "off_epa_play": "epa_play",
-         "def_epa_play": "epa_defence"}
+         "def_epa_play": "epa_defence", "value_text": "career_value", "slot_value": "slot_value", "over": "over_slot", "win_pct": "win_pct",
+         "diff": "point_diff"}
 PHONE = {"passing_map": {"attempts", "epa_att", "lg_epa_att"}, "similar": {"season", "distance"},
-         "games": {"matchup", "score"}, "team_rank": {"off_epa_play", "def_epa_play", "net_epa_play"}}
+         "games": {"matchup", "score"}, "team_rank": {"off_epa_play", "def_epa_play", "net_epa_play"},
+         "season": {"record", "diff"}, "draft": {"value_text", "over"}, "award": {"season", "player_name"}}
 asked = a.chart["x" if a.chart["kind"] == "bar" else "y"] if a.chart else None
 title = a.chart["title"][0].upper() + a.chart["title"][1:] if a.chart else ""
 phone = PHONE.get(a.kind, {asked, "teams_then"} if asked else set())
@@ -212,15 +266,21 @@ phone = PHONE.get(a.kind, {asked, "teams_then"} if asked else set())
 SHORT = {"off_epa_play": ("Off", "+.3f"), "def_epa_play": ("Def", "+.3f")} if a.kind == "team_rank" else {}
 columns = [(k, *SHORT.get(k, (title if k == asked else label, fmt))) for k, label, fmt in a.columns]
 cols = [Col(k, label, fmt, left=i == 0 or k in TEXT_COLUMNS, term=TERMS.get(k),
-            kind="sign" if k == "net_epa_play" else "dim" if k in DIM and i else "", phone=bool(phone) and (i == 0 or k in phone))
+            kind="sign" if k in ("net_epa_play", "over", "diff") else "dim" if k in DIM and i else "", phone=bool(phone) and (i == 0 or k in phone))
         for i, (k, label, fmt) in enumerate(columns)]
-if a.kind == "leaders":  # the ranking drawn in the row it belongs to
+if a.kind in ("leaders", "specialists"):  # the ranking drawn in the row it belongs to
     cols.append(Col(asked, "", kind="div" if t[asked].min() < 0 else "bar", phone=True))
 
 links = None
 if a.kind == "leaders":
     links = pd.Series({pid: ui.link("player", player=pid, season=season) for pid in t.index})
-elif a.kind == "team_rank":
+elif a.kind == "specialists":
+    links = pd.Series({pid: ui.link("kickers" if a.links["side"] == "kicking" else "defenders", player=pid, season=season) for pid in t.index})
+elif a.kind == "specialist_seasons":
+    links = pd.Series({y: ui.link("kickers" if a.links["side"] == "kicking" else "defenders", player=a.links["player"], season=y) for y in t.index})
+elif a.kind == "draft":
+    links = pd.Series([ui.link(a.pages[pid], player=pid) if pid in a.pages else None for pid in t["player_id"]], index=t.index, dtype=object)
+elif a.kind in ("team_rank", "season"):
     links = pd.Series({code: ui.link("teams", team=code, season=season) for code in t.index})
 elif a.kind == "player_seasons":
     links = pd.Series({y: ui.link("player", player=a.links["player"], season=y) for y in t.index})
@@ -228,7 +288,13 @@ elif a.kind == "similar":
     links = pd.Series({k: ui.link("player", player=r["player_id"], season=r["season"]) for k, r in t.iterrows()})
 elif a.kind == "games":
     links = pd.Series({gid: ui.link("games", game=gid) for gid in t.index})
+elif a.kind == "award":
+    t = t.assign(who_url=[ui.link(a.pages[pid], player=pid, season=y) if pid in a.pages else None for pid, y in zip(t["player_id"], t["season"])])
+    links = pd.Series([ui.link("season", season=y) for y in t["season"]], index=t.index)
+    cols = [replace(c, href="who_url") if c.key == "player_name" else c for c in cols]
 SECTIONS = {"leaders": ("Leaders", "names open the player"), "team_rank": ("Teams", "names open the team"),
+            "specialists": ("Leaders", "names open the player"), "specialist_seasons": ("Every season", "a year opens that season"),
+            "season": ("Best records", "names open the team"), "draft": ("Picks", "names open the player"), "award": ("Every winner", "a year opens that season"),
             "player_seasons": ("Every season", "a year opens that season"), "compare": ("Side by side", ""),
             "passing_map": ("By zone", "beside the league's figures for the same throws"),
             "split": ("By situation", "the row you asked about is highlighted"),
@@ -237,8 +303,14 @@ SECTIONS = {"leaders": ("Leaders", "names open the player"), "team_rank": ("Team
 
 
 def numbers() -> None:
+    if a.kind == "finder":
+        # the Stat Finder's own table, so the two can't differ
+        total, n = a.query and fu.answer(a.query).result.total, len(t)
+        ui.section("Matches" if a.query.filters else "Ranking", f"the first {n} of {total:,}" if total > n else "all of them")
+        fu.table(a.query, fu.answer(a.query), n, teams())
+        return
     ui.section(*SECTIONS.get(a.kind, (title or "Numbers", "")))
-    ui.table(t, cols, links=links, rank=a.kind in ("leaders", "team_rank", "similar"),
+    ui.table(t, cols, links=links, rank=t["rank"] if "rank" in t else a.kind in ("leaders", "team_rank", "similar"),
              highlight=t["asked"] if "asked" in t else None)
     if a.kind == "compare":
         flipped = " Lower is better for [[INT %]] and [[Sack %]]." if a.links["pos"] == "QB" else ""
@@ -263,7 +335,7 @@ def season_bars() -> None:
     st.altair_chart((bars + zero).properties(height=min(max(25 * len(t), 220), 420)), theme=None, width="stretch")
 
 
-if a.kind == "player_seasons" and a.chart:
+if a.kind in ("player_seasons", "specialist_seasons") and a.chart:
     left, right = st.columns([56, 44])
     with left:
         season_bars()

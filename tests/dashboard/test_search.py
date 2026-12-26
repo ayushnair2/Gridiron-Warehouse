@@ -331,9 +331,6 @@ def test_team_without_season_uses_current():
 # --- refusals --------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("q, why", [
-    ("best kicker 2023", "'kicker' is outside"),
-    ("who has the most sacks", "Defensive stats aren't loaded"),
-    ("most playoff passing yards", "'playoff' is outside"),
     ("most passing yards 1999", "Seasons 2022–2025 are loaded"),
     ("what is the weather", "'weather' is outside"),
     ("", "Ask a question"),
@@ -409,7 +406,7 @@ def test_best_running_back_and_the_current_season():
     assert set(a.table["group"]) == {"RB"} and "led RBs in total EPA" in a.headline and "'best running back'" in interp(a)
     a = ask("who is the best quarterback")
     assert a.links["season"] == 2025 and "no season given" in interp(a)
-    assert ask("best quarterback ever").kind == "unsupported"
+    assert ask("best quarterback ever").kind == "finder"  # answered over every game: test_search_new_views.py
     assert "completion %" in interp(ask("best completion percentage qb 2024"))  # a named stat still wins
 
 
