@@ -982,3 +982,37 @@ def test_search_award_answer_links_to_the_race(run_app):
     at = run_app("views/search.py", {"q": "opoy 2026"})
     assert 'href="awards?award=OPOY"' in _html(at) and "Read as: Award race" in _words(at)
     assert not re.search(r"\d%", _pane(at, "See more"))
+
+
+def test_a_game_page_reads_its_own_plays_and_keeps_no_season_of_them(run_app, published):
+    run_app("views/games.py", {"game": _game_plays(_games(_team_games()))["GAME_ID"].iloc[0]}, snapshot_from=published)
+    import warehouse
+    game = warehouse.games().iloc[0]
+    read, real = [], warehouse.pd.read_parquet
+
+    def spy(path, **kw):
+        read.append((Path(path).name.split(".")[0], kw.get("filters")))
+        return real(path, **kw)
+    warehouse.pd.read_parquet = spy
+    try:
+        plays = warehouse.game_plays(int(game["season"]), game["game_id"])
+        again = warehouse.game_plays(int(game["season"]), game["game_id"])
+    finally:
+        warehouse.pd.read_parquet = real
+    assert read == [("game_plays", [("GAME_ID", "==", game["game_id"])])] * 2  # not cached, so nothing builds up
+    assert len(plays) and set(plays["game_id"]) == {game["game_id"]} and plays.equals(again)
+    assert warehouse.game_plays(int(game["season"]), "1999_01_NO_SUCH").empty
+
+
+def test_freed_memory_is_handed_back_without_being_asked_too_often(monkeypatch, run_app):
+    run_app("views/home.py")
+    import warehouse
+    calls = []
+    pool = types.SimpleNamespace(release_unused=lambda: calls.append(1))
+    monkeypatch.setattr(warehouse.pa, "default_memory_pool", lambda: pool)
+    monkeypatch.setattr(warehouse, "_tidied", 0.0)
+    warehouse.give_back_memory(every=10)
+    warehouse.give_back_memory(every=10)
+    assert len(calls) == 1
+    warehouse.give_back_memory()
+    assert len(calls) == 2

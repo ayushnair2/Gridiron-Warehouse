@@ -58,3 +58,5 @@ try:
 except warehouse.DataUnavailable:
     st.error("The data for this page couldn't be downloaded right now. Pages already loaded still work; "
              "please try this one again in a few minutes.")
+finally:
+    warehouse.give_back_memory(every=10)

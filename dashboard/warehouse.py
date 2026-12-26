@@ -109,12 +109,25 @@ def query(sql: str) -> pd.DataFrame:
     return _shared(_query(sql))
 
 
-def give_back_memory() -> None:
-    """Return freed memory to the system. Arrow and the C allocator both keep what a large load
-    used, several times the size of the table left behind, and the host's limit counts it."""
+_LIBC = ctypes.CDLL("libc.so.6") if sys.platform == "linux" else None
+if _LIBC is not None:
+    # M_ARENA_MAX: each visitor's page runs in its own thread, and by default every thread gets a
+    # pool of memory that is never handed back. two shared ones are enough here
+    _LIBC.mallopt(-8, 2)
+_tidied = 0.0
+
+
+def give_back_memory(every: float = 0) -> None:
+    """Return freed memory to the system, at most once in `every` seconds. Arrow and the C
+    allocator both keep what a large load used, several times the size of the table left
+    behind, and the host's limit counts it."""
+    global _tidied
+    if time.time() - _tidied < every:
+        return
+    _tidied = time.time()
     pa.default_memory_pool().release_unused()
-    if sys.platform == "linux":
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    if _LIBC is not None:
+        _LIBC.malloc_trim(0)
 
 
 # --- snapshot ----------------------------------------------------------------------
@@ -142,7 +155,7 @@ def snapshot_status() -> SnapshotStatus:
     return status
 
 
-@st.cache_resource(show_spinner=False, max_entries=16)
+@st.cache_resource(show_spinner=False, max_entries=6)
 def _cached_file(name: str, _entry: dict) -> pd.DataFrame:
     # keyed by the content-hashed file name, so new data is a new cache entry. few
     # entries: parquet re-reads from disk in milliseconds
