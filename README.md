@@ -14,9 +14,11 @@ rosters, 68,682 of coverage and pressure stats, 26,514 players, 12,927 draft pic
 1980 and 7,548 games. Row counts in this file are from the development build of December 25,
 2026, model results from the production run of December 24; both have 2026 through week 15.
 
-| Home | Player | Teams | Game |
-|---|---|---|---|
-| [![Home: the week's leaders, award favourites and risers](docs/images/home.jpg)](docs/images/home.jpg) | [![Player page: stat tiles, percentiles and EPA by game](docs/images/player.jpg)](docs/images/player.jpg) | [![Teams: offence against defence for the 31 teams of 1999](docs/images/teams.jpg)](docs/images/teams.jpg) | [![Game page: win probability with the biggest plays numbered](docs/images/game.jpg)](docs/images/game.jpg) |
+| Home | Player | Teams |
+|---|---|---|
+| [![Home: the MVP race, leaders and the team board](docs/images/home.jpg)](docs/images/home.jpg) | [![Player page: ranked tiles, percentiles, running EPA and the passing map](docs/images/player.jpg)](docs/images/player.jpg) | [![Teams: offence against defence for the 31 teams of 1999](docs/images/teams.jpg)](docs/images/teams.jpg) |
+| **Game** | **Stat Finder** | **Graphics Studio** |
+| [![Game page: win probability with the biggest plays numbered](docs/images/game.jpg)](docs/images/game.jpg) | [![Stat Finder: 763 games with 300 yards and 3 touchdowns since 2010](docs/images/stat-finder.jpg)](docs/images/stat-finder.jpg) | [![Studio: a leaderboard graphic with its live preview](docs/images/studio.jpg)](docs/images/studio.jpg) |
 
 The dashboard has nineteen pages: Home, Search, Stat Finder, Records, Player, Defenders,
 Kickers, Compare, Explorer, QB Efficiency, Teams, Season, Games, Matchups, Draft, Award Races,
@@ -322,7 +324,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-463 pytest tests cover the modeling code, the ingest, the dashboard and the public
+1,435 pytest tests cover the modeling code, the ingest, the dashboard and the public
 snapshot, with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
@@ -339,19 +341,22 @@ snapshot, with no Snowflake needed:
 - **Predictions write:** on a SQLite-backed fake with real transactions, a new model
   version replaces the week's rows in every table and leaves other weeks alone, and a
   failure on the second table's insert leaves all old rows in place.
-- **Search:** 176 tests: leaders, per-game stats, player seasons, compares, team
+- **Search:** leaders, per-game stats, player seasons, compares, team
   rankings, passing maps, splits, usage, similar seasons, games, stat typos, misspelled
   and ambiguous names (including the real 2023 and 2025 Allens), former team names,
   out-of-scope questions and injection attempts. Page tests check that answers are
   escaped and that no executed SQL contains the user's text.
-- **Dashboard:** Streamlit's AppTest renders all eleven pages against a fake database
+- **Dashboard:** Streamlit's AppTest renders all nineteen pages against a fake database
   (which the tests prove is the only one reached: they pass with Snowflake credentials
   set to an unreachable account). Cases: no predictions yet, any other database error
   surfacing instead of reading as "no data", an empty explorer result, a player with one
   game, a traded player, two players with the same name, an unknown id in the URL, a
   season before 2006, a game without play-by-play, and a snapshot older than a page.
+- **Graphics Studio:** every template renders at every size with no text outside the image or
+  overlapping; rows, ranks and ties equal values recomputed from the source rows; edited and
+  hostile titles change no number; and page buttons draw the rows their page shows.
 - **Snapshot:** the fake warehouse is exported with the pipeline's own export code, and
-  15 page views and 35 search questions must render identically from Snowflake and from
+  page views and search questions must render identically from Snowflake and from
   the export, with no query run in snapshot mode. A fresh interpreter loads every
   dataset in snapshot mode and imports neither the connector, `db` nor `dotenv`. A file
   that fails its hash or is missing keeps the old set, lazy files are verified on first
@@ -735,10 +740,9 @@ sleep after 12 hours without visitors.
 See [docs/projections.md](docs/projections.md) for how each model works and why.
 
 Loaded tables are cached once per server and shared by every visitor, using pandas
-copy-on-write so no page can change the shared copy. In a Linux container capped at 600 MB
-with no swap, the app peaked at 403 MB on a 20-page walk, 489 MB after opening 72 pages
-across every season, and 566 MB with eight visitors at once on top of that, with no failed
-page. Before the sharing, the same load was killed for running out of memory.
+copy-on-write so no page can change the shared copy. In a Linux container capped at 600 MB with no
+swap, the process peaked at 427 MB on a walk of 47 pages, 455 MB with eight people making 100
+graphics at once, and 465 MB with eight visitors opening 112 pages after that, with no failed page.
 
 ## Attribution
 

@@ -877,3 +877,23 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 6. Merging: production RAW lacks the four new tables. The first run after the merge creates and
    backfills them (about 2 minutes more, once); until it finishes the live site shows the old
    snapshot, and the new pages say their data isn't loaded yet.
+
+## Final checks (2026-12-26, commit 64c9215)
+
+- 1,435 pytest tests and 148 dbt nodes (dev) pass. Data modes: 83 of 84 renders identical; the other
+  is the Methods chart, whose values differ at the 18th decimal.
+- 600 MB container: process peak 427 MB (47 pages), 455 MB (eight people, 100 graphics), 465 MB
+  (eight visitors, 112 pages after that), no failures. Before the allocator fix: 637 MB.
+- Weekly run in dev, before -> after: ingest 163 s -> 126 s (network noise), dbt 29 -> 31 s, export 69 ->
+  70 s. Snapshot 32.6 -> 41.1 MB; at startup 1.71 MB both.
+- Page loads side by side, 36 each: main 1.03 s, this branch 1.28 s median, on a busy laptop with a new
+  browser each time. **The 0.4 s target is not confirmed.**
+
+## Not done
+
+- With part of a week played, Home, the top bar and Matchups say "through week 16" where Season says
+  "through week 15, and 1 of 16 games of week 16" (teamstats.current_week takes the latest week).
+- Browser Back after changing an input changes the address and not the page (Streamlit).
+- Comparing two defenders, punters, and three-way head-to-head graphics.
+- Commits from 64c9215 on are local: not pushed.
+
