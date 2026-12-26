@@ -114,6 +114,10 @@ if _LIBC is not None:
     # M_ARENA_MAX: each visitor's page runs in its own thread, and by default every thread gets a
     # pool of memory that is never handed back. two shared ones are enough here
     _LIBC.mallopt(-8, 2)
+    # M_MMAP_THRESHOLD: blocks over 256 KB (tables, images) get their own mapping and leave with it.
+    # by default the limit creeps up to 32 MB as such blocks are freed, they land in the shared heap,
+    # and 325 MB of a 480 MB process was found to be holes between them
+    _LIBC.mallopt(-3, 256 * 1024)
 _tidied = 0.0
 
 

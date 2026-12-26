@@ -859,7 +859,8 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
   so every load after the first would have been refused. Every season gets the same columns now.
 - Memory: the first page walk peaked at 616 MB, and eight people making graphics then stalled the
   server. Fixed: repeated text loaded as codes, freed memory handed back, big questions one at a
-  time, one game's plays read instead of a season's, departed visitors dropped after 10 seconds.
+  time, one game's plays read instead of a season's, departed visitors dropped after 30 seconds, and one
+  allocator setting that had left 325 MB of a 480 MB process as holes between freed blocks.
 - Reviewed by two agents that wrote none of it. Fixed: a dbt test that would have failed in week 1
   of a new season, Search reading "no more than 5" as 6 or more and "0 interceptions" as any,
   a target-share graphic that printed the team code as its number, headlines cut off on phones,
@@ -872,7 +873,7 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 2. FTN data (share-alike) isn't used, so nothing here has to be published as share-alike.
 3. A team's old code is used for old seasons everywhere (STL, SD, OAK); links keep today's.
 4. "Built by Ayush Nair" is on Home. Remove it in views/home.py if it shouldn't be.
-5. The app keeps a disconnected visitor for 10 seconds instead of Streamlit's 120.
+5. The app keeps a disconnected visitor for 30 seconds instead of Streamlit's 120.
 6. Merging: production RAW lacks the four new tables. The first run after the merge creates and
    backfills them (about 2 minutes more, once); until it finishes the live site shows the old
    snapshot, and the new pages say their data isn't loaded yet.

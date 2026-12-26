@@ -419,11 +419,13 @@ gaps, so the table had both columns; a batch of the last two seasons had one, an
 dropped columns refused it. Every season now gets the same columns, and a test compares an old
 file with a new one.
 
-**Loading a table cost several times its size.** The all-seasons tables take 35 MB, but Arrow
-and the C allocator kept the memory their loading had used, and the page walk peaked at 616 MB
-against a 600 MB limit. Repeated text now loads as codes, freed memory is handed back after a
-load, big questions run one at a time, and a game page reads its own 180 plays instead of
-the season's 45,000.
+**Most of the server's memory was holes.** With every page visited the app's live data came to
+about 140 MB, but the process held 480 MB, and eight people making graphics at once pushed it past
+a 600 MB limit. glibc gives large blocks their own mapping, but raises the size that counts as
+large whenever one is freed, up to 32 MB. Image buffers and tables then land in the shared heap,
+and small live objects between them pin it open: 325 MB was freed and unreturnable. Fixing the
+threshold at 256 KB keeps the same load flat. Repeated text also loads as codes, big questions run
+one at a time, and a game page reads its own 180 plays instead of the season's 45,000.
 
 **Every receiver from 2003 to 2008 had a 100% catch rate.** Play-by-play for those
 seasons leaves `receiver_player_id` empty on incompletions, and nflverse's own player
