@@ -288,6 +288,16 @@ def season_table() -> pd.DataFrame:
 
 
 @st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
+def _player_index(version: str) -> pd.DataFrame:
+    return metrics.player_index(season_table())
+
+
+def player_index() -> pd.DataFrame:
+    """One row per player with the label a name box shows, built once per data version."""
+    return _shared(_player_index(data_version()))
+
+
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
 def _teams(version: str) -> pd.DataFrame:
     return _lower(dataset("teams")).set_index("team")
 

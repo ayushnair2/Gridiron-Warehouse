@@ -17,7 +17,7 @@ import passingmap
 import situations
 import teamstats
 from components import Col
-from warehouse import (game_log, latest_snapshot, passing_zones, player_weeks, receiver_usage, season_table, similar_seasons,
+from warehouse import (game_log, latest_snapshot, passing_zones, player_index, player_weeks, receiver_usage, season_table, similar_seasons,
                        snapshot_caption, splits, team_then, teams_in)
 
 ROLLING = 4
@@ -26,7 +26,7 @@ seasons = season_table()
 if seasons.empty:
     st.info("No games in the warehouse yet. The weekly pipeline loads them.")
     st.stop()
-index = metrics.player_index(seasons)
+index = player_index()
 # the header has the team of the season shown, so a team here only tells namesakes apart
 names = index["player_name"] + " · " + index["position"].fillna("?")
 shared = names.duplicated(keep=False)

@@ -8,6 +8,7 @@ Every coloured mark has its number printed beside it.
 """
 
 import altair as alt
+from altair.utils import schemapi
 
 BG = "#000000"
 SURFACE = "#1F1F1F"  # pane headers
@@ -453,6 +454,11 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 def tint(fill: str) -> str:
     """A percentile fill for a table cell that carries text; the neutral step stays the page."""
     return BG if fill == PCT_SCALE[2][1] else _mix(fill, BG, 0.35)
+
+
+# Altair checks every mark and axis against its schema as each is made, then the whole chart when it
+# is drawn. the first round took most of a chart's time and finds nothing the second doesn't
+schemapi.disable_debug_mode()
 
 
 @alt.theme.register("gridiron", enable=True)

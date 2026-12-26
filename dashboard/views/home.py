@@ -8,7 +8,7 @@ import components as ui
 import metrics
 import teamstats
 from components import Col
-from warehouse import latest_snapshot, player_weeks, season_table, team_games, teams, week_words
+from warehouse import latest_snapshot, player_index, player_weeks, season_table, team_games, teams, week_words
 
 RISER_WINDOW = 4
 BOARDS = [("passing_yards", "Passing yards", ",.0f"), ("rushing_yards", "Rushing yards", ",.0f"),
@@ -29,15 +29,15 @@ ui.page("NFL analytics since 1999",
         f"Now showing: the <b>{season}</b> regular season through <b>{week_words()}</b>")
 
 seasons = season_table()
-index = metrics.player_index(seasons)
+names = player_index()["label"].to_dict()  # looked up once per player in the box, so a dict and not a frame
 with ui.controls():
     ask, find = st.columns([3, 2])
     with ask:
         question = st.text_input("Ask a question", key="home_q", max_chars=160,
                                  placeholder="most sacks 2021 / Allen vs Mahomes 2025")
     with find:
-        pid = st.selectbox("Find a player", index.index.tolist(), index=None,
-                           format_func=lambda p: index.at[p, "label"], key="home_player", placeholder="type a name")
+        pid = st.selectbox("Find a player", list(names), index=None, format_func=names.get,
+                           key="home_player", placeholder="type a name")
 if question.strip():
     st.switch_page("views/search.py", query_params={"q": question})
 if pid:
