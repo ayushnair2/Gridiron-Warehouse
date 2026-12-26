@@ -86,7 +86,7 @@ DEFENCE = _stats(
           better=-1, gaps=_COVER),
 )
 KICKING = _stats(
-    _count("points", "Points"), _count("fg_made", "Field goals made"), _count("fg_att", "Field goal attempts"),
+    _count("points", "Kicking points"), _count("fg_made", "Field goals made"), _count("fg_att", "Field goal attempts"),
     _rate("fg_pct", "Field goal %", "fg_made", "fg_att", ".1f", (2, 16, 80), 100),
     Stat("fg_long", "Longest field goal", ".0f", column="fg_long", peak=True),
     _count("fg_made_50", "50+ yard field goals"),
@@ -437,6 +437,8 @@ def filter_text(q: Query) -> list[str]:
         n = format(v, ",.0f") if v == int(v) else f"{v:g}"
         if s.peak:
             out.append(f"a {_lower_label(s)} of {n} or {'more' if op == 'gte' else 'less'}")
+        elif op == "lte" and v == 0 and not s.is_rate:
+            out.append(f"no {_lower_label(s)}")
         elif op == "gte":
             out.append(f"{n}+ {_lower_label(s)}")
         else:

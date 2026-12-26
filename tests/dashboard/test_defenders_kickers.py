@@ -250,7 +250,7 @@ def test_kicker_page_by_distance_log_and_career(run_app):
     at = run_app(KICKERS, {"player": KICKER, "season": "2026"})
     assert not _errors(at)
     words = _words(at).replace(" ", " ")
-    assert "Field goal % 92.9% 1st of 1 kickers" in words and "Points 120" in words
+    assert "Field goal % 92.9% 1st of 1 kickers" in words and "Kicking points 120" in words
     band = _pane(at, "By distance").replace(" ", " ")
     assert "Under 40 yards 14/14 100.0" in band and "40–49 yards 0/0 –" in band and "50 yards and up 12/14 85.7" in band
     assert _pane(at, "Game log").count("DAL") == 14

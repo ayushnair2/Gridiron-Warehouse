@@ -72,7 +72,7 @@ def test_counts_ranks_and_links_a_question(open_page):
 def test_games_link_to_the_game_and_ties_share_a_rank(open_page):
     at = open_page(FINDER, {"who": "K", "f": "points.gte.9", "from": "2026"})
     rows = _rows(at)
-    assert _answer(at) == "12 kicker games with 9+ points in 2026"  # 14 games, a miss in weeks 5 and 10
+    assert _answer(at) == "12 kicker games with 9+ kicking points in 2026"  # 14 games, a miss in weeks 5 and 10
     assert {r[0] for r in rows} == {"=1"}
     assert {"game": "2026_14_DAL_BUF"} in _links(at, "games")
     assert _links(at, "kickers")[0] == {"player": KICKER, "season": "2026"}

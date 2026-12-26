@@ -15,7 +15,7 @@ import pytest
 import fake_extras as fx
 from fake_extras import CORNER, KICKER, RUSHER
 from test_app import _errors, _html, _words, published, run_app  # noqa: F401
-from test_search import TEAMS, _p, _qb, _rb, _wr, metrics, search
+from test_search import ROOT, TEAMS, _p, _qb, _rb, _wr, metrics, search
 
 import defence  # noqa: E402  test_search puts dashboard/ on the path
 import finder  # noqa: E402
@@ -187,7 +187,7 @@ def test_every_game_is_only_read_by_a_question_over_many_games():
                                "who has the most sacks", "most playoff passing yards"])
 def test_a_missing_dataset_is_said(q):
     a = ask(q, BARE)
-    assert "aren't in this data snapshot yet" in a.headline or "isn't in this data snapshot yet" in a.headline, a.headline
+    assert a.headline.endswith("aren't in this data snapshot yet."), a.headline
     assert a.table is None
 
 
@@ -536,3 +536,129 @@ def test_the_page_on_an_empty_warehouse_or_an_odd_question(run_app):  # noqa: F8
     assert not _errors(run_app("views/search.py", {"q": "most sacks 2026"}, empty=True))
     html = _html(run_app("views/search.py", {"q": "<img src=x onerror=alert(1)> sacks 2026"}))
     assert "<img src=x" not in html
+
+
+# --- limits, negations and ties -----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("said, op, value", [
+    ("no more than 5", "lte", 5), ("not more than 5", "lte", 5), ("no fewer than 5", "gte", 5), ("not less than 5", "gte", 5), ("up to 5", "lte", 5),
+    ("under 5", "lte", 4), ("over 5", "gte", 6), ("at least 5", "gte", 5), ("at most 5", "lte", 5), ("not over 5", "lte", 5), ("max 5", "lte", 5), ("min 5", "gte", 5),
+    ("5+", "gte", 5), ("5", "gte", 5), ("0", "lte", 0), ("no", "lte", 0), ("zero", "lte", 0), ("without any", "lte", 0), ("0 or more", "gte", 0)])
+def test_how_a_limit_is_worded(said, op, value):
+    q = ask(f"qb seasons with {said} interceptions and 30 passing tds").query
+    assert q.filters == (("interceptions", op, value), ("passing_tds", "gte", 30)), q.filters
+    # ranked by what there should be a lot of, the most first
+    assert q.sort == ("passing_tds" if op == "lte" else "interceptions") and q.descending
+
+
+def test_a_bare_zero_means_none():
+    g = GAMES["offence"]
+    n = int(((g["position"] == "QB") & (g["season_type"] == "REG") & (g["passing_yards"] >= 200) & (g["interceptions"] == 0)).sum())
+    assert n < int(((g["position"] == "QB") & (g["season_type"] == "REG") & (g["passing_yards"] >= 200)).sum())
+    for said in ("and 0 interceptions games", "and no interceptions games", "without an interception games", "without throwing an interception games"):
+        assert ask(f"200 passing yards {said}").headline.startswith(f"{n} QB games with 200+ pass yards and no interceptions thrown since 1999."), said
+
+
+@pytest.mark.parametrize("q", ["most sacks not by tj watt 2021", "best quarterback not named mahomes 2021", "no 300 yard games", "who didn't throw an interception 2021",
+                               "players who never had 300 passing yards", "300 yard games without 3 tds", "most passing yards except mahomes 2021", "mvp not josh allen 2021"])
+def test_any_other_negation_is_refused(q):
+    a = ask(q)
+    assert a.kind == "unsupported" and "turn the question around" in a.headline and not CALLS
+
+
+def test_the_number_sign_is_not_a_negation():
+    assert ask("No. 1 defense 2021").kind == "team_rank"
+
+
+def test_or_and_wins_are_not_dropped():
+    assert "not 'or'" in ask("300 passing yards or 100 rushing yards games").headline
+    assert "couldn't use 'wins'" in ask("300 yard passing games in wins").headline
+
+
+def test_at_least_does_not_turn_a_ranking_around():
+    a = ask("qb games with at least 200 passing yards")
+    assert a.query.descending and a.table["passing_yards"].is_monotonic_decreasing
+    assert not ask("fewest passing yards games with at least 200 passing yards").query.descending
+
+
+def test_points_are_a_kickers():
+    for q in ("most points ever", "most points in a season"):
+        a = ask(q)
+        assert "the most kicking points" in a.headline and "touchdown scorers aren't in this list" in interp(a) and "most points" not in a.headline + interp(a)
+    assert "most kicking points among" in ask("most points 2024").headline and "kicking points" in ask("nick folk points 2024").headline
+    assert ask("derrick henry points 2021").headline.startswith("Derrick Henry has no kicking points here.")
+    assert "10+ kicking points" in ask("10 point games").headline
+
+
+def test_ties_are_counted_over_every_row_not_the_ones_held():
+    def capped(q):  # as finderui.answer hands it over
+        r = finder.run(q, GAMES[q.subject.table])
+        r.rows = r.rows.assign(tied=r.rows["rank"].map(r.rows["rank"].value_counts())).head(2)
+        return r
+    ctx = _context(**{**LOADERS, "find": capped})
+    d = GAMES["offence"]
+    d = d[(d["season_type"] == "REG") & (d["position"] == "QB")]
+    n = int((d["passing_tds"] == 3).sum())
+    assert n > 2 and ask("most passing tds in a game", ctx).headline == f"{n} games share the most pass TDs in a game since 1999: 3."
+    assert ask("qb games with 300 passing yards and 1 passing td", ctx).headline.endswith(f" The highest: 410 pass yards, in {int(((d.passing_yards == 410) & (d.passing_tds >= 1)).sum())} games.")
+    assert "3 seasons share" in ask("most interceptions thrown in a season", ctx).headline  # one player's three seasons, two of them held
+
+
+def test_safeties_the_score_and_safeties_the_position():
+    for q in ("most safeties since 1999", "career safeties leaders", "most safeties in a game"):
+        a = ask(q)
+        assert a.query.sort == "safeties" and "not the position" in interp(a) and a.readings[-1][1] == "the best players at safety", q
+        assert "defensive backs" in interp(ask(a.readings[-1][0])).lower()
+    assert ask("most safeties 2021").links["by"] == "safeties"
+    assert ask("best safeties 2021").links["group"] == ask("safeties tackles 2021").links["group"] == "DB"
+    assert ask("ed reed safeties").headline == "Ed Reed has 0 safeties in 26 games, 2004–2005."
+
+
+# --- a season under way, and the names of the time -------------------------------------------------------------------------------
+
+def _postseason(played: bool, scheduled: bool) -> "search.Context":
+    """2021 with its regular season over and the Super Bowl still to come: is_complete is false until then."""
+    games = FRAMES["games"][FRAMES["games"]["game_type"] == "REG"]
+    if played:
+        games = pd.concat([games, pd.DataFrame([_game("2021_20_BUF_KC", 20, "DIV", "2022-01-23", "KC", "BUF", 42, 36)])])
+    final = pd.DataFrame([dict(game_id="2021_22_LA_KC", season=2021, week=22, game_type="SB", gameday=dt.date(2022, 2, 13), gametime=dt.time(18), home_team="KC",
+                               away_team="LA", neutral=True, home_rest=14, away_rest=14)])
+    frames = {"team_records": FRAMES["team_records"].assign(is_complete=False, playoff_result=None), "games": games,
+              "upcoming_games": final if scheduled else final.iloc[:0]}
+    return _context(**{**LOADERS, **{n: (lambda d=d: d) for n, d in frames.items()}})
+
+
+@pytest.mark.parametrize("played, scheduled", [(True, True), (False, True), (True, False)])
+def test_a_part_finished_postseason(played, scheduled):
+    ctx = _postseason(played, scheduled)
+    a = ask("2021 season", ctx)
+    assert a.headline.startswith("The 2021 regular season is over and the playoffs are still being played. Best record: ") and "so far" not in a.headline
+    assert ask("afc west standings 2021", ctx).headline == "The AFC West in 2021. Best record: the Kansas City Chiefs at 12–5."
+
+
+def test_a_regular_season_under_way_still_says_so():
+    assert "is through week 5. Best record so far" in ask("2021 season", _postseason(False, False)).headline
+    assert "The AFC West in 2021 through week 5." in ask("afc west standings 2021", _postseason(False, False)).headline
+
+
+def test_drafts_use_the_names_of_the_time():
+    picks = FRAMES["draft_picks"]
+    old = pd.concat([picks, picks[picks["season"] == 1985].assign(team=["LV", "TEN", "ARI"])])
+    ctx = _context(**{**LOADERS, "draft_picks": lambda: old})
+    assert "the Los Angeles Raiders' picks in the 1985 draft" in ask("raiders draft 1985", ctx).headline
+    a = ask("oilers draft 1985", ctx)
+    assert "the Houston Oilers' picks" in a.headline and a.links["team"] == "TEN" and "now called the Tennessee Titans" in interp(a)
+    for q in ("st louis cardinals draft 1985", "st louis draft 1985"):
+        assert ask(q, ctx).links["team"] == "ARI", q
+    a = ask("1985 draft", ctx)
+    assert {"Los Angeles Raiders", "Houston Oilers", "St. Louis Cardinals"} <= set(a.table["team_name"])
+    assert any("Oilers" in x for x in a.ranked[0]["detail"])
+
+
+def test_the_old_names_are_the_seeds():
+    seed = pd.read_csv(ROOT / "dbt/gridiron/seeds/team_names.csv")
+    assert set(search.OLD_NAMES) == set(seed[["team", "team_name", "first_season", "last_season"]].itertuples(index=False, name=None))
+
+
+def test_a_missing_dataset_is_said_in_a_sentence():
+    assert ask("20 sack seasons", BARE).headline == "Games since 1999 aren't in this data snapshot yet."

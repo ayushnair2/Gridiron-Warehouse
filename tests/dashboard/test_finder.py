@@ -185,6 +185,8 @@ def test_every_subject_describes_itself(who):
     ({"level": "game", "type": "POST"}, "Most pass yards in a game in the playoffs"),
     ({"level": "season", "sort": "completion_pct", "dir": "asc"}, "Lowest completion % in a season"),
     ({"who": "K", "level": "game", "sort": "fg_long"}, "Longest field goal in a game"),
+    ({"level": "game", "f": "passing_yards.gte.400,interceptions.lte.0"}, "QB games with 400+ pass yards and no interceptions thrown"),
+    ({"who": "K", "level": "season"}, "Most kicking points in a season"),
     ({"who": "K", "level": "game", "f": "fg_long.gte.58"}, "Kicker games with a longest field goal of 58 or more")])
 def test_a_title_never_claims_seasons_it_does_not_cover(params, title):
     assert F.title(F.parse(params)) == title
