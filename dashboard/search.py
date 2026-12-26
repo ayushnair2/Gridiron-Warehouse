@@ -430,7 +430,7 @@ class Context(Names):
 
     def __init__(self, seasons: pd.DataFrame, teams: pd.DataFrame, team_seasons: pd.DataFrame,
                  current: tuple[int, int], loaders: Loaders = Loaders()):
-        seasons = seasons.copy()
+        seasons = seasons.copy(deep=False)  # shares the cached table; only the new columns are its own
         for col in PER_GAME:
             seasons[f"{col}_pg"] = seasons[col] / seasons["games"].where(seasons["games"] > 0)
         for col in ("teams", "last_team"):  # what an answer prints: the codes of that season

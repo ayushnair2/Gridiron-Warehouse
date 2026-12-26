@@ -28,7 +28,7 @@ enableStaticServing = true
 # a visitor who leaves is kept this long in case the connection only dropped. the default is two
 # minutes at 2-3 MB each, which on a busy day is most of a small host's memory. pages rebuild
 # from their address, so reconnecting later loses nothing but a half-typed input
-disconnectedSessionTTL = 20
+disconnectedSessionTTL = 10
 
 [client]
 toolbarMode = "minimal"
