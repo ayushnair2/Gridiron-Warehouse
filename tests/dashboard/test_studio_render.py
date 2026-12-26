@@ -322,3 +322,15 @@ def test_many_threads_draw_the_same_images():
     alone = [templates.png(BASE, s) for s in specs]
     with ThreadPoolExecutor(8) as pool:
         assert list(pool.map(lambda s: templates.png(BASE, s), specs * 2)) == alone * 2
+
+
+@pytest.mark.parametrize("size", model.SIZES)
+@pytest.mark.parametrize("lines", [1, 3, 5])
+def test_every_named_line_prints_its_last_value(size, lines):
+    names = ["Al Short", "Bo Middle", "Cy Long-Hyphenated", "Di Fourth", "Ed Fifth"][:lines]
+    trend = Trend(tuple(Line(n, ((1, 1.0), (2, 137.0 - 11 * k))) for k, n in enumerate(names)), "Week", "EPA")
+    im, drawn = templates.render(replace(BASE, trend=trend), Spec(template="trend", size=size))
+    im.close()
+    words = " ".join(t for t, _ in drawn.texts)
+    for k, n in enumerate(names):
+        assert n in words and str(137 - 11 * k) in words

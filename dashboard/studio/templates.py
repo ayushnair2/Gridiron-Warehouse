@@ -866,7 +866,7 @@ def trend(c: Canvas, p: Page, body: Box) -> None:
     if xlo == xhi:
         xlo, xhi = xlo - 1, xhi + 1
     small = round(22 * u)
-    yt = _ticks(ylo, yhi, max(2, min(8, int((base - top) // (70 * u)))), d.y_fmt)
+    yt = _ticks(ylo, yhi, max(3, min(8, int((base - top) // (55 * u)))), d.y_fmt)
     left = p.m + max((width(number(v, d.y_fmt), small) for v in yt), default=0) + 14 * u
 
     ends = []  # (index, name lines, value)
@@ -875,7 +875,9 @@ def trend(c: Canvas, p: Page, body: Box) -> None:
     tall = (base - top) / max(len(named), 1)
     for i, (name, pts) in enumerate(named[:max(1, int((base - top) // (32 * u)))]):
         value = fit(number(pts[-1][1], d.y_fmt), lab_room, 60 * u if i == 0 else 34 * u, 22 * u, True) if tall > 78 * u else None
-        f = fit(name or "–", lab_room, 28 * u if i == 0 else 24 * u, 22 * u, i == 0, 2 if tall > 110 * u else 1)
+        # with no room for a line of its own the value follows the name: a line is never named without it
+        label = (name or "–") if value else f"{name or '–'} {number(pts[-1][1], d.y_fmt)}"
+        f = fit(label, lab_room, 28 * u if i == 0 else 24 * u, 22 * u, i == 0, 2 if tall > 110 * u else 1)
         ends.append((i, f, value))
         gutter = max(gutter, f.width, value.width if value else 0)
     right = c.w - p.m - gutter - 34 * u
@@ -993,7 +995,7 @@ def scatter(c: Canvas, p: Page, body: Box) -> None:
     base = body.y1 - 18 * u - xt.height - 16 * u - 36 * u
     xlo, xhi = _domain([q.x for q in pts])
     ylo, yhi = _domain([q.y for q in pts])
-    ys = _ticks(ylo, yhi, max(2, min(8, int((base - top) // (80 * u)))), d.y_fmt)
+    ys = _ticks(ylo, yhi, max(3, min(8, int((base - top) // (55 * u)))), d.y_fmt)
     left = p.m + max((width(number(v, d.y_fmt), small) for v in ys), default=0) + 14 * u
     right = c.w - p.m
     X = lambda v: left + ((v - xlo) if d.x_up else (xhi - v)) / (xhi - xlo) * (right - left)  # noqa: E731
