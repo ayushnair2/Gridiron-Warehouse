@@ -1,24 +1,26 @@
 # Gridiron-Warehouse
 
 An ELT pipeline and modeling layer over nflverse play-by-play data, from 1999, the first
-season nflverse has it for, through the current one, refreshed weekly. Python pulls five
+season nflverse has it for, through the current one, refreshed weekly. Python pulls nine
 nflverse datasets into Snowflake, dbt builds staging views and analytics marts on top of
 them, regression models project each player's rest of season and score the AP award
 races, an Airflow DAG runs the chain on a weekly GitHub Actions schedule, and a Streamlit
 dashboard reads the results, either from Snowflake or from a weekly parquet snapshot that
 the pipeline publishes so the dashboard can be hosted with no database credentials.
 
-The raw tables hold 1.91M rows for 28 seasons: 1,318,610 of play-by-play, 491,133 of
-player stats, 69,589 of rosters, 7,548 of schedules and 26,514 of players. Counts and
-model results in this file are from the production run on December 24, 2026, with 2026
-through week 15.
+The raw tables hold 2.46M rows: 1,318,791 of play-by-play, 491,205 of player stats
+(offence, defence and kicking), 369,454 of snap counts, 95,956 of injury reports, 69,589 of
+rosters, 68,682 of coverage and pressure stats, 26,514 players, 12,927 draft picks back to
+1980 and 7,548 games. Row counts in this file are from the development build of December 25,
+2026, model results from the production run of December 24; both have 2026 through week 15.
 
 | Home | Player | Teams | Game |
 |---|---|---|---|
 | [![Home: the week's leaders, award favourites and risers](docs/images/home.jpg)](docs/images/home.jpg) | [![Player page: stat tiles, percentiles and EPA by game](docs/images/player.jpg)](docs/images/player.jpg) | [![Teams: offence against defence for the 31 teams of 1999](docs/images/teams.jpg)](docs/images/teams.jpg) | [![Game page: win probability with the biggest plays numbered](docs/images/game.jpg)](docs/images/game.jpg) |
 
-The dashboard has eleven pages (Home, Search, Teams, Games, Player, Compare, Explorer, QB
-Efficiency, Award Races, Projections, Methods); see [Dashboard](#dashboard).
+The dashboard has nineteen pages: Home, Search, Stat Finder, Records, Player, Defenders,
+Kickers, Compare, Explorer, QB Efficiency, Teams, Season, Games, Matchups, Draft, Award Races,
+Projections, Methods and the Graphics Studio; see [Dashboard](#dashboard).
 
 ## Architecture
 
@@ -30,7 +32,7 @@ flowchart LR
         T1[ingest] --> T2[dbt_build] --> T3[project] --> T4[export]
     end
     NV[nflverse<br/>via nflreadpy] --> T1
-    T1 --> RAW[(Snowflake RAW<br/>5 source tables)]
+    T1 --> RAW[(Snowflake RAW<br/>9 source tables)]
     RAW --> T2
     T2 --> MARTS[(Snowflake ANALYTICS<br/>staging views, facts,<br/>dims, seeds)]
     MARTS --> T3
@@ -61,8 +63,8 @@ uploads them to one GitHub Release, `data-latest`.
 
 The four large datasets (player games, plays, situational splits and passing zones) are
 written one file per season. Every file is named by a hash of its content, so a season
-that hasn't changed keeps its name and isn't uploaded again. The export is 121 files and
-32.6 MB. The app downloads the manifest and the 14 files every visit needs (1.71 MB) at
+that hasn't changed keeps its name and isn't uploaded again. The export is 131 files and
+41.1 MB. The app downloads the manifest and the 14 files every visit needs (1.71 MB) at
 startup, and fetches the rest when a page first asks for them.
 
 New data files go up first; the manifest goes up last and is renamed into place, and only
@@ -75,14 +77,16 @@ leaves the app on the previous set, never a mix of two exports.
 
 A finished season rarely changes, so a weekly run downloads only the current and previous
 seasons, plus any season a raw table is missing. That last rule makes the first run a
-backfill with no special case: a rehearsal against tables holding only 2014 onward added
-the missing seasons itself in 6m45s.
+backfill with no special case, and it works per table: adding snap counts backfilled snap
+counts, not 28 seasons of play-by-play.
 
-Every source loads into a `__LOADING` table first. Once all five have loaded, the run
+Every source loads into a `__LOADING` table first. Once all nine have loaded, the run
 checks that row counts match what was written, that no finished season in the batch came
 back empty, and that no column the live table has was dropped or retyped. Then one
-transaction deletes the batch's seasons from the four season tables, empties `PLAYERS`
-(which has no season), and inserts the new rows. DDL commits an open transaction in
+transaction deletes the loaded seasons from the seven season tables, empties `PLAYERS` and
+`DRAFT_PICKS` (which have none), and inserts the new rows. Snap counts, coverage stats and
+injury reports come out some days after the games, so a season that has just started may be
+missing from them; the table then keeps what it has. DDL commits an open transaction in
 Snowflake, so creating a table or adding a new source column happens before it starts. A
 failure at any point rolls back and leaves the rows in `RAW` as they were.
 
@@ -92,8 +96,9 @@ failure at any point rolls back and leaves the rows in `RAW` as they were.
 | All 28 seasons, first load | 12m39s |
 | All 28 seasons, full refresh | 11m33s |
 
-`dbt build` then takes 13 s for its 96 nodes. A full refresh and an incremental load gave
-identical tables, comparing every raw table and all 15 marts and seeds value by value
+`dbt build` then takes about 25 s for its 148 nodes. The four newer sources add nothing measurable to a
+weekly run. A full refresh and an incremental load gave
+identical tables, comparing the five original raw tables and their marts and seeds value by value
 (floats to 9 decimals), except betting odds on unplayed games that moved between the
 downloads.
 
@@ -112,25 +117,32 @@ gets wrong, so nothing downstream has to know about them. `stg_pbp` prunes play-
 from 372 columns to the 65 used downstream, `stg_player_stats` turns zeros that mean "not
 recorded" into nulls, and `stg_players` keeps only players with a current-format id.
 
-Row counts as of December 24, 2026:
+Row counts as of December 25, 2026:
 
 | Model | Grain | Scope |
 |---|---|---|
-| `fct_player_game` | one row per player per game (146,277) | offensive skill positions only — the grain comes from the passer, rusher, receiver and lateral ids on each play, so linemen and defenders have no row; yards and TDs gained after a lateral go to the player who gained them |
-| `fct_team_game` | one row per team per game (14,994) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
+| `fct_player_game` | one row per player per game (146,293) | offensive skill positions only — the grain comes from the passer, rusher, receiver and lateral ids on each play, so linemen have no row, and defenders and kickers have their own tables; yards and TDs gained after a lateral go to the player who gained them |
+| `fct_team_game` | one row per team per game (14,996) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
 | `fct_player_season` | one row per player per season (16,093) | regular-season totals, with the player's main and finishing team; rates are left to the reader as totals over totals |
-| `fct_game_play` | one row per play with a win probability (1,225,296) | nflverse's home win probability before and after each play, in clock order; text only for each game's ten biggest swings |
-| `fct_passing_zone` | one row per passer or receiver, season, depth and direction (84,675) | regular season, 2006 on; throws with no recorded zone are kept as `unknown`; a `LEAGUE` row per zone to compare with |
-| `fct_split` | one row per player or team, role, season and situation (217,742) | down, distance, red zone, quarter and score; regular season; a player needs 20 plays in the role; `LEAGUE` rows as above |
+| `fct_game_play` | one row per play with a win probability (1,225,460) | nflverse's home win probability before and after each play, in clock order; text only for each game's ten biggest swings |
+| `fct_passing_zone` | one row per passer or receiver, season, depth and direction (84,679) | regular season, 2006 on; throws with no recorded zone are kept as `unknown`; a `LEAGUE` row per zone to compare with |
+| `fct_split` | one row per player or team, role, season and situation (217,758) | down, distance, red zone, quarter and score; regular season; a player needs 20 plays in the role; `LEAGUE` rows as above |
 | `fct_receiver_season` | one row per targeted player per season (13,221) | target share, air-yards share and depth of target, over the games the player had a target in; the air-yards columns are null before 2006 |
-| `fct_similar_season` | ten rows per qualified player-season (52,290) | the closest seasons at the same position by other players; each stat is scaled to its own season's qualified average, and the distance is the root mean square of the gaps |
-| `dim_player` | one row per player (20,447) | descriptive attributes from the player's most recent roster season, else from nflverse's players table; team excluded because it changes per season |
+| `fct_similar_season` | ten rows per qualified player-season (52,280) | the closest seasons at the same position by other players; each stat is scaled to its own season's qualified average, and the distance is the root mean square of the gaps |
+| `fct_defender_game` | one row per player per game (319,827) | anyone with a defensive stat or, since 2012, a defensive snap; a stat is null for a game its source doesn't cover |
+| `fct_defender_season` | one row per player per season (40,729) | regular-season totals; the pool for ranks is a defensive position with a stat in at least 60% of the team's games |
+| `fct_kicker_game`, `fct_kicker_season` | one row per kicker per game (14,871) or season (1,147) | field goals by distance, blocked kicks counted as attempts; extra points; points |
+| `fct_team_season` | one row per team per season (893) | record, division and conference of that season, points, and how far the team went in the playoffs |
+| `fct_draft_pick` | one row per pick since 1980 (12,927) | career to date, and what the pick's slot usually returns, scaled to the class |
+| `fct_injury_report` | one row per player, team and week since 2009 (95,954) | the weekly injury report |
+| `dim_player` | one row per player (20,450) | descriptive attributes from the player's most recent roster season, else from nflverse's players table; team excluded because it changes per season |
 | `dim_player_season` | one row per player per season (68,224) | that season's roster position, team and jersey number, with old team codes mapped to the facts' codes |
 | `dim_game` | one row per scheduled game (7,548) | played or not; current team codes, while `game_id` keeps the codes of its season |
 | `dim_team` | one row per team code (32) | codes as they appear in the facts; nflverse back-applies current codes to relocated franchises |
-| `award_winners` (seed) | one row per winner (82) | AP MVP, Offensive Player and Offensive Rookie of the Year, 1999–2025; two rows for the shared 2003 MVP |
+| `award_winners` (seed) | one row per winner (191) | the six AP player awards and the Super Bowl MVP, 1999–2025; a shared award has two rows. The award model reads MVP, OPOY and OROY only |
 | `teams` (seed) | one row per team (32) | names and colours from nflverse `load_teams()`; colours are for identity on the dashboard, never to encode a value |
-| `team_names` (seed) | one row per former name (5) | what a franchise was called in earlier seasons, such as the St. Louis Rams to 2015 |
+| `team_names` (seed) | one row per former name (12) | what a franchise was called in earlier seasons, back to 1980 for draft classes |
+| `team_divisions` (seed) | one row per team and era (63) | six divisions to 2001, eight since; tested against the schedule's own division-game flag |
 
 Two-point conversions are excluded from the player and team stats, and lateral yards and
 touchdowns are credited to the player who gained them; attempts, targets, receptions and
@@ -152,7 +164,14 @@ play (see [Known limitations](#known-limitations)).
   against 1.11–1.25 later), so percentiles stay within a season and similar seasons scale
   each stat to its own year. The projection models use it uncorrected.
 - **Three played games have no play-by-play**: one in 1999 and two in 2000.
+- **Defensive stats start at different times.** Sacks, tackles and interceptions go back to
+  1999. Tackles for loss are missing for 2003–2011 and QB hits for 2003–2005, where nflverse
+  has zeros; snaps start in 2012, and pressures and coverage in 2018.
 - **There were 31 teams before 2002.**
+
+[docs/datasets.md](docs/datasets.md) lists every nflverse dataset with its real first season,
+size and licence, which ones are loaded, why the others aren't, and how the defensive and
+kicking totals were checked against Pro Football Reference and official final scores.
 
 ## Player projections
 
@@ -260,17 +279,17 @@ The 2026 races as of week 15 (`award-logit-v4`):
 
 ## Testing
 
-76 dbt tests run on every pipeline run:
+116 dbt tests run on every pipeline run:
 
 | Category | Count | What it covers |
 |---|---|---|
-| Grain uniqueness | 10 | the composite key of every mart whose grain is more than one column, such as `(player_id, game_id)` and `(game_id, play_number)`, and `(season, award, player_id)` in the award seed |
+| Grain uniqueness | 21 | the composite key of every mart whose grain is more than one column, such as `(player_id, game_id)` and `(game_id, play_number)`, and `(season, award, player_id)` in the award seed |
 | `unique` | 4 | `dim_player.player_id`, `dim_team.team`, `dim_game.game_id`, `teams.team` |
-| `not_null` | 23 | fact and dim keys; the award seed's season, award, player and source URLs; team colours |
-| `relationships` | 11 | players, teams and games in the facts, dims and seeds resolve to their dims; every `dim_team` code has a row in `teams` |
-| `accepted_values` | 8 | season and game types, the seed's award names, and the roles, depths, directions and situations of the zone and split marts |
-| Value ranges | 12 | rates, shares and win probabilities in 0–1; seed seasons in 1999–2025; passing zones from 2006 only; ten matches per similar season |
-| Singular | 8 | see below |
+| `not_null` | 32 | fact and dim keys; the award seed's season, award, player and source URLs; team colours |
+| `relationships` | 20 | players, teams and games in the facts, dims and seeds resolve to their dims; every `dim_team` code has a row in `teams` |
+| `accepted_values` | 9 | season and game types, the seed's award names, and the roles, depths, directions and situations of the zone and split marts |
+| Value ranges | 15 | rates, shares and win probabilities in 0–1; seed seasons in 1999–2025; passing zones from 2006 only; ten matches per similar season |
+| Singular | 15 | see below |
 
 The singular tests check that:
 - season passing yards and TDs, rushing yards and TDs, and receiving TDs equal nflverse's
@@ -284,6 +303,13 @@ The singular tests check that:
 - receivers' targets in the usage mart add up to the league's
 - each game's win probability runs in clock order, joins up from play to play and ends at
   the result
+- defensive totals reach the marts whole, agree with Pro Football Reference game by game since
+  2018 and with its career totals for players drafted since 1999, and are null, never zero,
+  for seasons a source doesn't cover
+- kicks agree with official final scores: what is left of a team's points after field goals
+  and extra points must be even and not negative, in every game since 1999
+- league-wide wins equal losses, divisions match the schedule's flag, and every finished
+  season has one champion
 
 The DAG runs `dbt build`, which tests each model before building its dependents. A
 failed test skips everything downstream of it, so those marts keep their last good
@@ -387,6 +413,18 @@ are text in some seasons and integers in others, and an integer column turns to 
 when its batch holds a null, so a column's type depended on which seasons were loaded.
 The mixed roster columns now have fixed types and every integer is written as nullable.
 
+**A backfill worked and every weekly load after it would have failed.** nflverse dropped a
+column from its injury files in 2025 and added another. Loading all seasons together filled the
+gaps, so the table had both columns; a batch of the last two seasons had one, and the check for
+dropped columns refused it. Every season now gets the same columns, and a test compares an old
+file with a new one.
+
+**Loading a table cost several times its size.** The all-seasons tables take 35 MB, but Arrow
+and the C allocator kept the memory their loading had used, and the page walk peaked at 616 MB
+against a 600 MB limit. Repeated text now loads as codes, freed memory is handed back after a
+load, big questions run one at a time, and a game page reads its own 180 plays instead of
+the season's 45,000.
+
 **Every receiver from 2003 to 2008 had a 100% catch rate.** Play-by-play for those
 seasons leaves `receiver_player_id` empty on incompletions, and nflverse's own player
 stats show 0 targets. Another column, `receiver_id`, still names the target, and agrees
@@ -459,12 +497,16 @@ old it is; with no copy at all it says so instead of failing. Every page's foote
 the data date, the nflverse attribution, a link to this repository and a note that
 projections are model estimates.
 
-Eleven pages under one theme ([dashboard/theme.py](dashboard/theme.py)): dark background,
-one accent colour, a fixed type scale and tabular numerals. Tables, tiles, percentile
-bars and charts are shared components, so pages don't style themselves.
+Nineteen pages in one design, a dense analytics terminal: black, monospaced, ruled panes, one
+focal point a page. [dashboard/theme.py](dashboard/theme.py) and
+[dashboard/components.py](dashboard/components.py) hold all of it, so pages don't style
+themselves, and a test keeps it that way. Terms with a dotted underline define themselves on
+hover or tap, from one glossary. A phone shows fewer columns first, with the rest a tap away.
+The font, Iosevka Charon Mono (SIL Open Font License), is served by the app itself, 16 KB a
+weight.
 
 - **Home:** the season and last complete week, when the data last changed, a question
-  box and a player search, top-5 leaders, award favourites (model estimates), and
+  box and a player search, top-10 leaders, award favourites (model estimates), and
   risers: the biggest change in EPA-per-play percentile over the last four weeks,
   ranked among players at the same position who cleared a volume floor in both spans
   (plays per week: QB 25, RB 10, WR 6, TE 5), with both sample sizes shown.
@@ -477,11 +519,30 @@ bars and charts are shared components, so pages don't style themselves.
   fixed set of query types, a closed stat vocabulary, and answers computed from the
   dashboard's own datasets, so user text never reaches SQL. The interpretation is always
   shown. "Per game" divides the season total by games played, and a rate asked per game
-  is refused, as is a ranking across several seasons. A name shared by several players
+  is refused. "Ever" and "all time" are read as since 1999, and the answer says so. A name shared by several players
   narrows only by what the question states (season, team, position word); in a compare, it
   resolves only if exactly one of them qualified at the compared position that season, so
   "Allen vs Mahomes 2025" answers Josh Allen and "Allen vs Kelce 2023" lists the options.
   A misspelled name gets suggestions rather than an answer.
+- **Stat Finder and Records:** build a question over every game, season or career since 1999
+  ("QB games with 300+ pass yards and 3+ pass TDs since 2010"), with up to six filters, any
+  sort and a link that holds it all. Records lists the leaders, labelled "since 1999" because
+  older ones aren't here. Both run on one engine ([dashboard/finder.py](dashboard/finder.py)),
+  which also gives each question its title, its minimum volume and the seasons left out
+  because a stat wasn't recorded.
+- **Defenders and Kickers:** leaderboards, percentiles within the position group, and player
+  pages with game logs and careers.
+- **Season:** any season's standings in that season's divisions, playoffs, leaders and award
+  winners. It doesn't name division winners, because the NFL's tiebreakers aren't applied.
+- **Matchups:** each upcoming game, with one side's strengths against the other's weaknesses
+  as ranks of 32, injuries, form and past meetings. A comparison of averages, not a forecast.
+- **Draft:** every class since 1980 by pick and by team, against what each pick usually
+  returns. The last two classes are marked too early to judge.
+- **Graphics Studio:** a "Make graphic" button on every leaderboard, player page, comparison,
+  chart and search answer opens it with that stat loaded. Eight templates in three sizes, with
+  title, colours and row count to choose, a live preview and a PNG to download. The address
+  holds the question, never a number: the image is rebuilt from the same functions as the page,
+  and the line giving the filters, seasons, minimum volume, date and credit can't be edited.
 - **Games:** every played game since 1999, playoffs included, by season, week or round,
   and team. A game's page has nflverse's win probability through the game with the six
   biggest plays numbered on the line and listed below it, then team and player box
@@ -511,9 +572,10 @@ bars and charts are shared components, so pages don't style themselves.
   definitions and the early-vs-late regression; and the original QB table, kept because
   CPOE appears nowhere else.
 
-Rules the components follow: team colours identify a team and never encode a value;
-percentiles use a blue–gray–red scale whose poles stay distinct under every common
-colour-vision deficiency, and the number is always printed beside the colour; every rate
+Rules the components follow: team colours identify a team and never encode a value; blue is
+better or above, orange is worse or below, a pair that stays distinct under every common
+colour-vision deficiency, and the number is always printed beside the colour; a team goes by
+the name and code it used that season; every rate
 is a season total divided by a season total. Qualifiers are the NFL record-book
 minimums: 14 attempts, 6.25 carries or 1.875 receptions per team game.
 
@@ -546,6 +608,15 @@ which nothing schedules.
 test fails has already been rebuilt by the time its test runs, so it holds the bad
 data; only its dependents are spared. A write-audit-publish pattern — build into a
 staging schema, test there, then swap — would protect the failing model too.
+
+**Tackles and long careers can differ from other sites.** Tackles are counted by each stadium's
+crew and re-scored during the week. Of the longest passing, rushing and receiving careers since
+1999, 63–81% match Pro Football Reference exactly and 95% are within 14 yards. Before 2012 a
+defender's games are the ones with a recorded stat, because there are no snap counts to show
+the others. Punters aren't covered.
+
+**The Back button doesn't undo a filter.** Pressing it after changing an input changes the
+address but not the page: Streamlit doesn't rerun for that. Back from another page works.
 
 **Projections assume every remaining game is played.** In about half of past snapshots
 the player missed at least one, so season totals run high and their intervals are
@@ -678,6 +749,8 @@ the [`data-latest` release](https://github.com/ayushnair2/Gridiron-Warehouse/rel
 are derived from nflverse data (aggregated and transformed by the dbt models, plus the
 models' predictions) and are shared under the same CC BY 4.0 terms with that
 attribution, which the release notes, the manifest and every dashboard page repeat.
-Projections and award probabilities in them are model estimates. Award winners are from
-Wikipedia's AP award lists, checked against its season articles (2014–2025) or ESPN, Yahoo
-Sports and Fox Sports (1999–2013); both URLs are recorded per row in the seed.
+Projections and award probabilities in them are model estimates. Snap counts, coverage stats
+and draft careers reach nflverse from Pro Football Reference, whose Approximate Value the Draft
+page uses; [docs/datasets.md](docs/datasets.md) has the licence of each dataset. No share-alike
+data, such as FTN's charting, is loaded. Award winners are from Wikipedia's award lists, each
+checked on a second page; both URLs are recorded per row in the seed.
