@@ -64,3 +64,50 @@ that nothing changes. As for the offensive awards, a player's position is the se
 ## Known miss shown on the page
 
 For each award, the test season whose winner got the lowest full-season probability.
+
+## Results (one run, 2026-12-27)
+
+No deviations. **A simple ranking beats the model on most counts.**
+
+| Award | | Model | Most sacks | Stat sum | Uniform |
+|---|---|---|---|---|---|
+| DPOY | Winner 1st | 2 / 12 | **5 / 12** | 2 / 12 | |
+| | Winner top 3 | 4 / 12 | **7 / 12** | 2 / 12 | |
+| | Log loss | **3.538** | | 4.120 | 6.223 |
+| DROY | Winner 1st | 3 / 12 | **4 / 12** | **4 / 12** | |
+| | Winner top 3 | 6 / 12 | 6 / 12 | **7 / 12** | |
+| | Log loss | 3.045 | | **2.670** | 4.030 |
+
+- **DPOY:** loses to the sack ranking on both counts. It wins only on log loss, where it beats the
+  stat sum in 8 of 12 seasons. That gain isn't one race: without the best one (2018, 2.12), the
+  means are 3.62 against 4.06.
+- **DROY:** loses to the stat sum on all three counts. It has the lower log loss in 9 of 12 seasons,
+  but three large misses outweigh them. Without its best race (2021, 1.28) it loses 3.20 to 2.68.
+- **It misses every cornerback** (looked at afterwards). In the five test races a cornerback won, the
+  winner ranked 58th (Gilmore 2019) and 155th (Surtain 2024) for DPOY, and 19th (Peters 2015), 29th
+  (Lattimore 2017) and 35th (Gardner 2022) for DROY. The mean log loss is 6.74 and 5.93 in those
+  races, worse than uniform (6.18 and 4.12), and 2.90 and 2.08 in the others. Sacks carry much of
+  the weight and corners have almost none; coverage has only been recorded since 2018.
+- **C** was between 0.1 and 3 in every fold, never at an edge of the grid.
+
+Races in progress, winner 1st / in the top three, of 10:
+
+| Award | From week | Model | Sack leader so far | Stat sum |
+|---|---|---|---|---|
+| DPOY | 6 | 0 / 1 | 1 / 3 | 0 / 0 |
+| | 9 | 1 / 3 | 1 / 6 | 0 / 0 |
+| | 12 | 1 / 3 | 2 / 6 | 1 / 1 |
+| | 15 | 2 / 2 | 4 / 5 | 1 / 1 |
+| DROY | 6 | 1 / 3 | 1 / 4 | 2 / 3 |
+| | 9 | 1 / 5 | 3 / 5 | 1 / 4 |
+| | 12 | 3 / 6 | 3 / 5 | 2 / 6 |
+| | 15 | 2 / 5 | 3 / 6 | 2 / 5 |
+
+The sack leader does at least as well as the model on 15 of these 16 counts. The one exception is
+the DROY top three from week 12. Joey Bosa (DROY 2016) was below the floor in weeks 6 and 9 and counts as a miss there.
+
+**Known misses shown on the page:** Patrick Surtain II, DPOY 2024: 0.06%, 155th of 479.
+Sauce Gardner, DROY 2022: 0.07%, 35th of 62.
+
+The full-season sack ranks and field sizes were recomputed from `fct_defender_season`, a separate
+aggregation, and all 24 races match.
