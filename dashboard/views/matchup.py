@@ -138,11 +138,12 @@ if estimate is not None:
                        Col("worth", "Worth", lambda v: f"{v:.0f} pts", phone=True)])
         ui.note("**Worth** is how many percentage points lower that team's chance would be without it. The parts overlap, so they don't add up. "
                 "Each team is rated allowing for the opponents it has faced, and points difference takes in offence and "
-                "defence. The ratings use this season's games, and last season's while there are few.")
+                "defence, so defence isn't listed by itself. Last season's games count too, for less as this season's add up.")
     ui.note(" ".join(filter(None, [
         hub.track_record(latest_snapshot("GAME_CALIBRATION"), p), hub.against_the_line(latest_snapshot("GAME_BACKTEST"))])))
     late = int(estimate["EARLIER_UNPLAYED"])
-    ui.note("The model doesn't know who is injured, who starts at quarterback or the weather, so it is a way to read the matchup and "
+    ui.note("The model doesn't know who is injured, who starts at quarterback or the weather, and in past seasons it gave home teams a "
+            "little too much, most of all in close games. It is a way to read the matchup and "
             "not a basis for betting. " + (f"It was made with {late} earlier game{'' if late == 1 else 's'} still to be played, so expect it "
                                            "to move. " if late else "") + "[How it was tested](methods).")
 

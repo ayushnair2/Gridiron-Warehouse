@@ -83,7 +83,7 @@ class GameModel:
 
     def fit(self, x: pd.DataFrame, home_won: pd.Series) -> "GameModel":
         self.scale = x.std(ddof=0).replace(0, 1.0)
-        self.coef = LogisticRegression(C=1.0, fit_intercept=False).fit(
+        self.coef = LogisticRegression(alpha=1.0, fit_intercept=False).fit(
             (x / self.scale).to_numpy(), home_won.astype(int)).coef_[0]
         return self
 
@@ -167,7 +167,7 @@ def line_probability(g: pd.DataFrame, train: pd.Series) -> pd.Series:
     home, away = implied(g["home_moneyline"].astype(float)), implied(g["away_moneyline"].astype(float))
     use = train & g["home_won"].isin([0, 1]) & g["spread_line"].notna()
     # spread_line is positive when the home team is favoured
-    slope = LogisticRegression(C=1e6, fit_intercept=False).fit(
+    slope = LogisticRegression(alpha=1e-6, fit_intercept=False).fit(
         g.loc[use, ["spread_line"]].to_numpy(dtype=float), g.loc[use, "home_won"].astype(int)).coef_[0, 0]
     has_money = (g["home_moneyline"].notna() & g["away_moneyline"].notna()).to_numpy()
     return pd.Series(np.where(has_money, home / (home + away), _sigmoid(slope * g["spread_line"].astype(float))), index=g.index)
