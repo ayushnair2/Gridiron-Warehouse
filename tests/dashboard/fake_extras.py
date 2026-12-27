@@ -1,4 +1,4 @@
-"""Fake rows for the datasets behind the Stat Finder, defenders, kickers, seasons, matchups and the draft.
+"""Fake rows for the datasets behind the Stat Finder, defenders, kickers, punters, returners, seasons, matchups and the draft.
 
 Real-looking ids (00-0099001) so URL checks see what production sends. Shapes match the export:
 upper-case columns, null where a stat isn't recorded.
@@ -9,6 +9,7 @@ import datetime as dt
 import pandas as pd
 
 RUSHER, CORNER, KICKER, OLD_LB = "00-0099001", "00-0099002", "00-0099003", "00-0099004"
+PUNTER, OTHER_PUNTER, RETURNER = "00-0099005", "00-0099006", "00-0099007"
 TEAMS = {"BUF": ("AFC", "AFC East"), "NYJ": ("AFC", "AFC East"), "KC": ("AFC", "AFC West"), "LAC": ("AFC", "AFC West"),
          "BAL": ("AFC", "AFC North"), "DAL": ("NFC", "NFC East"), "NYG": ("NFC", "NFC East"), "GB": ("NFC", "NFC North")}
 DEFENCE = ["TACKLES", "SOLO_TACKLES", "ASSISTED_TACKLES", "SACKS", "INTERCEPTIONS", "INTERCEPTION_YARDS",
@@ -77,6 +78,38 @@ def _kicker_games() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+PUNTS = ["PUNTS", "PUNTS_BLOCKED", "PUNT_YARDS", "NET_YARDS", "INSIDE_20", "TOUCHBACKS", "FAIR_CATCHES", "DOWNED",
+         "OUT_OF_BOUNDS", "PUNTS_RETURNED", "RETURN_YARDS_ALLOWED", "RETURN_TDS_ALLOWED"]
+RETURNS = ["PUNT_RETURNS", "PUNT_RETURN_YARDS", "PUNT_RETURN_TDS", "KICKOFF_RETURNS", "KICKOFF_RETURN_YARDS", "KICKOFF_RETURN_TDS"]
+
+
+def _games(pid, name, team, season, weeks, **per_game):
+    return [{"PLAYER_ID": pid, "PLAYER_NAME": name, "SEASON": season, "WEEK": w, "SEASON_TYPE": "REG", "TEAM": team, "OPPONENT": "DAL",
+             "GAME_ID": f"{season}_{w:02d}_DAL_{team}", "VENUE": "vs" if w % 2 else "@", **per_game} for w in range(1, weeks + 1)]
+
+
+def _punter_games() -> pd.DataFrame:
+    """Boomer: 5 for 250 a game with 20 returned and a touchback, so 50.0 gross and 42.0 net. Coffin: 4 for 160 and none back."""
+    none = dict.fromkeys(PUNTS, 0)
+    long = {**none, "PUNTS": 5, "PUNT_YARDS": 250, "NET_YARDS": 210, "INSIDE_20": 1, "TOUCHBACKS": 1, "FAIR_CATCHES": 1, "OUT_OF_BOUNDS": 1,
+            "PUNTS_RETURNED": 2, "RETURN_YARDS_ALLOWED": 20, "PUNT_LONG": 61.0}
+    rows = _games(PUNTER, "Boomer Legg", "BUF", 2025, 17, **long) + _games(PUNTER, "Boomer Legg", "BUF", 2026, 14, **long)
+    # a blocked one in week 14 of 2026: it lowers the net average and leaves the gross alone
+    rows[-1] |= {"PUNTS_BLOCKED": 1}
+    rows += _games(OTHER_PUNTER, "Al Coffin", "KC", 2026, 14, **{**none, "PUNTS": 4, "PUNT_YARDS": 168, "NET_YARDS": 168, "INSIDE_20": 3,
+                                                               "FAIR_CATCHES": 4, "PUNT_LONG": 50.0})
+    return pd.DataFrame(rows)
+
+
+def _returner_games() -> pd.DataFrame:
+    """Two punts back for 20 yards every week; one kickoff in each of the first three games."""
+    rows = _games(RETURNER, "Zip Dash", "BUF", 2026, 14, **{**dict.fromkeys(RETURNS, 0), "PUNT_RETURNS": 2, "PUNT_RETURN_YARDS": 20})
+    for r in rows[:3]:
+        r |= {"KICKOFF_RETURNS": 1, "KICKOFF_RETURN_YARDS": 30}
+    rows[1] |= {"PUNT_RETURN_YARDS": 90, "PUNT_RETURN_TDS": 1}
+    return pd.DataFrame(rows).assign(POSITION="WR")
+
+
 def _team_seasons() -> pd.DataFrame:
     rows = []
     results = ["Won Super Bowl", "Missed playoffs", "Lost conference championship", "Missed playoffs",
@@ -113,7 +146,7 @@ def _draft() -> pd.DataFrame:
 
 def extras(player_games: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """dataset name -> frame, for every dataset test_app's own fakes don't have."""
-    d, k = _defender_games(), _kicker_games()
+    d, k, p, r = _defender_games(), _kicker_games(), _punter_games(), _returner_games()
     allen, runner = "QB-ALLEN", "RB1"
     upcoming = [{"GAME_ID": f"2026_{w}_{a}_{h}", "SEASON": 2026, "WEEK": w, "GAME_TYPE": "REG",
                  "GAMEDAY": dt.date(2026, 12, 20 + 7 * (w - 15)), "GAMETIME": dt.time(13, 0), "HOME_TEAM": h, "AWAY_TEAM": a,
@@ -126,6 +159,9 @@ def extras(player_games: pd.DataFrame) -> dict[str, pd.DataFrame]:
             "POSITION_GROUP": _group(g["POSITION"].iloc[-1]), "IS_QUALIFIED": len(g) >= 10}),
         "kicker_seasons": _seasons(k, KICKS, lambda g: {"FG_LONG": g["FG_LONG"].max(), "POSITION": "K",
                                                         "IS_QUALIFIED": True}),
+        "punter_games": p, "returner_games": r,
+        "punter_seasons": _seasons(p, PUNTS, lambda g: {"PUNT_LONG": g["PUNT_LONG"].max(), "POSITION": "P", "IS_QUALIFIED": True}),
+        "returner_seasons": _seasons(r, RETURNS, lambda g: {"POSITION": "WR", "IS_QUALIFIED_PUNTS": True, "IS_QUALIFIED_KICKOFFS": False}),
         "team_seasons": _team_seasons(),
         "award_winners": pd.DataFrame([
             {"SEASON": 2025, "AWARD": "MVP", "PLAYER_ID": allen, "PLAYER_NAME": "Josh Allen", "POSITION": "QB", "TEAM": "BUF"},

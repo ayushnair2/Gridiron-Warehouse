@@ -264,7 +264,7 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
         if g.empty:
             ui.note("No games to list for this season.")
         else:
-            ui.table(k.rows(g), [Col("game", "Game", left=True, phone=True), *k.log],
+            ui.table(k.rows(defence.prepare(g)), [Col("game", "Game", left=True, phone=True), *k.log],
                      links=pd.Series({i: ui.link("games", game=x) for i, x in g["game_id"].items()}))
             if k.log_note:
                 ui.note(k.log_note)

@@ -192,8 +192,8 @@ def rank_text(row: pd.Series, stat: finder.Stat, reference: pd.DataFrame, group:
 
 def ranked(rows: pd.DataFrame, stat: finder.Stat) -> pd.DataFrame:
     """Rows best first, with `rank` (ties share one). Players under a rate's minimum are left out."""
-    v = judged(rows, stat)
-    d = rows[v.notna()].assign(rank=v.rank(method="min", ascending=stat.better < 0))
+    v = judged(rows, stat).dropna()
+    d = rows.loc[v.index].assign(rank=v.rank(method="min", ascending=stat.better < 0))
     d["rank"] = d["rank"].astype("int64")
     return d.sort_values(["rank", "player_name"], kind="stable")
 
