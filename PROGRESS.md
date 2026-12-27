@@ -901,5 +901,7 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 - Server time per page, warm: every page under 200 ms (game 401 -> 169 ms, Home 302 -> 160, Explorer 277 -> 119).
   Altair checked each chart twice; the first round is off. Browser time comes on top.
 - Search reads a bare year, fg%, xp% and four team nicknames.
-- 1,442 pytest tests pass at 49e2630.
+- Start-up work 471 -> 74 ms: old team codes are looked up once per table, not once per row.
+- Each browser tab names its page, player pages have a heading, and the second menu row shows focus.
+- 1,444 pytest tests pass at cc9757c.
 

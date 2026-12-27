@@ -324,7 +324,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-1,442 pytest tests cover the modeling code, the ingest, the dashboard and the public
+1,444 pytest tests cover the modeling code, the ingest, the dashboard and the public
 snapshot, with no Snowflake needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
