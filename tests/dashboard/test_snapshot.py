@@ -183,6 +183,42 @@ def test_export_skips_prediction_tables_that_were_never_written(tmp_path):
     assert m["model_versions"] == {}
 
 
+def _picks() -> pd.DataFrame:
+    return pd.DataFrame({"rank": [1], "title": ["x"], "png": [b"p"]})
+
+
+def test_the_weeks_graphics_join_the_manifest_as_a_lazy_file(tmp_path, monkeypatch):
+    from test_app import _fake_db
+    import export
+    seen = []
+
+    def draw(out):  # it reads a finished export: the manifest and every file it names
+        seen.append(publish.load_export(out)["files"].keys())
+        return _picks()
+    monkeypatch.setattr(export, "weekly_graphics", draw)
+    m = export.export(_fake_db(predictions_exist=True).connect(), tmp_path)
+    assert set(export.queries.DATASETS) <= set(seen[0]) and "weekly_graphics" not in seen[0]
+    assert publish.load_export(tmp_path) == m
+    f = m["files"]["weekly_graphics"]
+    assert f["lazy"] and f["rows"] == 1 and pd.read_parquet(tmp_path / f["file"])["png"].tolist() == [b"p"]
+
+
+@pytest.mark.parametrize("python", ["missing", "fails", "hangs"])
+def test_graphics_that_fail_leave_the_export_whole(tmp_path, monkeypatch, capfd, python):
+    from test_app import _fake_db
+    import export
+    script = tmp_path / "python"
+    if python != "missing":
+        script.write_text("#!/bin/sh\n" + {"fails": "echo half > $2; exit 3", "hangs": "exec sleep 30"}[python])
+        script.chmod(0o755)
+    monkeypatch.setenv("GRIDIRON_DASHBOARD_PYTHON", str(script))
+    monkeypatch.setattr(export, "WEEKLY_TIMEOUT", 1)
+    m = export.export(_fake_db(predictions_exist=True).connect(), tmp_path / "out")
+    assert "WARNING: no graphics of the week" in capfd.readouterr().err
+    assert publish.load_export(tmp_path / "out") == m  # no stray file, every hash right
+    assert {k for k in m["files"] if "/" not in k} == set(export.queries.DATASETS)
+
+
 # --- the publish order ---------------------------------------------------------------
 
 class FakeRelease:

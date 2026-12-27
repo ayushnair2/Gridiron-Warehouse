@@ -521,7 +521,11 @@ def choose(w, log=print) -> pd.DataFrame:
     wk = Week(w)
     found = []
     for name, rule in RULES.items():
-        p = rule(wk)
+        try:
+            p = rule(wk)
+        except Exception as err:  # one rule's trouble with this week's data must not cost the others
+            log(f"  {name}: FAILED {type(err).__name__}: {err}")
+            continue
         if p is None:
             log(f"  {name}: no data")
         else:
@@ -534,8 +538,8 @@ def choose(w, log=print) -> pd.DataFrame:
             continue
         try:
             png, spec, file = check(wk, p)
-        except Dropped as err:
-            log(f"  {name}: DROPPED {p.title}: {err}")
+        except Exception as err:  # Dropped, or no rows to check it against: either way it isn't checked
+            log(f"  {name}: DROPPED {p.title}: {err if isinstance(err, Dropped) else repr(err)}")
             continue
         kinds[p.kind] += 1
         used |= mine
