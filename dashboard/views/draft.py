@@ -12,7 +12,7 @@ import components as ui
 import seasonhub as hub
 import theme
 from components import Col
-from warehouse import defender_seasons, draft_picks, kicker_seasons, season_table, teams, teams_in
+from warehouse import draft_picks, ids_by_page, teams, teams_in
 
 LEAD = ("Which picks turned out better or worse than their place in the draft promised? Each pick's [[career value]] is set "
         "against what that spot usually returns.")
@@ -41,9 +41,7 @@ if asked_team and asked_team not in info.index:
     asked_team = ""
 start = "teams" if asked_team or params.get("view") == "teams" else "class"
 
-known = {"player": set(season_table()["player_id"])}
-for page, frame in (("defenders", defender_seasons()), ("kickers", kicker_seasons())):
-    known[page] = set(frame["player_id"]) if len(frame) else set()
+known = ids_by_page()
 
 
 def player_links(rows: pd.DataFrame) -> pd.Series:

@@ -440,6 +440,13 @@ def returner_seasons() -> pd.DataFrame:
     return _optional("returner_seasons")
 
 
+def ids_by_page() -> dict[str, set]:
+    """Each player page's address -> the ids it has, for seasonhub.player_page()."""
+    frames = {"player": season_table(), "defenders": defender_seasons(), "kickers": kicker_seasons(),
+              "punters": punter_seasons(), "returners": returner_seasons()}
+    return {page: set(d["player_id"]) if len(d) else set() for page, d in frames.items()}
+
+
 def team_seasons() -> pd.DataFrame:
     """Records and playoff results per team and season."""
     return _optional("team_seasons")

@@ -80,13 +80,15 @@ if seasons.empty:
     st.info("No games in the warehouse yet. The weekly pipeline loads them.")
     st.stop()
 offence = key_by_season(seasons[seasons["group"].notna()])
-requested = [k for k in (st.query_params.get("p") or "").split(",") if k][:20]
+requested = list(dict.fromkeys(k for k in (st.query_params.get("p") or "").split(",") if k))[:20]
 pos_param = st.query_params.get("pos")
 default_pos = pos_param if pos_param in POSITIONS else position_of(requested) or "QB"
 with ui.controls():
     pos_box, sel_box = st.columns([1, 3])
 with pos_box:
     pos = st.selectbox("Position", list(POSITIONS), index=list(POSITIONS).index(default_pos), format_func=POSITIONS.get, key="cmp_pos")
+if pos != default_pos:  # the visitor moved on from the players in the address, so none of them is missing
+    requested = []
 side = side_of(pos)
 if side.table.empty:
     st.query_params.from_dict({"pos": pos})
@@ -100,12 +102,14 @@ dup = label.duplicated(keep=False)
 label[dup] = label[dup] + " · " + pool.loc[dup, "player_id"]
 labels = label.to_dict()
 
-valid = list(dict.fromkeys(k for k in requested if k in pool.index))[:MAX]
+valid = [k for k in requested if k in pool.index]
+if len(valid) > MAX:
+    st.warning(f"A comparison holds {MAX} player-seasons, so the first {MAX} in the link are shown.")
 if len(valid) < len(requested):
     st.warning(f"Some players in the link aren't {side.names} with games that season, "
                "so they were left out. A comparison stays within one position.")
 with sel_box:
-    sel = st.multiselect("Player-seasons", pool.index.tolist(), default=valid, max_selections=MAX,
+    sel = st.multiselect("Player-seasons", pool.index.tolist(), default=valid[:MAX], max_selections=MAX,
                          format_func=labels.get, key=f"cmp_sel_{pos}", wrap=True,
                          placeholder="Add 2 to 4: type a name, then pick the season")
 
@@ -158,18 +162,24 @@ def verdict() -> str:
         v = judged(rows, c)
         return [names[k] for k in sel if pd.notna(v[k]) and v[k] == v.max()]
     if special:
-        # only stats every season has: a missing number can't lose
-        both = [STATS[c] for c in HEADLINE.get(pos, list(STATS)[:2]) if judged(rows, c).notna().all()]
+        # only stats recorded in every season: a missing number can't lose
+        asked = [STATS[c] for c in HEADLINE.get(pos, list(STATS)[:2])]
+        both = [s for s in asked if all(finder.recorded(s, int(y)) for y in rows["season"])]
         if not both:
-            return f"No single leader: the main stats for {side.names} aren't recorded, or rest on too little, in one of these seasons."
+            return f"No single leader: {' and '.join(defence.lower(s) for s in asked)} aren't recorded in every one of these seasons."
+        fair = pd.DataFrame({s.key: judged(rows, s.key) for s in both}).notna()
+        thin = [names[k] for k in sel if not fair.loc[k].all()]
+        both = [s for s in both if fair[s.key].any()]
+        if not both:
+            return f"No leader: nobody here reaches the minimum ({side.rule})."
         told = []
         for s in both:
-            who, top = leaders(s.key), defence.text(s, rows[s.key].max())
+            who, top = leaders(s.key), defence.text(s, judged(rows, s.key).max())
             told.append((who, f"in {defence.lower(s)} ({top})" if len(who) == 1 else f"level in {defence.lower(s)} ({top})"))
         text = f"{told[0][0][0]} leads {told[0][1]}" if len(told[0][0]) == 1 else told[0][1].capitalize()
         for who, words in told[1:]:
             text += f"; {words}" if len(who) > 1 else f" and {words}" if who == told[0][0] else f", {who[0]} {'leads ' if len(told[0][0]) > 1 else ''}{words}"
-        return text + "."
+        return text + "." + (f" {' and '.join(thin)} had too little to judge." if thin else "")
     column, words = PER_PLAY[pos]
     total, rate = leaders("total_epa"), leaders(column)
     top = f"{rows['total_epa'].max():.1f}"
@@ -224,7 +234,8 @@ def against_peers(k: str):
     ui.section(names[k], f"among the {len(ref)} {word} {side.names} of {r['season']}")
     if special:
         lines = [(s, defence.percentile(r, s, ref)) for s in STATS.values()]
-        ui.peers([(defence.short(s) if len(s.label) > 16 else s.label, defence.text(s, r[s.key]), float("nan") if pd.isna(p) else float(r[s.key]), p,
+        brief = any(len(s.label) > 16 for s in STATS.values())  # one long name shortens the whole list
+        ui.peers([(defence.short(s) if brief else s.label, defence.text(s, r[s.key]), float("nan") if pd.isna(p) else float(r[s.key]), p,
                    judged(ref, s.key), s.better > 0) for s, p in lines])
     else:
         ms = [metrics.METRICS[m] for m in metrics.POSITION_METRICS[pos]]

@@ -8,7 +8,7 @@ import components as ui
 import finder
 import seasonhub as hub
 from components import Col
-from warehouse import (ONE_AT_A_TIME, all_games, award_winners, data_version, defender_seasons, games, kicker_seasons, season_table, team_seasons, team_then,
+from warehouse import (ONE_AT_A_TIME, all_games, award_winners, data_version, games, ids_by_page, team_seasons, team_then,
                        teams_in, upcoming_games)
 
 LEAD = "How a season went: who won it, how far each team got, where every team finished and who led the league."
@@ -101,9 +101,7 @@ ui.note("**Order:** [[win %|win_pct]], then the games between the teams level on
         "officially. This is not a list of division winners or playoff seeds.")
 
 # --- leaders ---------------------------------------------------------------------
-known = {"player": set(season_table()["player_id"])}
-for page, frame in (("defenders", defender_seasons()), ("kickers", kicker_seasons())):
-    known[page] = set(frame["player_id"]) if len(frame) else set()
+known = ids_by_page()
 
 
 @st.cache_resource(max_entries=60, show_spinner=False)

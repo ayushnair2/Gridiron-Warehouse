@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 import fake_extras as fx
-from fake_extras import CORNER, KICKER, RUSHER
+from fake_extras import CORNER, KICKER, OTHER_PUNTER, PUNTER, RETURNER, RUSHER
 from test_app import _errors, _html, _words, published, run_app  # noqa: F401
 from test_search import ROOT, TEAMS, _p, _qb, _rb, _wr, metrics, search
 
@@ -84,7 +84,9 @@ def _offence() -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-GAMES = {"offence": _offence(), "defence": lower(D_GAMES), "kicking": lower(K_GAMES)}
+SPECIAL = {k: lower(v) for k, v in fx.extras(pd.DataFrame()).items() if k.startswith(("punter", "returner"))}
+GAMES = {"offence": _offence(), "defence": lower(D_GAMES), "kicking": lower(K_GAMES), "punting": SPECIAL["punter_games"],
+         "return": SPECIAL["returner_games"]}
 
 
 def _game(gid, week, kind, day, home, away, hs, aws):
@@ -115,7 +117,8 @@ def _picks() -> pd.DataFrame:
 
 
 FRAMES = {
-    "defender_seasons": D_SEASONS, "kicker_seasons": K_SEASONS, "team_records": _records(), "draft_picks": _picks(),
+    "defender_seasons": D_SEASONS, "kicker_seasons": K_SEASONS, "punter_seasons": SPECIAL["punter_seasons"],
+    "returner_seasons": SPECIAL["returner_seasons"], "team_records": _records(), "draft_picks": _picks(),
     "award_winners": pd.DataFrame([
         dict(season=y, award=a, player_id=p, player_name=n, position=pos, team=t) for y, a, p, n, pos, t in [
             (2021, "DPOY", WATT, "T. J. Watt", "LB", "PIT"), (2021, "MVP", PM, "Patrick Mahomes", "QB", "KC"), (2003, "MVP", "PEY", "Peyton Manning", "QB", "IND"),
@@ -270,6 +273,40 @@ def test_one_kicker():
 
 
 # --- names on both sides -----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("q, side, by, first", [
+    ("most punts 2026", "punting", "punts", "Boomer Legg had the most punts among 2 qualified punters in 2026 (through week 15): 70."),
+    ("best punter 2026", "punting", "net_avg", "Al Coffin had the highest net punt average among 2 qualified punters in 2026 (through week 15): 42.0 on 56 punts."),
+    ("punt return average 2026", "return", "punt_return_avg", "Zip Dash had the highest punt return average among 1 qualified punt returners in 2026 (through week 15): 12.5 on 28 punt returns."),
+    ("best returner 2026", "return", "punt_return_avg", "Zip Dash had the highest punt return average")])
+def test_punters_and_returners_are_ranked(q, side, by, first):
+    a = ask(q)
+    assert a.kind == "specialists" and (a.links["side"], a.links["by"]) == (side, by) and a.headline.startswith(first)
+    assert defence.RULES[side] in a.interpretation[0]
+
+
+def test_a_kind_of_return_nobody_qualified_on_says_the_minimum():
+    a = ask("kickoff return average 2026")
+    assert a.headline.startswith("No kickoff returners qualify in 2026") and defence.RULES["return"] in a.headline
+
+
+def test_one_punter_and_one_returner():
+    a = ask("boomer legg 2026")
+    assert a.kind == "specialist" and a.links["player"] == PUNTER and "net punt average 41.4, on 71 punts" in a.headline
+    assert {r["stat"]: r["value"] for _, r in a.table.iterrows()}["Punts"] == "70"
+    assert ask("al coffin").links["player"] == OTHER_PUNTER
+    assert ask("boomer legg punts by season").kind == "specialist_seasons"
+    a = ask("zip dash kick return yards 2026")
+    assert a.links["player"] == RETURNER and "90 kickoff return yards" in a.headline and a.links["group"] == "KR"
+    assert "5 or more" not in a.headline and "below the qualifier" in " ".join(a.interpretation)
+
+
+@pytest.mark.parametrize("q, sort, level", [("longest punt", "punt_long", "game"), ("most punt return tds since 2010", "punt_return_tds", "career"),
+                                            ("60 yard punts 2026", "punt_long", "game"), ("return yards 2026", "return_yards", "season")])
+def test_punts_and_returns_over_many_games(q, sort, level):
+    a = ask(q)
+    assert a.kind == "finder" and (a.query.sort_stat.key, a.query.level) == (sort, level) and a.table is not None
+
 
 def test_the_same_name_on_offence_and_defence_is_listed_not_guessed():
     a = ask("justin jefferson 2026")

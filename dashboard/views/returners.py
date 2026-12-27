@@ -38,7 +38,7 @@ def board(by: str, group: str) -> list[Col]:
 
 def board_notes(qualified: str, everyone: bool) -> list[str]:
     return [f"{qualified} The league's own bar is 1.25 per team game, but it would leave two kickoff returners in 2023 and in 2024."
-            + (" Returners below the bar get no percentile for an average." if everyone else "") + " Fair catches and touchbacks aren't returns.",
+            + (" Returners below the bar get no percentile for an average." if everyone else "") + " G = games with a return of that kind. Fair catches and touchbacks aren't returns.",
             f"{TD_NOTE} {RULES_NOTE}"]
 
 
@@ -66,7 +66,7 @@ def cols(kind: str, short: str, phone: tuple[str, ...]) -> list[Col]:
 
 specialists.show(specialists.Kind(
     page="returners", title="Returners", one="returner", what="returns", stats_name="Return stats", lead=LEAD, table="return", who="RET",
-    groups={g: label for g, (_, label) in KINDS.items()}, main={g: f"{k}_return_yards" for g, (k, _) in KINDS.items()},
+    groups={g: label for g, (_, label) in KINDS.items()},
     hero={g: (f"{k}_return_avg", f"{k}_return_yards", f"{k}_return_tds") for g, (k, _) in KINDS.items()},
     behind={f"{k}_return_avg": f"{k}_on" for k, _ in KINDS.values()},
     board=board, board_notes=board_notes, tiles=tiles, middle=middle, rows=with_volume,
