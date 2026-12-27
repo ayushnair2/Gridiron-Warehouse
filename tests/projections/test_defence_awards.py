@@ -133,3 +133,51 @@ def test_the_tables_cover_past_and_current_races(data, monkeypatch):
     now = out["award_current"]
     assert now.groupby("award")["prob"].sum().round(9).to_dict() == {"DPOY": 1.0, "DROY": 1.0}
     assert set(now["season"]) == {2020} and {f"contrib_{f}" for f in da.FEATURES} <= set(now)
+
+
+def test_the_in_progress_backtest_reads_nothing_after_its_week(data, players, monkeypatch):
+    """The whole backtest, on full data and on data that ends at week k, gives the same rows."""
+    _, models = da.validate(players, data["award_winners"], [2019, 2020])
+    for week in (6, 9):
+        monkeypatch.setattr(da, "BACKTEST_WEEKS", (week,))
+        sched, games = data["schedules"], data["defender_games"]
+        cut = {**data, "defender_games": games[games["week"] <= week],
+               "schedules": sched.assign(**{c: sched[c].where(sched["week"] <= week) for c in ("home_score", "away_score")})}
+        full = da.in_progress_backtest(data, data["award_winners"], models)
+        assert len(full) == 4 and full["logloss_model"].notna().all()
+        pd.testing.assert_frame_equal(full, da.in_progress_backtest(cut, data["award_winners"], models))
+
+
+def test_each_past_race_is_scored_by_its_own_seasons_model(data):
+    class Stub:
+        def __init__(self, award, season):
+            self.key, self.calls = (award, season), 0
+
+        def predict(self, race):
+            assert (race["award"].unique().tolist(), race["season"].unique().tolist()) == ([self.key[0]], [self.key[1]])
+            self.calls += 1
+            return np.full(len(race), 1 / len(race))
+
+    models = {(a, s): Stub(a, s) for a in da.AWARDS for s in SEASONS}
+    rows = da.in_progress_backtest(data, data["award_winners"], models)
+    assert len(rows) == 2 * len(SEASONS) * len(da.BACKTEST_WEEKS)
+    assert all(m.calls == len(da.BACKTEST_WEEKS) for m in models.values())
+
+
+def test_no_model_scores_a_season_it_trained_on(data, players, monkeypatch):
+    fit, predict, scored = awards.AwardModel.fit, awards.AwardModel.predict, []
+
+    def spy_fit(self, df):
+        self.trained_on = set(df["season"])
+        return fit(self, df)
+
+    def spy_predict(self, df):
+        scored.append((self.trained_on, set(df["season"])))
+        return predict(self, df)
+    monkeypatch.setattr(awards.AwardModel, "fit", spy_fit)
+    monkeypatch.setattr(awards.AwardModel, "predict", spy_predict)
+    _, models = da.validate(players, data["award_winners"], [2020])
+    before = len(scored)
+    da.in_progress_backtest(data, data["award_winners"], models)
+    assert before and len(scored) == before + 2 * len(da.BACKTEST_WEEKS)
+    assert all(not trained & seasons for trained, seasons in scored)
