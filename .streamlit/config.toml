@@ -29,10 +29,6 @@ enableStaticServing = true
 # minutes at 2-3 MB each, which on a busy day is most of a small host's memory. pages rebuild
 # from their address, so reconnecting later loses nothing but a half-typed input
 disconnectedSessionTTL = 30
-# for each new visitor Streamlit scans every loaded module for code to watch, 40% of the work of a
-# page. the cost: a running server keeps the code it started with, so after a push the app is
-# rebooted from Streamlit's dashboard. new weekly data still arrives on its own
-fileWatcherType = "none"
 
 [runner]
 # a full collection after every page run stops every other visitor's page for its length;

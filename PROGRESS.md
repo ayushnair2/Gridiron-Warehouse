@@ -943,28 +943,28 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 
 # feature/next (from main at 0df24df) — in progress, not merged
 
-Main is only for the owner to merge: it redeploys the live site. **After merging, reboot the app from
-Streamlit's dashboard:** it no longer watches its files for changes (see 2).
+Main is only for the owner to merge: it redeploys the live site.
 
-## 1. Live site — done (see above)
+## 2. Load: 16 people at once — done
 
-## 2. Load: 16 people at once — fixed
+**The timeouts were the laptop, not the site.** Sixteen real browsers against `main` in a 600 MB container on
+a quiet GitHub machine: 184 pages and graphics, none failed, 9.5 s median with nobody pausing between pages.
+On the laptop, with other work running, the same test failed 26 to 122 of 212.
 
-Pages timed out for three reasons, found by profiling the server inside a 600 MB container:
-- sixteen page scripts ran at once in one Python process, and 40% of the CPU went on passing the turn
-  round, so everybody finished late. Now three run at a time, first come first served;
-- Streamlit scanned every loaded module for code changes for each new visitor: 40% of a page's work;
-- it also ran a full garbage collection after every page. Now one every ten seconds.
+Profiling it still found waste in the server, and fixing that halved the waits. Measured without browsers
+(visitors simulated over Streamlit's own socket: 260 different pages and graphics, eight people browsing and
+eight drawing), each step on its own machine, two runs each:
 
-The same 260 different pages and graphics, eight people browsing and eight drawing, with no pause between
-pages (visitors simulated at the protocol level, because sixteen real browsers starve the laptop):
+| | Finished a second | Median wait | Process peak |
+|---|---|---|---|
+| main | 1.7 | 9.3 s | 477 MB |
+| Three pages run at a time, not sixteen | 3.5 | 4.4 s | 482 MB |
+| and garbage collected every ten seconds, not after every page (**kept**) | 4.1 | 3.8 s | 503 MB |
+| and no watching of source files (not kept) | 6.7 | 2.3 s | 495 MB |
 
-| | Before | After |
-|---|---|---|
-| Finished a second | 0.5 | 2.9 |
-| Median wait | 18 s pages, 21 s graphics | 3.8 s, 4.1 s |
-| Failed | 41 of 260 | 0 |
-| Memory peak | 503 MB | 496 MB |
+Python runs one thread at a time, so sixteen page scripts at once mostly passed the turn round. The last step
+was left out: the hosted app might then keep old code after a push until somebody reboots it.
+The scripts are in commit 0f62f2d.
 
 ## 3 to 7: being built in parallel, each on its own branch and worktree
 
