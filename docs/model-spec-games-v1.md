@@ -117,6 +117,61 @@ rests its starters. Home field is one number from all seasons since 2000, though
 shrunk. Offence, defence and points overlap, so how an estimate is split between them is less
 certain than the estimate.
 
-## Results
+## Results (one run, 2026-12-27)
 
-Not run yet.
+2,751 games; the 10 ties are left out. No deviation from the text above.
+
+**The betting line is clearly better than this model.** It had the lower log loss and more
+correct picks in all ten seasons.
+
+| Games | Method | Log loss | Brier | Picked right | Model has lower log loss | Model picks more right |
+|---|---|---|---|---|---|---|
+| All (2,751) | **Model** | 0.636 | 0.223 | 63.4% | | |
+| | Betting line | **0.609** | **0.211** | **66.5%** | 0 of 10 seasons | 0 of 10 |
+| | Home team | 0.689 | 0.248 | 55.0% | 10 of 10 | 10 of 10 |
+| | Better record | – | – | 61.2% | – | 6 of 10 |
+| Regular season (2,629) | **Model** | 0.636 | 0.223 | 63.3% | | |
+| | Betting line | **0.608** | **0.210** | **66.7%** | 0 of 10 | 0 of 10 |
+| | Home team | 0.690 | 0.248 | 54.7% | 10 of 10 | 10 of 10 |
+| | Better record | – | – | 61.2% | – | 6 of 10 |
+| Playoffs (122) | **Model** | 0.622 | 0.216 | **65.6%** | | |
+| | Betting line | **0.611** | **0.213** | 62.3% | 3 of 10 | 4 of 10 |
+| | Home team | 0.667 | 0.237 | 63.1% | 6 of 10 | 4 of 10 |
+| | Better record | – | – | 62.3% | – | 4 of 10 |
+
+- **Against the line**, log loss is worse by 0.027 (95% interval 0.020 to 0.034). In the playoffs
+  the gap is 0.011 (-0.014 to 0.036): no clear difference, on only 122 games.
+- **Against the home rate**, log loss is better by 0.053 (0.041 to 0.065), so the model counts as
+  useful by the rule above. In the playoffs alone that isn't settled (-0.007 to 0.095).
+- **Against the better record** the model picks only 2.2 points more games right. The record was
+  level in 2016 and 2019 and picked more in 2024 and 2025.
+
+**Calibration**
+
+| Favoured team given | Games | Mean estimate | Won |
+|---|---|---|---|
+| 50-60% | 1,104 | 54.9% | 53.9% |
+| 60-70% | 872 | 64.7% | 64.3% |
+| 70-80% | 539 | 74.3% | 74.2% |
+| 80% or more | 236 | 84.4% | 80.1% |
+
+| Home team given (tenths) | Games | Mean estimate | Won |
+|---|---|---|---|
+| 12-36% | 276 | 27.9% | 30.8% |
+| 36-44% | 275 | 40.1% | 34.2% |
+| 44-49% | 275 | 46.3% | 42.9% |
+| 49-53% | 275 | 51.3% | 44.7% |
+| 54-58% | 275 | 55.7% | 53.1% |
+| 58-62% | 275 | 60.1% | 58.5% |
+| 62-67% | 275 | 64.3% | 62.5% |
+| 67-71% | 275 | 69.0% | 68.0% |
+| 71-78% | 275 | 74.2% | 74.5% |
+| 78-94% | 275 | 83.1% | 81.1% |
+
+- **Home teams are given too much** in eight of the ten groups, most in close games, which fits a
+  home advantage that has shrunk since the earlier training seasons.
+- Settings: K = 4 and carry = 0.75 for 2016; K = 8 and carry = 0.5 for every later season and for
+  2026. None at the edge of the range.
+- **The defence rating ends up with no weight of its own** in the 2026 model (-0.02 before
+  scaling, against 2.5 for offence). The points rating already holds what a defence allows.
+  Drivers are therefore offence, points, home field and rest, and never defence.
