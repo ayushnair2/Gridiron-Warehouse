@@ -21,3 +21,6 @@ airflow_settings.yaml
 
 # airflow env file (same secrets as .env, container key path)
 .env.airflow
+
+# local notes for an unattended run
+docs/run-report.md

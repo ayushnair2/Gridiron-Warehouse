@@ -24,7 +24,8 @@ import snapshot  # noqa: E402
 import teamstats  # noqa: E402
 
 ATTRIBUTION = ("NFL data from nflverse (https://github.com/nflverse), licensed CC BY 4.0. "
-               "Projections and award probabilities are model estimates.")
+               "Draft careers, snap counts and coverage stats reach nflverse from Pro Football "
+               "Reference, whose Approximate Value is the career_value column. Projections and award probabilities are model estimates.")
 
 
 def export(conn, out: Path, now: datetime | None = None) -> dict:

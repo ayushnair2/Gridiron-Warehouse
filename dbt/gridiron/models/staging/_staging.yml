@@ -24,3 +24,41 @@ models:
           - accepted_values:
               arguments:
                 values: ['REG', 'WC', 'DIV', 'CON', 'SB']
+
+  - name: stg_snap_counts
+    description: >
+      Snaps per player and game since 2012, from Pro Football Reference via nflverse.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [gsis_id, game_id]
+
+  - name: stg_pfr_defense
+    description: >
+      Coverage, pressure and missed-tackle stats per defender and game since 2018, from Pro
+      Football Reference via nflverse.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [pfr_id, game_id]
+
+  - name: stg_injuries
+    description: Weekly injury reports since 2009, one row per player, team and week.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [gsis_id, season, week, team]
+    columns:
+      - name: status
+        description: Game status; null for a player listed without one.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Out', 'Doubtful', 'Questionable', 'Probable', 'Note']
+
+  - name: stg_draft_picks
+    description: Every draft pick since 1980 with career totals to date, from Pro Football Reference via nflverse.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [season, pick]

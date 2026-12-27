@@ -794,3 +794,130 @@ sections. The new code was run against that snapshot with no errors.
 - Reviewed by an agent that didn't write it. Main finding, recomputed and confirmed: v4's MVP
   gain over v3 is the smaller field, not a better fit (v3 on the same field: 1.198). The docs
   say so; the model is kept as specified.
+
+# Progress — merge to production (2026-12-24)
+
+- Merged feature/history-analytics as `2a2fc84`. Pipeline run 51684770145: success,
+  23:16:08 -> 23:28:13 UTC (12m05s). Ingest 6m32s (17 seasons, backfilling 1999-2013), dbt 27 s,
+  models 2m32s, export 53 s, publish 39 s.
+- RAW: PBP 1,318,610; PLAYER_STATS 491,133; ROSTERS 69,589; SCHEDULES 7,548; PLAYERS 26,514;
+  1,913,394 in total. All four season tables hold 28 seasons, 1999-2026.
+- Parity identical to the branch in every season (19,312 of 19,405). PREDICTIONS holds only
+  proj-ridge-v2+award-logit-v4 for 2026 week 15.
+- Release: 121 files, 32.6 MB; every hash, row count and value matches a fresh production query.
+- Clean app from main, no secrets: 20 pages, 0 errors, 382 MB peak.
+- Dropped RAW_DEV_TMP, RAW_DEV_FULL and ANALYTICS_DEV_FULL after listing them and finding no
+  reference from any view, file or setting.
+
+# Progress — feature/redesign (finished 2026-12-25)
+
+- Dense analytics terminal on every page, through shared theme, components and glossary. Pushed
+  (`072810e`), not merged. 563 tests pass.
+- Two critiques by agents that built none of it, as a first-time visitor and as a recruiter, and an
+  independent code review. Worst findings, all fixed: Explorer crashed with one stat on both
+  axes; a generated sentence about least-used zones was false for 310 of 352 receivers; three
+  tests could no longer fail; the phone menu stayed open after choosing a page; award reasons
+  contradicted each other.
+- Declined: US spelling (the site uses British), moving the Super Bowl markers further apart.
+- Before and after screenshots: ~/Desktop/gridiron-shots/redesign.
+
+# Progress — feature/studio (started 2026-12-25)
+
+## Part 1: more data — done
+
+- All nflverse datasets measured from the files: docs/datasets.md (loaded, skipped and why,
+  licences, when each stat starts, how totals were checked).
+- Defensive and kicking stats since 1999 were already in RAW.PLAYER_STATS. New in RAW:
+  SNAP_COUNTS (2012), PFR_DEFENSE (2018), INJURIES (2009), DRAFT_PICKS (1980). RAW_DEV only so far.
+- Ingest batches are per table now, so adding a table backfills that table and not 28 seasons of
+  plays. Snap counts, coverage and injuries may lack the season that has just started; nothing
+  else may.
+- False zeros nulled: tackles for loss 2003-2011, QB hits 2003-2005.
+- Marts: fct_defender_game/_season, fct_kicker_game/_season, fct_team_season, fct_draft_pick,
+  fct_injury_report. Seeds: team_divisions (the 1999-2001 divisions too), four more awards
+  (109 rows, each checked on two pages), franchise names back to 1980.
+- dbt build in ANALYTICS_DEV: 148 of 148. New checks against Pro Football Reference and against
+  final scores.
+- dashboard/finder.py: one query engine for the Stat Finder, Records and the Studio.
+
+## Part 2: new views — done
+
+Stat Finder, Records, Defenders, Kickers, Season, Matchups, Draft, each with its own agent and files,
+then Search extended to all of them and the menu grouped (every page fits one phone screen).
+Checked by recomputing from the raw files: 319,780 defender games and 40,728 seasons, 14,869 kicker
+games, 893 team seasons and 30 varied queries, no mismatch.
+
+## Part 3: Graphics Studio — done
+
+dashboard/studio: model.py (what a graphic holds), sources.py (the same functions as the pages),
+draw.py and templates.py (Pillow, 8 templates, 3 sizes, dark and light), views/studio.py. The address
+holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
+
+## Part 4: limits and checks — done
+
+- Found while testing the second weekly load: nflverse changed the injury files' columns in 2025,
+  so every load after the first would have been refused. Every season gets the same columns now.
+- Memory: the first page walk peaked at 616 MB, and eight people making graphics then stalled the
+  server. Fixed: repeated text loaded as codes, freed memory handed back, big questions one at a
+  time, one game's plays read instead of a season's, departed visitors dropped after 30 seconds, and one
+  allocator setting that had left 325 MB of a 480 MB process as holes between freed blocks.
+- Reviewed by two agents that wrote none of it. Fixed: a dbt test that would have failed in week 1
+  of a new season, Search reading "no more than 5" as 6 or more and "0 interceptions" as any,
+  a target-share graphic that printed the team code as its number, headlines cut off on phones,
+  two ranking rules for the same table.
+
+## Decisions to review
+
+1. nflverse licenses its compilation as CC BY 4.0, but snaps, coverage stats and draft careers
+   originate at Pro Football Reference. Approximate Value (Draft page) is their own measure.
+2. FTN data (share-alike) isn't used, so nothing here has to be published as share-alike.
+3. A team's old code is used for old seasons everywhere (STL, SD, OAK); links keep today's.
+4. "Built by Ayush Nair" is on Home. Remove it in views/home.py if it shouldn't be.
+5. The app keeps a disconnected visitor for 30 seconds instead of Streamlit's 120.
+6. Merging: production RAW lacks the four new tables. The first run after the merge creates and
+   backfills them (about 2 minutes more, once); until it finishes the live site shows the old
+   snapshot, and the new pages say their data isn't loaded yet.
+
+## Final checks (2026-12-26, commit 64c9215)
+
+- 1,435 pytest tests and 148 dbt nodes (dev) pass. Data modes: 83 of 84 renders identical; the other
+  is the Methods chart, whose values differ at the 18th decimal.
+- 600 MB container: process peak 427 MB (47 pages), 455 MB (eight people, 100 graphics), 465 MB
+  (eight visitors, 112 pages after that), no failures. Before the allocator fix: 637 MB.
+- Weekly run in dev, before -> after: ingest 163 s -> 126 s (network noise), dbt 29 -> 31 s, export 69 ->
+  70 s. Snapshot 32.6 -> 41.1 MB; at startup 1.71 MB both.
+- Page loads side by side, 36 each: main 1.03 s, this branch 1.28 s median, on a busy laptop with a new
+  browser each time. **The 0.4 s target is not confirmed.**
+
+## Not done
+
+- Browser Back after changing an input changes the address and not the page (Streamlit).
+- Comparing two defenders, punters, and three-way head-to-head graphics.
+
+## After the checks (2026-12-26)
+
+- A part-played week reads "week 15 and part of week 16" on every page and graphic.
+- Server time per page, warm: every page under 200 ms (game 401 -> 169 ms, Home 302 -> 160, Explorer 277 -> 119).
+  Altair checked each chart twice; the first round is off. Browser time comes on top.
+- Search reads a bare year, fg%, xp% and four team nicknames.
+- Start-up work 471 -> 74 ms: old team codes are looked up once per table, not once per row.
+- Each browser tab names its page, player pages have a heading, and the second menu row shows focus.
+- 1,444 pytest tests pass at cc9757c.
+
+# Release of feature/studio
+
+## Before the merge (2026-12-26, code 5be0808) — done
+
+- CI green; 1,444 tests pass there and locally. feature/redesign is fully included, main has nothing
+  the branch lacks, no pipeline run active.
+- 600 MB container, snapshot mode: peak 490 MB with four people browsing while four make graphics
+  (212 page loads, none failed), and 534 MB with eight and eight. In that heavier run 26 of 212
+  loads passed the 60-second limit, on a laptop short of CPU; the server stayed up.
+- Full page load in a browser, 28 each, alternating: 0.72 s median (0.98 s at the 90th percentile)
+  against 0.86 s for main.
+- Approximate Value is credited to Pro Football Reference, via nflverse, on the Draft page, in Search,
+  the glossary, every draft graphic, the manifest and the release notes. No share-alike data is loaded
+  or published; docs/datasets.md has each dataset's licence.
+- Rollback: docs/rollback.md. The live release is saved in
+  ~/Desktop/gridiron-backup/data-latest-before-studio. The old code runs on the new data and the new
+  code on the old, both checked in a browser, so either can go back first.

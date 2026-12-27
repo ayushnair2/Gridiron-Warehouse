@@ -25,7 +25,9 @@ from pathlib import Path
 MANIFEST, STAGED = "manifest.json", "manifest.next.json"
 NOTES = ("Weekly export of the tables the Gridiron Warehouse dashboard reads, replaced by the "
          "pipeline each week. NFL data from nflverse (https://github.com/nflverse), licensed "
-         "CC BY 4.0. Projections and award probabilities are model estimates.")
+         "CC BY 4.0. Draft careers, snap counts and coverage stats reach nflverse from Pro Football "
+         "Reference, whose Approximate Value is the career_value column. Projections and "
+         "award probabilities are model estimates.")
 
 
 class GhRelease:
@@ -42,6 +44,9 @@ class GhRelease:
     def create(self) -> None:
         self._gh("release", "create", self.tag, "--title", "Weekly data snapshot", "--notes", NOTES,
                  "--latest=false")
+
+    def describe(self) -> None:
+        self._gh("release", "edit", self.tag, "--notes", NOTES)
 
     def assets(self) -> dict[str, int]:
         # the assets endpoint, paginated: a release listing isn't guaranteed to hold them all
@@ -95,6 +100,7 @@ def publish(export_dir: Path, release) -> dict:
     m = load_export(export_dir)
     if not release.exists():
         release.create()
+    release.describe()  # the credit must match the files, on a release made long ago too
     assets = release.assets()
     previous = json.loads(release.download(MANIFEST)) if MANIFEST in assets else None
 

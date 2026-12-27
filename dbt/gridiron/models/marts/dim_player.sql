@@ -1,6 +1,6 @@
 -- one row per player. attributes come from the most recent season roster; a player in no
--- roster comes from nflverse's players table, and one in neither (a 1999 receiver) from the
--- name in play-by-play, so every fact has a player. team is deliberately
+-- roster comes from nflverse's players table, and one in neither (a 1999 receiver, three 1999 defenders)
+-- from the name in the game data, so every fact has a player. team is deliberately
 -- excluded: it changes per season and the facts carry it per game.
 -- rookie_year falls back to the players table, because 1999-2001 rosters don't have it
 with ranked as (
@@ -33,6 +33,8 @@ in_plays as (
     select rusher_player_id, rusher_player_name from {{ ref('stg_pbp') }}
     union all
     select receiver_player_id, receiver_player_name from {{ ref('stg_pbp') }}
+    union all
+    select {{ real_player_id('player_id') }}, player_name from {{ ref('stg_player_stats') }}
 
 ),
 

@@ -1,7 +1,8 @@
 -- nflverse fills some stats it doesn't have with 0. those are null here, so nothing
 -- downstream can average a missing value: air yards and YAC before 2006 (receiving ones
 -- before 2009), and targets in 2003-2008, when play-by-play named no receiver on
--- incompletions
+-- incompletions. tackles for loss are 0 for 2003-2011 and QB hits for 2003-2005, seasons
+-- with about 2,000 of each on either side
 select
     player_id,
     player_name,
@@ -70,12 +71,12 @@ select
     def_tackles_solo,
     def_tackles_with_assist,
     def_tackle_assists,
-    def_tackles_for_loss,
-    def_tackles_for_loss_yards,
+    iff(season not between 2003 and 2011, def_tackles_for_loss, null) as def_tackles_for_loss,
+    iff(season not between 2003 and 2011, def_tackles_for_loss_yards, null) as def_tackles_for_loss_yards,
     def_fumbles_forced,
     def_sacks,
     def_sack_yards,
-    def_qb_hits,
+    iff(season not between 2003 and 2005, def_qb_hits, null) as def_qb_hits,
     def_interceptions,
     def_interception_yards,
     def_pass_defended,

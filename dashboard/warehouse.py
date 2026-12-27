@@ -6,20 +6,25 @@ files the pipeline publishes, and never imports the connector or reads a secret.
 Either way a page gets the same frames, sliced the same way.
 """
 
+import ctypes
 import os
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import streamlit as st
 
 import metrics
 import queries
 import snapshot
+import teamstats
 
 # Loaded tables are cached once per server and shared by every visitor. st.cache_data would
 # give each page run its own copy, which with a few visitors at once is most of a small
@@ -104,6 +109,31 @@ def query(sql: str) -> pd.DataFrame:
     return _shared(_query(sql))
 
 
+_LIBC = ctypes.CDLL("libc.so.6") if sys.platform == "linux" else None
+if _LIBC is not None:
+    # M_ARENA_MAX: each visitor's page runs in its own thread, and by default every thread gets a
+    # pool of memory that is never handed back. two shared ones are enough here
+    _LIBC.mallopt(-8, 2)
+    # M_MMAP_THRESHOLD: blocks over 256 KB (tables, images) get their own mapping and leave with it.
+    # by default the limit creeps up to 32 MB as such blocks are freed, they land in the shared heap,
+    # and 325 MB of a 480 MB process was found to be holes between them
+    _LIBC.mallopt(-3, 256 * 1024)
+_tidied = 0.0
+
+
+def give_back_memory(every: float = 0) -> None:
+    """Return freed memory to the system, at most once in `every` seconds. Arrow and the C
+    allocator both keep what a large load used, several times the size of the table left
+    behind, and the host's limit counts it."""
+    global _tidied
+    if time.time() - _tidied < every:
+        return
+    _tidied = time.time()
+    pa.default_memory_pool().release_unused()
+    if _LIBC is not None:
+        _LIBC.malloc_trim(0)
+
+
 # --- snapshot ----------------------------------------------------------------------
 
 @dataclass
@@ -129,11 +159,27 @@ def snapshot_status() -> SnapshotStatus:
     return status
 
 
-@st.cache_resource(show_spinner=False, max_entries=16)
+@st.cache_resource(show_spinner=False, max_entries=6)
 def _cached_file(name: str, _entry: dict) -> pd.DataFrame:
     # keyed by the content-hashed file name, so new data is a new cache entry. few
     # entries: parquet re-reads from disk in milliseconds
-    return pd.read_parquet(snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, _entry))
+    df = pd.read_parquet(snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, _entry))
+    give_back_memory()
+    return df
+
+
+def _load_file(entry: dict, coded: bool = False) -> pd.DataFrame:
+    try:
+        path = snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, entry)
+        if not coded:
+            return pd.read_parquet(path)
+        # repeated text stays as codes from the file on, so loading never holds it all as strings
+        text = [f.name for f in pq.read_schema(path) if pa.types.is_string(f.type)]
+        return pq.read_table(path, read_dictionary=text).to_pandas(self_destruct=True, split_blocks=True)
+    except (OSError, ValueError) as err:
+        # the release may have moved on: the next run looks again
+        _snapshot_status.clear()
+        raise DataUnavailable(entry["file"]) from err
 
 
 def _read_file(name: str, entry: dict) -> pd.DataFrame:
@@ -144,26 +190,31 @@ class DataUnavailable(Exception):
     """A file the page needs couldn't be downloaded; app.py shows a message for it."""
 
 
-def _read_entry(key: str, whole: str) -> tuple[pd.DataFrame | None, bool]:
-    """(frame, came from a whole-dataset file) for a manifest key, or its fallback."""
+def _read_entry(key: str, whole: str, only: tuple[str, str] | None = None) -> tuple[pd.DataFrame | None, bool]:
+    """(frame, came from a whole-dataset file) for a manifest key, or its fallback. `only`, a
+    column and a value, reads just those rows and caches nothing."""
     m = snapshot_status().manifest
     if m is None:
         raise DataUnavailable("No data snapshot is available.")
     for k in dict.fromkeys((key, whole)):
         if k in m["files"]:
-            return _read_file(m["files"][k]["file"], m["files"][k]), k != key
+            entry = m["files"][k]
+            if only:
+                path = snapshot.fetch(SNAPSHOT_URL, SNAPSHOT_DIR, entry)
+                return pd.read_parquet(path, filters=[(only[0], "==", only[1])]), k != key
+            return _read_file(entry["file"], entry), k != key
     return None, False
 
 
-def _from_snapshot(key: str, whole: str) -> tuple[pd.DataFrame | None, bool]:
+def _from_snapshot(key: str, whole: str, only: tuple[str, str] | None = None) -> tuple[pd.DataFrame | None, bool]:
     try:
-        return _read_entry(key, whole)
+        return _read_entry(key, whole, only)
     except (OSError, ValueError):
         # the release may have moved on since this server last looked, and dropped the file:
         # look again now, and give up only if the fresh manifest's file fails too
         _snapshot_status.clear()
         try:
-            return _read_entry(key, whole)
+            return _read_entry(key, whole, only)
         except (OSError, ValueError) as err:
             raise DataUnavailable(key) from err
 
@@ -211,19 +262,39 @@ def latest_snapshot(table: str) -> pd.DataFrame:
     return pd.DataFrame() if df is None else df
 
 
+def stamp(ts) -> str:
+    """The one way a time of day is printed on this site."""
+    return f"{pd.Timestamp(ts):%-d %b %Y, %H:%M} UTC"
+
+
 def snapshot_caption(df: pd.DataFrame) -> str:
+    """The model run behind a page. A date only: the footer has the page's one time of day."""
     r = df.iloc[0]
     return (f"{int(r['SEASON'])} season as of week {int(r['AS_OF_WEEK'])} · "
-            f"model {r['MODEL_VERSION']} · published {pd.Timestamp(r['RUN_TS']):%Y-%m-%d %H:%M} UTC")
+            f"model {r['MODEL_VERSION']} · published {pd.Timestamp(r['RUN_TS']):%-d %b %Y}")
 
 
 @st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
 def _season_table(version: str) -> pd.DataFrame:
-    return metrics.prepare(_lower(dataset("season_totals")))
+    s = metrics.prepare(_lower(dataset("season_totals")))
+    # links and joins use the franchise's current code; what a page prints is that season's
+    for col in ("teams", "last_team"):
+        s[f"{col}_then"] = teams_then(s[col], s["season"])
+    return s
 
 
 def season_table() -> pd.DataFrame:
     return _shared(_season_table(data_version()))
+
+
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
+def _player_index(version: str) -> pd.DataFrame:
+    return metrics.player_index(season_table())
+
+
+def player_index() -> pd.DataFrame:
+    """One row per player with the label a name box shows, built once per data version."""
+    return _shared(_player_index(data_version()))
 
 
 @st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
@@ -266,7 +337,12 @@ def games() -> pd.DataFrame:
 
 def game_plays(season: int, game_id: str) -> pd.DataFrame:
     """Win probability by play for one game, in order."""
-    p = _optional("game_plays", season)
+    if SOURCE == "snapshot":
+        # a season of plays is 45,000 rows with their descriptions; a page needs about 180
+        p = _from_snapshot(f"game_plays/{int(season)}", "game_plays", ("GAME_ID", game_id))[0]
+        p = pd.DataFrame() if p is None else _lower(p)
+    else:
+        p = _optional("game_plays", season)
     return p if p.empty else p[p["game_id"] == game_id].sort_values("play_number").reset_index(drop=True)
 
 
@@ -288,6 +364,85 @@ def similar_seasons() -> pd.DataFrame:
     return _optional("similar_seasons")
 
 
+def _compact(df: pd.DataFrame) -> pd.DataFrame:
+    """The same values in a fraction of the memory: codes for repeated text, small integers.
+
+    The all-seasons tables have hundreds of thousands of rows and stay loaded for every
+    visitor, so this is what keeps them affordable on a small host. EPA stays float64."""
+    out = {}
+    for c, col in df.items():
+        if col.dtype == object or isinstance(col.dtype, pd.StringDtype):
+            first = col.dropna()
+            if len(first) and isinstance(first.iloc[0], str):
+                col = col.astype("category")
+        if c not in ("epa", "snap_share") and pd.api.types.is_numeric_dtype(col) and not pd.api.types.is_bool_dtype(col):
+            # a column with gaps can't be an integer, but whole numbers and half sacks fit float32
+            col = (col.astype("float32") if col.isna().any() or (col % 1 != 0).any()
+                   else pd.to_numeric(col, downcast="integer"))
+        out[c] = col
+    return pd.DataFrame(out, copy=False)
+
+
+# held while a question runs over an all-seasons table. each needs up to 60 MB for a moment, so
+# eight visitors asking at once must take turns
+ONE_AT_A_TIME = threading.Lock()
+
+
+@st.cache_resource(ttl=TTL, max_entries=6, show_spinner=False)
+def _all_seasons(name: str, version: str) -> pd.DataFrame:
+    df = _load_all_seasons(name)
+    give_back_memory()
+    return df
+
+
+def _load_all_seasons(name: str) -> pd.DataFrame:
+    if SOURCE == "snapshot":
+        # not through _read_file: its cache would hold the uncompacted copy as well
+        entry = snapshot_status().manifest["files"].get(name)
+        if entry is None:
+            return pd.DataFrame()
+        return _compact(_lower(_load_file(entry, coded=True)))
+    return _compact(_optional(name))
+
+
+def all_games(table: str) -> pd.DataFrame:
+    """Every player-game since 1999, all season types. table: offence, defence or kicking.
+
+    Empty if the snapshot being served predates it."""
+    return _shared(_all_seasons({"offence": "all_player_games", "defence": "defender_games",
+                                 "kicking": "kicker_games"}[table], data_version()))
+
+
+def defender_seasons() -> pd.DataFrame:
+    return _optional("defender_seasons")
+
+
+def kicker_seasons() -> pd.DataFrame:
+    return _optional("kicker_seasons")
+
+
+def team_seasons() -> pd.DataFrame:
+    """Records and playoff results per team and season."""
+    return _optional("team_seasons")
+
+
+def award_winners() -> pd.DataFrame:
+    return _optional("award_winners")
+
+
+def draft_picks() -> pd.DataFrame:
+    return _optional("draft_picks")
+
+
+def upcoming_games() -> pd.DataFrame:
+    return _optional("upcoming_games")
+
+
+def injuries() -> pd.DataFrame:
+    """The latest week's injury report."""
+    return _optional("injuries")
+
+
 def teams_in(season: int) -> pd.DataFrame:
     """teams() with each franchise's name in that season: the 2000 Rams were in St. Louis."""
     info, old = teams().copy(), _optional("team_names")
@@ -295,6 +450,31 @@ def teams_in(season: int) -> pd.DataFrame:
         old = old[(old["first_season"] <= season) & (season <= old["last_season"])]
         info.loc[old["team"], ["team_name", "team_nick"]] = old[["team_name", "team_nick"]].to_numpy()
     return info
+
+
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
+def _codes_by_season(version: str) -> dict[tuple[str, int], str]:
+    """(team, season) -> the code the team used then, where it wasn't today's. Game ids keep it."""
+    g = team_games().drop_duplicates(["team", "season"])
+    then = [i.split("_")[3 if h == t else 2] for t, h, i in zip(g["team"], g["home_team"], g["game_id"])]
+    return {(t, int(y)): c for t, y, c in zip(g["team"], g["season"], then) if c != t}
+
+
+def codes_then() -> dict[tuple[str, int], str]:
+    """(today's code, season) -> the code of the time, for the teams that have moved since."""
+    return _codes_by_season(data_version())
+
+
+def teams_then(codes, seasons) -> list[str]:
+    """team_then() for a whole column: one cache lookup, not one per row."""
+    old = codes_then()
+    return ["/".join(old.get((t, y), t) for t in str(c).split("/")) for c, y in zip(codes, map(int, seasons))]
+
+
+def team_then(codes: str, season: int) -> str:
+    """Team codes as they were in that season, for display: "LA/SF" in 1999 is "STL/SF"."""
+    old = codes_then()
+    return "/".join(old.get((t, int(season)), t) for t in codes.split("/"))
 
 
 @st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
@@ -329,13 +509,26 @@ def last_updated() -> pd.Timestamp | None:
     return ts.tz_convert("UTC") if ts.tzinfo else ts
 
 
+def data_state() -> str:
+    """The season and week on screen, for the top bar."""
+    g = team_games()
+    if g.empty:
+        return ""
+    return f"{teamstats.current_week(g)[0]} · {week_words()}"
+
+
+def week_words() -> str:
+    """ "week 15", or "week 15 and part of week 16": what every page and graphic says the data covers."""
+    return teamstats.week_words(team_games(), upcoming_games())
+
+
 def data_date() -> str:
     """When the data on screen was produced, for the footer of every page."""
     if SOURCE == "snapshot":
         m = snapshot_status().manifest
         if m is None:
             return "No data loaded"
-        return (f"Data through week {m['week']} of {m['season']}, exported "
-                f"{pd.Timestamp(m['exported_at']):%Y-%m-%d %H:%M} UTC")
+        through = f"week {m['week']}" if team_games().empty else week_words()
+        return f"Data through {through} of {m['season']}, exported {stamp(m['exported_at'])}"
     updated = last_updated()
-    return "No data loaded" if updated is None else f"Data updated {updated:%Y-%m-%d %H:%M} UTC"
+    return "No data loaded" if updated is None else f"Data updated {stamp(updated)}"

@@ -23,10 +23,11 @@ def team_seasons(games: pd.DataFrame, season_type: str = "REG") -> pd.DataFrame:
     s["def_epa_play"] = s["def_epa"] / s["def_plays"]
     s["def_success"] = s["def_successes"] / s["def_plays"]
     s["net_epa_play"] = s["off_epa_play"] - s["def_epa_play"]
-    by = s.groupby("season")
-    s["off_rank"] = by["off_epa_play"].rank(ascending=False, method="min").astype(int)
-    s["def_rank"] = by["def_epa_play"].rank(ascending=True, method="min").astype(int)
-    s["net_rank"] = by["net_epa_play"].rank(ascending=False, method="min").astype(int)
+    # ranked as printed, to three decimals: two teams shown level share a place
+    level = s[["off_epa_play", "def_epa_play", "net_epa_play"]].round(3).groupby(s["season"])
+    s["off_rank"] = level["off_epa_play"].rank(ascending=False, method="min").astype(int)
+    s["def_rank"] = level["def_epa_play"].rank(ascending=True, method="min").astype(int)
+    s["net_rank"] = level["net_epa_play"].rank(ascending=False, method="min").astype(int)
     return s
 
 
@@ -43,6 +44,23 @@ def current_week(games: pd.DataFrame) -> tuple[int, int]:
     reg = games[games["season_type"] == "REG"]
     season = int(reg["season"].max())
     return season, int(reg.loc[reg["season"] == season, "week"].max())
+
+
+def week_words(games: pd.DataFrame, upcoming: pd.DataFrame) -> str:
+    """How far the running season has got: "week 15", or "week 15 and part of week 16" when some of
+    the latest week's games (`upcoming`) are still to be played."""
+    season, week = current_week(games)
+    if upcoming.empty or not ((upcoming["season"] == season) & (upcoming["week"] == week)).any():
+        return f"week {week}"
+    return f"week {week - 1} and part of week {week}" if week > 1 else "part of week 1"
+
+
+def running_epa(weeks: pd.DataFrame, ids: list[str], last: int) -> pd.DataFrame:
+    """Each player's EPA added up week by week: id, week and cum. A week not played adds nothing."""
+    return (weeks[weeks["player_id"].isin(ids)]
+            .pivot_table(index="player_id", columns="week", values="epa", aggfunc="sum")
+            .reindex(index=list(dict.fromkeys(ids)), columns=range(1, last + 1)).fillna(0).cumsum(axis=1)
+            .rename_axis("id").reset_index().melt("id", var_name="week", value_name="cum").astype({"week": int}))
 
 
 # plays (dropbacks + carries + targets) per week a player needs in a span to be

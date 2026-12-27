@@ -3,13 +3,14 @@ version: 2
 seeds:
   - name: award_winners
     description: >
-      AP MVP, Offensive Player of the Year and Offensive Rookie of the Year winners,
-      1999-2025. Winners only: no reachable source had complete voting results for
-      all three awards, so vote share is not recorded. A shared award has one row per
-      winner (only the 2003 MVP: Manning and McNair). Each winner was read from the
-      per-award Wikipedia list (source_url) and checked against a second page
-      (verify_url): ESPN, AP or Fox for 1999-2013, the season's Wikipedia article for
-      2014-2025. player_id comes from the season's roster; teams use current codes.
+      Winners of the AP awards (MVP; Offensive and Defensive Player of the Year; Offensive and
+      Defensive Rookie of the Year; Comeback Player of the Year) and the Super Bowl MVP, by NFL
+      season, 1999-2025. Winners only: no reachable source had complete voting results, so vote
+      share is not recorded. A shared award has one row per winner (the 2003 MVP and the 2005
+      Comeback Player). Each winner was read from the per-award Wikipedia list (source_url) and
+      checked against a second page (verify_url): ESPN, AP or Fox where their lists reach, and
+      the season's Wikipedia article otherwise. player_id comes from the season's roster; teams
+      use current codes. The award model reads only MVP, OPOY and OROY.
     config:
       column_types:
         season: integer
@@ -34,7 +35,7 @@ seeds:
           - not_null
           - accepted_values:
               arguments:
-                values: ['MVP', 'OPOY', 'OROY']
+                values: ['MVP', 'OPOY', 'OROY', 'DPOY', 'DROY', 'CPOY', 'SBMVP']
       - name: player_id
         tests:
           - not_null
@@ -51,7 +52,8 @@ seeds:
 
   - name: team_names
     description: >
-      Names a franchise used in earlier seasons, where they differ from its current name.
+      Names a franchise used in earlier seasons, back to 1980 for draft classes, where they
+      differ from its current name.
       Season ranges for the three relocations match the codes nflverse's schedules use.
     columns:
       - name: team
@@ -79,3 +81,16 @@ seeds:
       - name: color2
         tests:
           - not_null
+
+  - name: team_divisions
+    description: >
+      Each team's conference and division by season. The league played in six divisions to 2001
+      and eight since; checked against the schedule's own division-game flag.
+    columns:
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team

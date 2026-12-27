@@ -583,6 +583,7 @@ source = { editable = "." }
 dependencies = [
     { name = "dbt-snowflake" },
     { name = "nflreadpy" },
+    { name = "pillow" },
     { name = "polars" },
     { name = "python-dotenv" },
     { name = "scikit-learn" },
@@ -600,6 +601,7 @@ dev = [
 requires-dist = [
     { name = "dbt-snowflake", specifier = ">=1.12.1" },
     { name = "nflreadpy", specifier = ">=0.1.5" },
+    { name = "pillow", specifier = ">=12.3.0" },
     { name = "polars", specifier = ">=1.44.2" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "scikit-learn", specifier = ">=1.10.0" },

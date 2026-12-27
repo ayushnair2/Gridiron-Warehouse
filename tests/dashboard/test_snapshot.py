@@ -139,7 +139,7 @@ def test_export_manifest_lists_rows_hashes_week_and_model_versions(tmp_path):
     assert written == m
     assert (m["season"], m["week"]) == (2026, 14)
     assert m["model_versions"]["AWARD_PROBABILITIES"] == ["test-v1"]
-    assert "nflverse" in m["attribution"] and "CC BY 4.0" in m["attribution"]
+    assert all(s in m["attribution"] for s in ("nflverse", "CC BY 4.0", "Pro Football Reference", "Approximate Value"))
     for name, f in m["files"].items():
         path = tmp_path / f["file"]
         assert hashlib.sha256(path.read_bytes()).hexdigest() == f["sha256"]
@@ -207,6 +207,9 @@ class FakeRelease:
     def create(self):
         self.created = True
 
+    def describe(self):
+        self.described = True
+
     def assets(self):
         return dict(self.ids)
 
@@ -255,6 +258,7 @@ def test_publish_uploads_data_then_switches_the_manifest_then_prunes(tmp_path):
     assert all(k == "upload" and n.endswith(".parquet") for k, n in rel.ops[:2])
     assert rel.ops[2] == ("upload", "manifest.next.json") and rel.ops[3] == ("delete", "manifest.json")
     assert switch == 4 and "delete" not in kinds[:3]
+    assert rel.described  # an old release gets the current credit
     assert _live(rel) == {"a": [10], "b": [20]}
     # the set just replaced stays for apps mid-download; a third week prunes it
     assert first["files"]["a"]["file"] in rel.assets_
