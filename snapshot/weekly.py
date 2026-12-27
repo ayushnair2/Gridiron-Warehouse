@@ -16,6 +16,7 @@ out again without the dashboard's code, and found on the finished drawing. One t
 logged and dropped.
 """
 
+import io
 import os
 import sys
 from collections import Counter
@@ -26,6 +27,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import pandas as pd
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "dashboard"))
@@ -40,7 +42,8 @@ SEASON_FROM_WEEK = 4   # season totals and paces mean little before this
 STREAK_FROM = 3
 TEAM_PLAYS = 40
 EPA_FROM = 2001        # EPA runs on a wider scale in 1999-2000
-COLUMNS = ["rank", "title", "subtitle", "filters", "minimum", "rarity", "query", "alt", "file", "png", "season", "week"]
+COLUMNS = ["rank", "title", "subtitle", "filters", "minimum", "rarity", "query", "alt", "file", "png", "preview", "label", "season", "week"]
+PREVIEW = 720          # pixels: sharp in a phone's full width, a third of the file
 
 
 class Dropped(Exception):
@@ -299,7 +302,7 @@ def comeback(wk: Week) -> Pick | None:
         tops = x.groupby([results["SEASON"].reindex(x.index), results["WEEK"].reindex(x.index)]).min()
         return (low, int((x < low).sum()) + 1, int((x == low).sum()) - 1, len(x), int((tops <= low).sum()), len(tops),
                 (max(points), min(points)))
-    return Pick("comeback", f"The {wk.nick(won)} beat the {wk.nick(lost)} from an estimated {chance} chance of winning",
+    return Pick("comeback", f"The {wk.nick(won)} beat the {wk.nick(lost)} from an estimated win chance of {chance}",
                 f"{wk.label} · {standing(rank, others, 'lowest point for a winner')} in {n:,} {wk.games_word} games since 1999",
                 f"Every {wk.games_word} game since 1999 with a winner and recorded plays; the chance is nflverse's estimate, play by play",
                 "none", often(k, of, f"{wk.games_word} weeks"), k / of, {"src": "game", "game": g["game_id"], "t": "winprob"},
@@ -504,6 +507,13 @@ def check(wk: Week, p: Pick) -> tuple[bytes, model.Spec, str]:
     return templates.png(content, spec), spec, content.file
 
 
+def small(png: bytes) -> bytes:
+    """What Home shows: the image goes to every visitor, the full file only to whoever downloads it."""
+    out = io.BytesIO()
+    Image.open(io.BytesIO(png)).resize((PREVIEW, PREVIEW), Image.Resampling.LANCZOS).save(out, "WEBP", quality=82, method=6)
+    return out.getvalue()
+
+
 def choose(w, log=print) -> pd.DataFrame:
     """Up to PICKS rows, rarest first: one per player and per game, PER_KIND of a kind."""
     if w.games().empty:
@@ -530,7 +540,7 @@ def choose(w, log=print) -> pd.DataFrame:
         kinds[p.kind] += 1
         used |= mine
         rows.append([len(rows) + 1, p.title, p.subtitle, p.filters, p.minimum, p.rarity, urlencode(spec.params()),
-                     f"{p.title}. {p.subtitle}.", f"{file}-{spec.template}-square.png", png, wk.season, wk.week])
+                     f"{p.title}. {p.subtitle}.", f"{file}-{spec.template}-square.png", png, small(png), wk.label, wk.season, wk.week])
         log(f"  {name}: PICKED {len(rows)}. {p.title} ({p.interest:.1%})")
     return pd.DataFrame(rows, columns=COLUMNS)
 
