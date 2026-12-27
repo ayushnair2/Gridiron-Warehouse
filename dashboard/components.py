@@ -312,8 +312,14 @@ def percentile_legend() -> None:
     _html(f'<div class="gw-legend"><span>{define("Percentile")}</span>{items}</div>')
 
 
+def allows_missed_games(proj: pd.DataFrame) -> bool:
+    """Whether published projections allow for missed games. Those before proj-ridge-v3 assume none,
+    and lack the column (or have it empty, if an older version was rolled back to)."""
+    return "EXPECTED_GAMES" in proj and bool(proj["EXPECTED_GAMES"].notna().all())
+
+
 def coverage_note() -> str:
-    """The every-game assumption beside projected totals, with measured coverage."""
+    """What projected totals assume about missed games, with measured coverage."""
     totals_bt = latest_snapshot("PROJECTION_BACKTEST_TOTALS")
     coverage = ""
     if not totals_bt.empty:
@@ -321,6 +327,9 @@ def coverage_note() -> str:
         sides = ", some under the 80% they aim for and some over" if lo_cov < 0.8 < hi_cov else ", against an aim of 80%"
         coverage = (f" In past seasons the 80% ranges contained the real season total {lo_cov:.0%}–{hi_cov:.0%} of the time, "
                     f"depending on the position and stat{sides}.")
+    if allows_missed_games(latest_snapshot("PLAYER_PROJECTIONS")):
+        return ("Season totals = stats to date + projected per-game rate × the number of remaining games the player is "
+                "expected to play, so **they allow for missed games**." + coverage)
     return ("Season totals = stats to date + projected per-game rate × the team's remaining "
             "regular-season games, so **they assume the player misses no games**. A player who does miss some "
             "tends to finish below the projection." + coverage)

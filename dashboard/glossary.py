@@ -35,8 +35,8 @@ TERMS = {
     "estimate": "Model estimate: what a statistical model trained on past seasons expects. Not a poll, not betting odds.",
     "range80": "80% range: the range the model aims to have contain the real total 80% of the time. In past seasons some stats' "
                "ranges held less often than that and some more; the Methods page has each figure.",
-    "logloss": "Log loss: how surprised the model was by the real winners. Lower is better; guessing at random "
-               "scores about 3 to 5.",
+    "logloss": "Log loss: how surprised the model was by the real winners. Lower is better; a random guess "
+               "scores about 3 to 5 for an award and 0.69 for a game.",
     "mae": "Mean absolute error: how far off a prediction is on average. Lower is better.",
     "pace": "Pace: assume a player keeps doing exactly what they have done so far. The simple rule a model has to beat.",
     "shrunk": "Shrunk pace: pace, pulled toward the average player at the position when there are few games to go on.",
