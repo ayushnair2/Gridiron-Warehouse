@@ -169,6 +169,7 @@ def test_award_models_still_see_every_game_played(league, built, monkeypatch):
     monkeypatch.setattr(awards, "fit_full", lambda *_: {})
     monkeypatch.setattr(awards, "validate", lambda *_: (pd.DataFrame(), {}))
     monkeypatch.setattr(awards, "summarize", lambda *_: pd.DataFrame())
+    monkeypatch.setattr(run.defence_awards, "races", lambda *_: {})  # uses no projections
     data = {**league, "award_winners": pd.DataFrame({"season": [2021], "award": ["OPOY"], "player_id": ["W2"]})}
     run.award_races(data, built, None)
     now, got = built["current"].set_index("player_id"), seen["players"].set_index("player_id")
@@ -213,3 +214,13 @@ def test_the_choice_runs_end_to_end_on_the_synthetic_league(built, monkeypatch):
     table, design, _ = compare_games.choose_range(built["snapshots"], built["completed"], pick)
     assert design in compare_games.RANGES and table["coverage"].between(0, 1).all()
     assert set(table["design"]) == set(compare_games.RANGES)
+
+
+def test_a_touchdown_range_starts_no_lower_than_the_touchdowns_scored(built, monkeypatch):
+    monkeypatch.setattr(availability, "replay", lambda past, miss, now, rate: (np.full(len(now), -5.0), np.full(len(now), 50.0)))
+    data = train.finished(built["snapshots"], built["completed"])
+    past, now = availability.expect_share(data[data["season"] < 2021], data[data["season"] == 2021])
+    tds, yards = (train.fit_predict(past, now, t) for t in ("tds", "yards"))
+    assert (tds["pred"] > 0).all()
+    np.testing.assert_allclose(tds["total_lo"], now["total_tds"])
+    np.testing.assert_allclose(yards["total_lo"], now["total_yards"] - 5)  # yards can be lost

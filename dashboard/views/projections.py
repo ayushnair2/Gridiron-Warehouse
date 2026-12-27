@@ -26,8 +26,7 @@ if proj.empty:
     st.info("No projections published yet. The weekly pipeline's project task writes them.")
     st.stop()
 
-# snapshots published before proj-ridge-v3 assume every game is played, and say so
-expects_games = "EXPECTED_GAMES" in proj and proj["EXPECTED_GAMES"].notna().all()
+expects_games = ui.allows_missed_games(proj)
 ui.page("Projections", LEAD, f"{snapshot_caption(proj)} · <b>model estimates</b>")
 
 
@@ -72,8 +71,9 @@ ui.range_strip([(swatches[pid] + escape(r["PLAYER_NAME"]), r["TEAM"], links[pid]
               *ui.season_range(r, stat)) for pid, r in top.iterrows()], fmt)
 if expects_games:
     first = top.iloc[0]
+    left = int(first["TEAM_GAMES_REMAINING"])
     ui.note(f"**Missed games are allowed for:** {escape(first['PLAYER_NAME'])} is expected to play {first['EXPECTED_GAMES']:.1f} of the "
-            f"team's {int(first['TEAM_GAMES_REMAINING'])} remaining games, judged from games missed so far, last season and the "
+            f"team's {left} remaining game{'' if left == 1 else 's'}, judged from games missed so far, last season and the "
             "player's role; the model doesn't read injury news.")
 held = ui.range_coverage(group).get(stat.lower())
 if stat == "TDS":
@@ -104,11 +104,7 @@ ui.table(g, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "T
              *stat_cols("YARDS", "yds", ",.0f", ",.0f"), *stat_cols("TDS", "TD", ".1f", ".0f"),
              *stat_cols("EPA", "EPA", ".1f", ".1f")],
          rank=True, links=links, swatches=swatches, phone_rows=20)
-if expects_games:
-    how = ("Projected total = so far + projected per-game rate × **Exp. games**, the number of the team's remaining games the "
-           "player is expected to play. The 80% range allows for playing more or fewer. For a player who has been out for "
-           "weeks, playing no more is often the likeliest outcome, so the range can end at the projection itself.")
-else:
-    how = ui.coverage_note()
-ui.note(how + " G = games played, Left = games the team still has. The rate comes from a ridge regression; "
+absences = (" **Exp. games** is that number. The 80% range allows for playing more or fewer. For a player who has been out for weeks, playing little or no more is often the likeliest "
+            "outcome, so the range can end at the projection itself." if expects_games else "")
+ui.note(ui.coverage_note() + absences + " G = games played, Left = games the team still has. The rate comes from a ridge regression; "
         "[how it was tested](methods) is on the Methods page. " + ("" if stat == "TDS" else ui.TD_FLOOR_NOTE))

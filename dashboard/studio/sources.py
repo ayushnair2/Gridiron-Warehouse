@@ -864,7 +864,7 @@ def _projections(a: dict, w, t: str) -> Built:
                      lambda r: f"{r['TEAM']} · 80% range {span(*ui.season_range(r, by), fmt)}", lambda r: teams.color(r["MAIN_TEAM"]),
                      lambda r: [("So far", say(r[f"TOTAL_{by}"], so_far)), ("Games left", f"{int(r['TEAM_GAMES_REMAINING'])}")])
     held = ui.range_coverage(pos).get(by.lower())
-    notes = [ESTIMATE + " It assumes no missed games.",
+    notes = [ESTIMATE + (" It allows for missed games." if ui.allows_missed_games(proj) else " It assumes no missed games."),
              "80% range = where the model expects the total 80% of the time."
              + (f" In past seasons it held {held:.0%} of the time for these players." if held is not None else "")]
     title = f"Projected {word}: {PROJECTED_WHO[pos]}, {season}"

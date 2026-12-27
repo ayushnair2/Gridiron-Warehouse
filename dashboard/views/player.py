@@ -363,10 +363,18 @@ def projection_and_career():
                       f"{int(p['TEAM_GAMES_REMAINING'])} team games left. ")
             words = {"yards": "yards", "tds": "TDs", "epa": "EPA"}
             rates = ", ".join(f"{held[t]:.0%} for {w}" for t, w in words.items() if t in held)
-            measured = (f" Across all weeks of past seasons they held {rates} for {named}; ranges made late in a "
-                        "season hold more often." if rates else "")
-            ui.note(so_far + f"**The ranges aim to hold 80% of the time.{measured}** "
-                    "The projections assume the player misses no games. "
+            misses = ui.allows_missed_games(proj)
+            late = "." if misses else "; ranges made late in a season hold more often."
+            measured = f" Across all weeks of past seasons they held {rates} for {named}{late}" if rates else ""
+            games = "The projections assume the player misses no games. "
+            if misses:
+                games = (f"The player is expected to play {p['EXPECTED_GAMES']:.1f} of the remaining games, judged from games missed so far, last "
+                         "season and the player's role, not from injury news. ")
+                at_top = [w for t, w in words.items() if abs(p[f"PROJ_{t.upper()}_TOTAL_HI"] - p[f"PROJ_{t.upper()}_TOTAL"]) < 1e-6]
+                if at_top:
+                    games += (f"The projection is also the top of the range for {' and '.join(at_top)}: playing little or no more is the "
+                              "likeliest outcome, and the projection averages that with a return. ")
+            ui.note(so_far + f"**The ranges aim to hold 80% of the time.{measured}** " + games +
                     f"Yards, TDs and EPA combine passing, rushing and receiving. {ui.TD_FLOOR_NOTE}")
 
     ui.section("Career", "regular season · rates are season totals over season totals",

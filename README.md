@@ -190,8 +190,8 @@ group (QB, RB, WR/TE) and target.
 Features use only what was known after week *k*: per-game production, EPA and volume
 to date, games played, EPA per play, the team's remaining games, and the player's full
 previous season (zero-filled with a flag when there isn't one). Projected season totals
-are stats to date plus the projected per-game rate times the team's remaining
-regular-season games, **which assumes the player plays every remaining game**.
+are stats to date plus the projected per-game rate times the games the player is **expected
+to play**, from a logistic regression on past absences and role.
 
 **Backtest.** Each season from 2016 to 2025 was predicted by a model trained on every
 earlier season since 1999; the ridge penalty and the baseline's shrink strength were
@@ -220,10 +220,12 @@ previous version's, by at most 1.5%, and QB yards was level (48.04 against 48.02
 also made the QB touchdown and yardage intervals hold less often, 75% and 78% against 79%
 and 80%.
 
-The 80% intervals cover 75–83% of held-out per-game outcomes. Converted to season
-totals they cover 65–89%, and only 65–75% for yards, because in about half of all
-snapshots the player missed at least one remaining team game — the every-game assumption,
-not the per-game model, is what fails there.
+The 80% intervals cover 75–83% of held-out per-game outcomes, and 79–84% of season totals.
+Until `proj-ridge-v3` totals assumed every remaining game was played, which on the same
+38,307 snapshots covered 54–90%, and only 54–69% for yards. The average miss fell for all
+nine position and stat pairs (quarterback yards from 540 to 438). **Touchdown ranges for RBs
+and WR/TEs got worse**, from 80% to 84% and 83%.
+[docs/projections.md](docs/projections.md) has the full table.
 
 ## Award races
 
@@ -562,7 +564,7 @@ weight.
 - **Player:** search keyed on `player_id`, shareable `?player=<id>&season=<year>` URL,
   jersey-number badge in team colours, ranked stat tiles, percentile bars against
   qualified players at the position, game-by-game EPA with a 4-game rolling average,
-  career table, and the rest-of-season projection with its coverage warning. One further
+  career table, and the rest-of-season projection with its measured coverage. One further
   section at a time, so only its data loads:
   - *Passing map* (2006 on): throws by depth and direction for a passer, or to a receiver,
     shaded against the league in the same zone; zones under 10 throws aren't shaded.
@@ -630,11 +632,10 @@ the others. Punters aren't covered.
 **The Back button doesn't undo a filter.** Pressing it after changing an input changes the
 address but not the page: Streamlit doesn't rerun for that. Back from another page works.
 
-**Projections assume every remaining game is played.** In about half of past snapshots
-the player missed at least one, so season totals run high and their intervals are
-unreliable: the yardage ones hold 65–75% of the time instead of 80%. Snapshots where a
-player never played again are left out of training and evaluation entirely, so the
-per-game numbers describe players who kept playing.
+**Expected games don't know about injuries.** They are judged from games already missed, so a
+player on injured reserve and one due back next week look alike. Quarterback totals run a
+little low (28 yards on average). The per-game figures leave out players who never played
+again, and the award models still assume every remaining game is played.
 
 **Award models rest on 27 seasons, scored on 12, and on winners only.** One race moves
 the accuracy figures a lot, and without vote shares the model can't tell a landslide from

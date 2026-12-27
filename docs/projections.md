@@ -105,17 +105,19 @@ played again, which the tests published before `proj-ridge-v3` left out. Bold = 
 | Group | Stat | MAE before | after | Bias before | after | Coverage before | after | Width before | after |
 |---|---|---|---|---|---|---|---|---|---|
 | QB | EPA | 17.95 | **15.55** | -3.40 | -1.70 | 89.7% | **83.4%** | 76.88 | 55.00 |
-| QB | TDs | 4.17 | **3.60** | +1.82 | -0.54 | 65.7% | **78.5%** | 10.20 | 9.93 |
+| QB | TDs | 4.17 | **3.60** | +1.82 | -0.54 | 65.7% | **78.5%** | 10.20 | 9.82 |
 | QB | yards | 540 | **438** | +372 | -28 | 54.5% | **79.8%** | 897 | 1,188 |
 | RB | EPA | 6.03 | **5.72** | -1.41 | -0.59 | 90.2% | **82.9%** | 27.52 | 20.67 |
-| RB | TDs | 1.69 | **1.50** | +0.49 | -0.15 | 80.4% | 84.1% | 5.54 | 4.43 |
+| RB | TDs | 1.69 | **1.50** | +0.49 | -0.15 | 80.4% | 84.1% | 5.54 | 4.03 |
 | RB | yards | 173 | **143** | +99 | -1 | 68.8% | **83.7%** | 458 | 479 |
 | WR/TE | EPA | 6.78 | **6.52** | +0.81 | -0.33 | 88.3% | **81.8%** | 28.05 | 22.12 |
-| WR/TE | TDs | 1.22 | **1.11** | +0.36 | 0.00 | 80.3% | 83.0% | 4.02 | 3.12 |
+| WR/TE | TDs | 1.22 | **1.11** | +0.36 | 0.00 | 80.3% | 83.0% | 4.02 | 2.86 |
 | WR/TE | yards | 121 | **104** | +61 | +3 | 67.3% | **81.2%** | 306 | 318 |
 
 - **It lost on touchdown ranges for RBs and WR/TEs**, which held 80% before and 83–84% now,
   though they are narrower.
+- **For quarterbacks who played again, yards were predicted better in only 4 of 10 seasons**,
+  though the ten-season average fell. On all rows, all nine pairs are better in all 10 seasons.
 - MAE falls for all nine, and coverage gets closer to 80% for seven. It now runs from 79% to
   84%, against 54% to 90%.
 - Yardage ranges are 4–32% wider, because a missed game costs more yards than the old range allowed.
@@ -138,6 +140,9 @@ touchdown and yardage intervals also hold less often than before, 75% and 78% ag
   injured reserve and one due back next week look the same after three missed games, so the first
   is expected to play too much and the second too little. An injury the week after a snapshot is
   only an average risk.
+- **Some yardage ranges start under the current total.** In week 15 of 2026, 41 of 298 begin more
+  than 10 yards below what the player already has: the replayed misses allow a per-game rate below
+  zero, which hardly happens in reality. Touchdown ranges stop at the touchdowns already scored.
 - **Quarterback totals now run a little low**, by 28 yards and 0.5 touchdowns on average.
 - **Old seasons are on a slightly different scale.** EPA is more spread out in 1999–2000
   (standard deviation 1.39 and 1.35 a play, against 1.11–1.25 later) and is used

@@ -8,6 +8,7 @@ import streamlit as st
 import awardnotes
 import components as ui
 import glossary
+import seasonhub as hub
 import theme
 from components import Col
 from warehouse import latest_snapshot, snapshot_caption, team_games, team_splits
@@ -32,7 +33,7 @@ splits = team_splits()  # halves split at week 9: see queries.py
 fit_df = splits[(splits.early_games >= 3) & (splits.late_games >= 3)].dropna(subset=["early_epa", "late_epa"])
 model = sm.OLS(fit_df.late_epa, sm.add_constant(fit_df.early_epa)).fit() if len(fit_df) >= 3 else None
 
-ui.page("Methods", "How this site is built, how good its models are, and what its numbers mean. The projection and award models were "
+ui.page("Methods", "How this site is built, how good its models are, and what its numbers mean. The projection, award and game models were "
         "tested on seasons they had not seen, and the misses are listed beside the hits.",
         f"Projection and award tests: {snapshot_caption(bt)}" if not bt.empty else "")
 
@@ -150,10 +151,34 @@ with season_totals:
         ui.table(t,
                  [*named, Col("MAE_PRED", "Ridge MAE", ",.1f", phone=True), Col("MAE_SHRUNK", "Shrunk pace MAE", ",.1f"),
                   Col("COVERAGE_80", "80% coverage", ".1%", phone=True),
+                  *([Col("COVERAGE_80_BEFORE", "If no games missed", ".1%")] if "COVERAGE_80_BEFORE" in t else []),
                   Col("MISSED_GAMES_SHARE", "Missed a game", ".0%")],
                  bold=won.to_frame("MAE_PRED"))
         lost = ", ".join(t.loc[~won, "group"] + " " + t.loc[~won, "target"])
-        ui.note((f"Over a season, ridge does not beat shrunk pace on {lost}. " if lost else "") + ui.coverage_note())
+        ui.note((f"Over a season, ridge does not beat shrunk pace on {lost}. " if lost else "") + ui.coverage_note()
+                + (" **If no games missed** is how often the older ranges held on the same rows, when totals assumed every game "
+                   "was played." if "COVERAGE_80_BEFORE" in t else ""))
+
+# --- game tests ------------------------------------------------------------------------------------
+games_bt, games_cal = latest_snapshot("GAME_BACKTEST"), latest_snapshot("GAME_CALIBRATION")
+if not games_bt.empty:
+    every = games_bt[games_bt["GAMES_IN"] == "all"].set_index("METHOD")
+    ui.section("Game estimates", f"{int(every['GAMES'].iloc[0]):,} past games, ties left out · log loss: lower is better")
+    names = {"line": "Betting line", "model": "Model on this site", "record": "Better record", "home": "Home team"}
+    ui.table(every.loc[list(names)].assign(name=list(names.values())), [
+        Col("name", "Method", left=True, phone=True), Col("PICKED_RIGHT", "Picked right", ".1%", phone=True),
+        Col("LOG_LOSS", "Log loss", ".3f", phone=True), Col("BRIER", "Brier score", ".3f")])
+    ui.note(hub.against_the_line(games_bt) + f" The model had the lower log loss in {int(every.at['line', 'SEASONS_LOWER_LOG_LOSS'])} of "
+            f"{int(every.at['line', 'SEASONS'])} seasons against the line, and in {int(every.at['home', 'SEASONS_LOWER_LOG_LOSS'])} "
+            "against always giving the home team its usual chance. Each season was predicted by a model trained only on earlier ones, "
+            "from games before that week. The line is never an input. Log loss and the Brier score punish a confident wrong estimate most. "
+            "Home teams were given a little too much, most of all in close games.")
+    fav = games_cal[games_cal["KIND"] == "favourite"] if not games_cal.empty else games_cal
+    if len(fav):
+        ui.table(fav.assign(given=[f"{lo:.0%} or more" if hi >= 1 else f"{100 * lo:.0f}–{hi:.0%}" for lo, hi in zip(fav["LOW"], fav["HIGH"])]), [
+            Col("given", "Chance given", left=True, phone=True), Col("GAMES", "Games", ",.0f", phone=True),
+            Col("MEAN_ESTIMATE", "Average estimate", ".1%", phone=True), Col("WON_SHARE", "Really won", ".1%", phone=True)])
+        ui.note("For the team the model favoured. Good estimates have the last two columns close together.")
 
 # --- award tests -----------------------------------------------------------------------------------
 full, by_week = st.columns([52, 48])
