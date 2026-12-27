@@ -56,7 +56,8 @@ if status is not None:
 # the theme's CSS moves it below the page's content
 ui.footer(warehouse.data_date())
 try:
-    page.run()
+    with warehouse.PAGES_AT_ONCE:
+        page.run()
 except warehouse.DataUnavailable:
     st.error("The data for this page couldn't be downloaded right now. Pages already loaded still work; "
              "please try this one again in a few minutes.")

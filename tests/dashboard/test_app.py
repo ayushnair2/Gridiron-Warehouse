@@ -1016,6 +1016,30 @@ def test_freed_memory_is_handed_back_without_being_asked_too_often(monkeypatch, 
     assert len(calls) == 1
     warehouse.give_back_memory()
     assert len(calls) == 2
+    # a page that loads files must not keep putting the ten-second collection off
+    monkeypatch.setattr(warehouse, "_tidied", 0.0)
+    collected = []
+    monkeypatch.setattr(warehouse.gc, "collect", lambda: collected.append(1))
+    warehouse.give_back_memory()
+    assert not collected
+    warehouse.give_back_memory(every=10)
+    assert collected
+
+
+def test_only_a_few_pages_run_at_once_and_a_stopped_page_gives_up_its_turn(run_app, monkeypatch):
+    run_app("views/home.py")
+    import warehouse
+    free = warehouse.PAGES_AT_ONCE._value
+    assert free == 3
+    monkeypatch.setattr(warehouse, "games", lambda: warehouse.pd.DataFrame())  # Games stops early with a message
+    run_app("views/games.py")
+    assert warehouse.PAGES_AT_ONCE._value == free
+
+
+def test_the_server_settings_the_load_test_depends_on():
+    import tomllib
+    c = tomllib.loads((ROOT / ".streamlit/config.toml").read_text())
+    assert c["server"]["fileWatcherType"] == "none" and c["runner"]["postScriptGC"] is False
 
 
 def test_a_part_played_week_is_worded_the_same_everywhere(run_app, monkeypatch):

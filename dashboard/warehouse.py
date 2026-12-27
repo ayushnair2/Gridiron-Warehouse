@@ -7,6 +7,7 @@ Either way a page gets the same frames, sliced the same way.
 """
 
 import ctypes
+import gc
 import os
 import sys
 import tempfile
@@ -122,13 +123,18 @@ _tidied = 0.0
 
 
 def give_back_memory(every: float = 0) -> None:
-    """Return freed memory to the system, at most once in `every` seconds. Arrow and the C
+    """Return freed memory to the system; with `every`, collect garbage too, at most once in that
+    many seconds. Arrow and the C
     allocator both keep what a large load used, several times the size of the table left
     behind, and the host's limit counts it."""
     global _tidied
-    if time.time() - _tidied < every:
-        return
-    _tidied = time.time()
+    if every:
+        if time.time() - _tidied < every:
+            return
+        _tidied = time.time()
+        gc.collect()  # in place of Streamlit's after every page run (.streamlit/config.toml)
+        if not gc.get_freeze_count():
+            gc.freeze()  # the libraries' own objects never go away, so later rounds skip them
     pa.default_memory_pool().release_unused()
     if _LIBC is not None:
         _LIBC.malloc_trim(0)
@@ -382,6 +388,10 @@ def _compact(df: pd.DataFrame) -> pd.DataFrame:
         out[c] = col
     return pd.DataFrame(out, copy=False)
 
+
+# pages run at once, whoever asks. Python runs one thread at a time anyway: with sixteen going,
+# two fifths of the CPU went on handing turns round, and everyone finished last
+PAGES_AT_ONCE = threading.BoundedSemaphore(3)
 
 # held while a question runs over an all-seasons table. each needs up to 60 MB for a moment, so
 # eight visitors asking at once must take turns
