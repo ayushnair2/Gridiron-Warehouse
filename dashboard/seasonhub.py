@@ -442,6 +442,90 @@ def slate_html(rows: list[dict], names: dict[str, str], swatches: dict[str, str]
     return f'<div class="gw-slate gw-bleed">{cells}</div>'
 
 
+# --- matchups: the model's estimate (projections/games.py, docs/model-spec-games-v1.md) --
+
+def percent(home_prob: float) -> tuple[int, int]:
+    """(away, home) in whole per cent that add up to 100, never a certain 0 or 100."""
+    home = min(max(round(100 * home_prob), 1), 99)
+    return 100 - home, home
+
+
+def estimate_words(home_prob: float, away: str, home: str) -> str:
+    """The estimate in a few words, for a list of games: "Bills 62%"."""
+    a, h = percent(home_prob)
+    return "even" if a == h else f"{home if h > a else away} {max(a, h)}%"
+
+
+def chance_html(away: str, home: str, home_prob: float, swatches: tuple[str, str] = ("", "")) -> str:
+    """Both teams' chance as one bar, away on the left as everywhere here. Swatches are trusted markup."""
+    a, h = percent(home_prob)
+    sides = "".join(f'<span class="{"up" if p >= 50 else ""}">{sw}{escape(t)} <b>{p}%</b></span>'
+                    for t, p, sw in ((away, a, swatches[0]), (home, h, swatches[1])))
+    bar = "".join(f'<i class="{"up" if p >= 50 else ""}" style="width:{p}%"></i>' for p in (a, h))
+    return f'{CHANCE_CSS}<div class="gs-chance gw-bleed">{sides}<div class="b" aria-hidden="true">{bar}</div></div>'
+
+
+CHANCE_CSS = f"""<style>
+.gs-chance {{ display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 14px var(--pad) 16px;
+  font-size: {theme.FS['xl']}px; line-height: 1.25; color: {theme.TEXT_2}; }}
+.gs-chance .up {{ color: {theme.TEXT}; }}
+.gs-chance .b {{ flex: 0 0 100%; display: flex; gap: 2px; height: 24px; }}
+.gs-chance .b i {{ background: #9A9A9A; }}
+.gs-chance .b i.up {{ background: {theme.TEXT}; }}
+</style>"""
+
+DRIVERS = {"offence": "Better offence", "defence": "Better defence", "points": "Better points difference",
+           "home_field": "Playing at home"}
+
+
+def drivers(e: pd.Series, away: str, home: str) -> pd.DataFrame:
+    """What moves one estimate, largest first: why, the team it favours, and how many points of
+    probability lower that team would be without it. Under one point is left out."""
+    logit = sum(e[f"PUSH_{k.upper()}"] for k in (*DRIVERS, "rest"))
+
+    def chance(z):
+        return 100 / (1 + np.exp(-z))
+    rows = []
+    for key in (*DRIVERS, "rest"):
+        push, diff = e[f"PUSH_{key.upper()}"], e[f"DIFF_{key.upper()}"]
+        worth = abs(chance(logit) - chance(logit - push))
+        # a fitted weight can come out below zero; then the words would name the wrong team
+        if worth < 1 or push * diff <= 0:
+            continue
+        days = abs(int(diff))
+        rows.append({"why": DRIVERS.get(key, f"{days} more day{'' if days == 1 else 's'} of rest"), "team": home if push > 0 else away,
+                     "worth": worth})
+    return pd.DataFrame(rows, columns=["why", "team", "worth"]).sort_values("worth", ascending=False).head(4).reset_index(drop=True)
+
+
+def track_record(calibration: pd.DataFrame, home_prob: float) -> str:
+    """How often a team given about this chance won, in the tests on past seasons."""
+    if calibration.empty:
+        return ""
+    p = max(home_prob, 1 - home_prob)
+    c = calibration[(calibration["KIND"] == "favourite") & (calibration["LOW"] <= p) & (p < calibration["HIGH"])]
+    if c.empty:
+        return ""
+    r = c.iloc[0]
+    given = f"{r['LOW']:.0%} or more" if r["HIGH"] >= 1 else f"{100 * r['LOW']:.0f}–{r['HIGH']:.0%}"
+    return (f"**How often is it right?** In tests on past seasons, teams given {given} won {r['WON_SHARE']:.0%} of the time "
+            f"({int(r['GAMES']):,} games).")
+
+
+def against_the_line(backtest: pd.DataFrame) -> str:
+    """The plain comparison with the betting line. Better or worse only when the 95% interval leaves out zero."""
+    if backtest.empty:
+        return ""
+    b = backtest[backtest["GAMES_IN"] == "all"].set_index("METHOD")
+    line = b.loc["line"]
+    said = ("The betting line was better" if line["DIFF_LO"] > 0 else "This model was better than the betting line"
+            if line["DIFF_HI"] < 0 else "There was no clear difference from the betting line")
+    right = b["PICKED_RIGHT"]
+    return (f"**{said}** in those tests ({int(line['GAMES']):,} games over {int(line['SEASONS'])} seasons). The line just before "
+            f"kick-off picked {right['line']:.1%} of winners, this model {right['model']:.1%}, taking the team with the better record "
+            f"{right['record']:.1%} and always taking the home team {right['home']:.1%}.")
+
+
 # --- draft -----------------------------------------------------------------------------
 
 def draft_table(picks: pd.DataFrame) -> pd.DataFrame:

@@ -1,5 +1,5 @@
 """Matchups: the games to come by day, and a preview of one (?game=<game_id>): each team's strengths
-against the other's weaknesses. A comparison of season averages, never a forecast."""
+against the other's weaknesses, and a model's estimate of who wins where one is published."""
 
 from html import escape
 
@@ -11,8 +11,8 @@ import gamepage as gp
 import seasonhub as hub
 import theme
 from components import Col
-from warehouse import (data_version, defender_seasons, games, injuries, kicker_seasons, player_games, season_table,
-                       team_games, team_seasons, teams_in, upcoming_games, week_words)
+from warehouse import (data_version, defender_seasons, games, injuries, kicker_seasons, latest_snapshot, player_games,
+                       season_table, team_games, team_seasons, teams_in, upcoming_games, week_words)
 
 LEAD = "The games still to come. Open one to see where each team is strong and the other is weak."
 
@@ -43,6 +43,9 @@ won_lost = {t: hub.record(r["wins"], r["losses"], r["ties"]) for t, r in records
 profile = profiles(data_version(), season)
 teams_ranked = len(profile)
 by_id = ahead.set_index("game_id", drop=False)
+estimates = latest_snapshot("GAME_PREDICTIONS")
+if len(estimates):
+    estimates = estimates.set_index("GAME_ID")
 requested = (st.query_params.get("game") or "").strip().upper()
 
 
@@ -91,15 +94,21 @@ if requested not in by_id.index:
                 "No other game this week has a better pair of ranks.")
     untimed = hub.placeholder_times(d)
     st.markdown(gp.CSS, unsafe_allow_html=True)
+    said = {i: hub.estimate_words(estimates.at[i, "HOME_WIN_PROB"], *by_id.loc[i, ["away_team", "home_team"]].map(nick))
+            for i in estimates.index.intersection(d["game_id"])}
     for i, (day, rows) in enumerate(d.groupby("gameday", sort=True)):
         ui.section(day_name(day), "" if i else "records so far · open a game for its preview")
         cells = [{"away_team": g.away_team, "home_team": g.home_team, "href": ui.link("matchups", game=g.game_id),
                   "meta": " · ".join(["time to be set" if untimed else hub.kickoff(g.gametime)]
                                      + ([g.stadium] if isinstance(g.stadium, str) else [])
-                                     + ["neutral field"] * bool(g.neutral))} for g in rows.itertuples()]
+                                     + ["neutral field"] * bool(g.neutral)
+                                     + ([f"estimate: {said[g.game_id]}".replace(" ", "\u00a0")] if g.game_id in said else []))}
+                 for g in rows.itertuples()]
         st.markdown(hub.slate_html(cells, nick, swatches, won_lost), unsafe_allow_html=True)
     ui.note("The second team is at home. Kick-offs are US Eastern time." + (
-        " The NFL hasn't set days and times for this week yet." if untimed else ""))
+        " The NFL hasn't set days and times for this week yet." if untimed else "")
+            + (" The percentage is a [[model estimate|estimate]] of that team's chance of winning; open a game for what is behind it."
+               if said else ""))
     st.stop()
 
 # --- one game ---------------------------------------------------------------------
@@ -107,15 +116,35 @@ g = by_id.loc[requested]
 away, home, week = g["away_team"], g["home_team"], int(g["week"])
 through = averages_through()
 untimed = hub.placeholder_times(ahead[ahead["week"] == week])
+estimate = estimates.loc[requested] if requested in estimates.index else None
 where = [g["stadium"]] if isinstance(g["stadium"], str) else []
 ui.page(f"{nick.get(away, away)} at {nick.get(home, home)}",
-        "Where each team is strong and the other is weak, from their averages this season. It compares what has happened "
-        "and doesn't predict who wins.",
+        "Where each team is strong and the other is weak, from their averages this season" + (
+            ". It compares what has happened and doesn't predict who wins." if estimate is None else
+            ", and a [[model estimate|estimate]] of each team's chance of winning."),
         " · ".join([f"<b>{gp.round_name(week, g['game_type'])}, {season}</b>",
                     escape(day_name(g["gameday"])) + ("" if untimed else f", {hub.kickoff(g['gametime'])}"),
                     *map(escape, where), *(["neutral field"] if g["neutral"] else []),
                     f'<a href="{escape(ui.link("matchups", week=week))}" target="_self">all games this week</a>'])
         + (" · the NFL hasn't confirmed the day and time" if untimed else ""))
+
+if estimate is not None:
+    p = estimate["HOME_WIN_PROB"]
+    ui.section("Chance of winning", f"model estimate · made {pd.Timestamp(estimate['RUN_TS']):%-d %b %Y}")
+    st.markdown(hub.chance_html(nick[away], nick[home], p, (swatches[away], swatches[home])), unsafe_allow_html=True)
+    why = hub.drivers(estimate, nick[away], nick[home])
+    if len(why):
+        ui.table(why, [Col("why", "What drives it", left=True, phone=True), Col("team", "Favours", left=True, phone=True),
+                       Col("worth", "Worth", lambda v: f"{v:.0f} pts", phone=True)])
+        ui.note("**Worth** is how many percentage points lower that team's chance would be without it. The parts overlap, so they don't add up. "
+                "Each team is rated allowing for the opponents it has faced, and points difference takes in offence and "
+                "defence. The ratings use this season's games, and last season's while there are few.")
+    ui.note(" ".join(filter(None, [
+        hub.track_record(latest_snapshot("GAME_CALIBRATION"), p), hub.against_the_line(latest_snapshot("GAME_BACKTEST"))])))
+    late = int(estimate["EARLIER_UNPLAYED"])
+    ui.note("The model doesn't know who is injured, who starts at quarterback or the weather, so it is a way to read the matchup and "
+            "not a basis for betting. " + (f"It was made with {late} earlier game{'' if late == 1 else 's'} still to be played, so expect it "
+                                           "to move. " if late else "") + "[How it was tested](methods).")
 
 ready = teams_ranked and {away, home} <= set(profile.index)
 if not ready:
@@ -170,7 +199,8 @@ else:
             "and for sacks and turnovers what it forced.")
     ui.note(f"The edges named at the top come from passing, rushing and sacks only (in bold). One is named when a team in the better half "
             f"of the league is at least {hub.CLEAR} places above the side it faces. Averages don't adjust for who a team has "
-            "played or who is hurt, so read them as a starting point, not as a chance of winning.")
+            "played or who is hurt, so read them as a starting point, not as a chance of winning."
+            + (" The estimate above does adjust for opponents, not for injuries." if estimate is not None else ""))
     if behind:
         ui.note(f"The {' and '.join(behind)} have played since these averages were made. That game counts in the record and points, "
                 "not yet in the other figures.")
