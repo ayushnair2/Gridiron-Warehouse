@@ -71,6 +71,11 @@ jobs:
             --entrypoint bash gridiron-airflow \
             -c "airflow db migrate && airflow dags test gridiron_pipeline"
 
+      - name: Warn if the graphics of the week are missing
+        run: |
+          grep -q '"weekly_graphics"' "$RUNNER_TEMP/export/manifest.json" \
+            || echo "::warning::No graphics of the week in this export; see the export task's log"
+
       # the export task only runs if every earlier task succeeded, and this step only
       # runs if the DAG did; publish.py then refuses an export whose manifest is
       # missing or doesn't match its files

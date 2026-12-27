@@ -38,7 +38,6 @@ import theme  # noqa: E402
 from studio import model, sources, templates  # noqa: E402
 
 PICKS, PER_KIND = 5, 2
-TYPICAL = 0.5          # what more than half of all weeks match isn't news
 SEASON_FROM_WEEK = 4   # season totals and paces mean little before this
 TEAM_PLAYS = 40
 EPA_FROM = 2001        # EPA runs on a wider scale in 1999-2000
@@ -418,10 +417,8 @@ def choose(w, official: pd.DataFrame, log=print) -> pd.DataFrame:
             continue
         if p is None:
             log(f"  {name}: no data")
-        elif (interest := p.place.k / p.place.of) > TYPICAL:
-            log(f"  {name}: {p.title}: too common ({interest:.1%})")
         else:
-            found.append((interest, name, p))
+            found.append((p.place.k / p.place.of, name, p))
     rows, kinds, used = [], Counter(), set()
     for interest, name, p in sorted(found, key=lambda x: x[0]):  # sorted() keeps the order of RULES when equal
         mine = {x for x in (p.player, p.game if wk.type == "REG" else "") if x}

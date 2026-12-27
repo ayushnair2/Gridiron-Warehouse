@@ -260,7 +260,7 @@ def test_a_playoff_week_may_use_one_game_for_several(tmp_path):
     d = run(tmp_path / "rel", league(playoffs=True))
     assert set(d["label"]) == {"Wild Card round, 2026"} and (d["week"] == 5).all()
     # all from KC at BUF: 8 team games in the playoffs of two seasons
-    assert d["title"].tolist() == ["Bills QB threw for 600 yards against the Chiefs", "Bills TE had 500 receiving yards against the Chiefs",
+    assert len(d) == 5 and d["title"].tolist()[:4] == ["Bills QB threw for 600 yards against the Chiefs", "Bills TE had 500 receiving yards against the Chiefs",
                                    "Chiefs DE had 7 sacks against the Bills", "Bills K made a 70-yard field goal against the Chiefs"]
     assert d["subtitle"].iloc[0] == "Wild Card round, 2026 · most of 8 playoff games with 15+ pass attempts since 1999"
 
@@ -291,14 +291,14 @@ def test_ties_go_by_the_fixed_order_and_interest_comes_first(monkeypatch):
     lines = []
     d = weekly.choose(SimpleNamespace(games=lambda: pd.DataFrame({"x": [1]})), None, lines.append)
     # b and d are the rarest; a and c are a third and fourth of a kind; e repeats p2 and g repeats g1
-    assert d["title"].tolist() == ["x p2", "x p4", "y p5"]
-    assert any("h: no data" in s for s in lines) and any("i: w p7: too common (60.0%)" in s for s in lines)
+    assert d["title"].tolist() == ["x p2", "x p4", "y p5", "w p7"]  # a common one still fills a quiet week
+    assert any("h: no data" in s for s in lines)
 
     def broken(wk):
         raise KeyError("column")
     monkeypatch.setitem(weekly.RULES, "b", broken)
     d = weekly.choose(SimpleNamespace(games=lambda: pd.DataFrame({"x": [1]})), None, lines.append)
-    assert d["title"].tolist() == ["x p4", "x p1", "y p2", "y p5"] and any("b: FAILED KeyError" in s for s in lines)
+    assert d["title"].tolist() == ["x p4", "x p1", "y p2", "y p5", "w p7"] and any("b: FAILED KeyError" in s for s in lines)
 
 
 # --- Home -----------------------------------------------------------------------------------------

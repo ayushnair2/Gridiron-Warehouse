@@ -627,7 +627,7 @@ staging schema, test there, then swap — would protect the failing model too.
 crew and re-scored during the week. Of the longest passing, rushing and receiving careers since
 1999, 63–74% match Pro Football Reference exactly. Before 2012 a
 defender's games are the ones with a recorded stat, because there are no snap counts to show
-the others. Punters aren't covered.
+the others.
 
 **The Back button doesn't undo a filter.** Pressing it after changing an input changes the
 address but not the page: Streamlit doesn't rerun for that. Back from another page works.
