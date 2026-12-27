@@ -146,6 +146,7 @@ header[data-testid="stHeader"] {{ display: none; }}
 .st-key-sub [data-testid="stPageLink"] a {{ padding: 7px 11px; margin: 0; min-height: 0; border-radius: 0; background: transparent; }}
 .st-key-sub [data-testid="stPageLink"] a p {{ color: var(--text-2) !important; font-size: {FS['sm']}px; line-height: 20px; }}
 .st-key-sub [data-testid="stPageLink"] a:hover p, .st-key-sub [data-testid="stPageLink"] a:focus-visible p {{ color: var(--text) !important; }}
+.st-key-sub [data-testid="stPageLink"] a:focus-visible {{ outline: 2px solid var(--text); outline-offset: -2px; }}
 .st-key-sub .here {{ color: var(--text); font-weight: 700; font-size: {FS['sm']}px; line-height: 20px; padding: 7px 11px 5px;
   border-bottom: 2px solid var(--text); }}
 [data-testid="stPopoverBody"] {{ border-radius: 0; width: min(360px, 96vw); padding: 6px; }}

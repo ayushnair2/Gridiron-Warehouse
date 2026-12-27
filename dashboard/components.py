@@ -184,7 +184,7 @@ def player_header(name: str, number, team: str, team_row: pd.Series | None, meta
     digits = "–" if pd.isna(number) else str(int(number))
     badge = (f'<div class="gw-badge" style="background:{fill};color:{ink};border:3px solid {ring}" '
              f'aria-label="Jersey number {digits}">{digits}</div>')
-    _html(f'<div class="gw-header gw-bleed">{badge}<div><div class="gw-name">{escape(name)}</div>'
+    _html(f'<div class="gw-header gw-bleed">{badge}<div><div class="gw-name" role="heading" aria-level="1">{escape(name)}</div>'
           f'<div class="gw-meta"><b>{club}</b> · {escape(meta)}</div></div></div>')
 
 

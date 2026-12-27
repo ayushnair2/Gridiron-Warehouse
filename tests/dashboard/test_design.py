@@ -235,3 +235,8 @@ def test_places_are_given_by_the_printed_value():
     assert s["net_rank"].to_dict() == {"AA": 1, "BB": 1, "CC": 3}  # both print +0.100
     ref = pd.DataFrame({"total_epa": [50.04, 50.01, 40.0], "qualified": True})
     assert [metrics.rank_text(r, "total_epa", ref, "QB") for _, r in ref.iterrows()] == ["1st of 3 QBs", "1st of 3 QBs", "3rd of 3 QBs"]
+
+
+def test_a_player_page_has_a_heading_a_screen_reader_can_find(monkeypatch):
+    html = _markup(monkeypatch, lambda: ui.player_header("Al <b>", 9, "KC", None, "QB"))
+    assert '<div class="gw-name" role="heading" aria-level="1">Al &lt;b&gt;</div>' in html

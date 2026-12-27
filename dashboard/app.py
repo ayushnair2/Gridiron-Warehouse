@@ -36,6 +36,8 @@ pages = {
     "Studio": [_page("studio", "Studio", "studio")],
 }
 page = st.navigation(pages, position="hidden")
+if page.title != "Home":  # so bookmarks, history and open tabs can be told apart
+    st.set_page_config(page_title=f"{page.title} · Gridiron Warehouse")
 
 status = warehouse.snapshot_status() if warehouse.SOURCE == "snapshot" else None
 loaded = status is None or status.manifest is not None
