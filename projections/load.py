@@ -72,7 +72,7 @@ TEAM_CODE_MAP = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
 AWARD_WINNERS_SQL = """
     select season, award, player_id, player_name, position, team
     from NFL_ANALYTICS.ANALYTICS.AWARD_WINNERS
-    where award in ('MVP', 'OPOY', 'OROY')
+    where award in ('MVP', 'OPOY', 'OROY', 'DPOY', 'DROY')
 """
 
 # offence per team and game; a team's defence is its opponent's row
@@ -81,11 +81,19 @@ TEAM_GAMES_SQL = """
     from NFL_ANALYTICS.ANALYTICS.FCT_TEAM_GAME
 """
 
+DEFENDER_GAMES_SQL = """
+    select player_id, season, week, team, has_stat, sacks, interceptions,
+           forced_fumbles, tackles, passes_defended, defensive_tds
+    from NFL_ANALYTICS.ANALYTICS.FCT_DEFENDER_GAME
+    where season_type = 'REG'
+"""
+
 TABLES = {
     "player_games": PLAYER_GAMES_SQL,
     "rosters": ROSTERS_SQL,
     "schedules": SCHEDULES_SQL,
     "team_games": TEAM_GAMES_SQL,
+    "defender_games": DEFENDER_GAMES_SQL,
     "award_winners": AWARD_WINNERS_SQL,
 }
 

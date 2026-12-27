@@ -68,5 +68,6 @@ TRAIN_WINDOW = None
 MODEL_VERSION = "proj-ridge-v3"
 # v4: quarterbacks and running backs for MVP, and a wider penalty range (docs/model-spec-v4.md)
 AWARD_MODEL_VERSION = "award-logit-v4"
-# one snapshot key covers both models, since award races consume the projections
-SNAPSHOT_VERSION = f"{MODEL_VERSION}+{AWARD_MODEL_VERSION}"
+DEFENCE_AWARD_MODEL_VERSION = "award-defence-v1"
+# one snapshot key covers these models: they share tables, and award races consume the projections
+SNAPSHOT_VERSION = f"{MODEL_VERSION}+{AWARD_MODEL_VERSION}+{DEFENCE_AWARD_MODEL_VERSION}"

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from projections import awards, config, features, games, load, train, write
+from projections import awards, config, defence_awards, features, games, load, train, write
 
 
 def season_state(schedules: pd.DataFrame) -> tuple[list[int], int | None, int | None]:
@@ -75,7 +75,9 @@ def award_races(data: dict, result: dict, backtest_preds: pd.DataFrame | None) -
         proj = awards.projected_players(result["snapshots"], cur[[f"proj_{t}_pg" for t in ["epa", "yards", "tds"]]],
                                         data["rosters"], recs_now)
         out["award_current"] = awards.score(awards.fit_full(players, winners), proj)
-    return out
+    # beside the offensive rows, in the same tables: a write replaces a table's whole week
+    defence = defence_awards.races(data, result["completed"], result["season"], result["week"])
+    return {name: pd.concat([df, defence[name]], ignore_index=True) if name in defence else df for name, df in out.items()}
 
 
 PROJECTION_COLS = [
@@ -98,7 +100,7 @@ def publishable(result: dict, evaluation: dict[str, pd.DataFrame]) -> dict[str, 
         award = award.copy()
         award["rank"] = award.groupby("award")["prob"].rank(ascending=False, method="first").astype(int)
         contrib = [c for c in award.columns if c.startswith("contrib_")]
-        tables["AWARD_PROBABILITIES"] = award[AWARD_COLS + contrib]
+        tables["AWARD_PROBABILITIES"] = award[AWARD_COLS + defence_awards.STATS + contrib]
     if "backtest_summary" in evaluation:
         tables["PROJECTION_BACKTEST"] = evaluation["backtest_summary"].merge(
             evaluation["backtest_by_season"], on=["group", "target"], suffixes=("", "_by_season"))
