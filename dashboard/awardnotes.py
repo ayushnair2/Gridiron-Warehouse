@@ -49,3 +49,33 @@ def opoy_note(backtest: pd.DataFrame) -> str:
     hits, n = int(row["TOP1_MODEL"].iloc[0]), int(row["SEASONS"].iloc[0])
     return (f"**Treat the top name with care:** for Offensive Player of the Year, the model's top pick won in {hits} of "
             f"{n} test seasons. An older version managed {OLDER_OPOY_TOP1}.")
+
+
+# --- the defensive awards (docs/model-spec-defence-v1.md) ----------------------------------------------
+DEFENCE_MISSES = {
+    "DPOY": "**Patrick Surtain II, 2024.** With that season held out the model gave Surtain under 0.1% (155th of 479 "
+            "candidates). Surtain is a cornerback who won with 4 interceptions and no sacks.",
+    "DROY": "**Sauce Gardner, 2022.** With that season held out the model gave Gardner under 0.1% (35th of 62 candidates). "
+            "Gardner is a cornerback who won with 2 interceptions, 20 passes defended and no sacks.",
+}
+CORNERBACKS = ("**It misses cornerbacks.** They won 5 of the 24 defensive races it was tested on, and it never had one in its top 10. "
+               "Good coverage shows up mostly as passes not thrown, which the stats recorded since 1999 can't show.")
+DEFENCE_RULES = {"SACKS": "ranking by sacks", "STAT_SUM": "adding up the six stats"}
+
+
+def why_defence_model(full: pd.Series, live: pd.Series | None) -> str:
+    """Where a simple rule beats the defensive model, first and with its counts, then why it is shown."""
+    rows = [("on full seasons", full)] + ([(f"from week {int(live['WEEK'])}", live)] if live is not None else [])
+    lost = []
+    for rule, words in DEFENCE_RULES.items():
+        better = [f"{place} {when} ({int(r[f'{k}_{rule}'])} of {int(r['SEASONS'])} against {int(r[f'{k}_MODEL'])})"
+                  for when, r in rows for k, place in (("TOP1", "first"), ("TOP3", "in the top 3")) if r[f"{k}_{rule}"] > r[f"{k}_MODEL"]]
+        if better:
+            lost.append(f"{words} had the winner more often {', '.join(better)}")
+    m, s, u = full["LOGLOSS_MODEL"], full["LOGLOSS_STAT_SUM"], full["LOGLOSS_UNIFORM"]
+    if s < m:
+        lost.append(f"adding up the six stats also gave the better percentages, by [[log loss]] ({s:.2f} against {m:.2f}, lower is better)")
+    opening = f"**A simple ranking does better here:** {'; '.join(lost)}. " if lost else "**Why not a simple ranking?** The model did at least as well on every count here. "
+    reason = (f"its percentages were closer than those from adding up the six stats, by [[log loss]] ({m:.2f} against {s:.2f}, lower is better)"
+              if m < s else f"it gives every candidate a chance and a reason, and beats guessing ({m:.2f} against {u:.2f})")
+    return f"{opening}The model is shown because {reason}. Use it to see who is in the race, not to pick the winner."
