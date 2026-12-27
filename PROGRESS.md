@@ -940,3 +940,33 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
   download of each of the eight templates. No errors, no sideways overflow. A new visitor's page takes
   about 5 s there, against 0.6 s from the same code on a laptop: most of it is the host's own start.
 - The link is at the top of the README and in the GitHub repo's website field.
+
+# feature/next (from main at 0df24df) — in progress, not merged
+
+Main is only for the owner to merge: it redeploys the live site. **After merging, reboot the app from
+Streamlit's dashboard:** it no longer watches its files for changes (see 2).
+
+## 1. Live site — done (see above)
+
+## 2. Load: 16 people at once — fixed
+
+Pages timed out for three reasons, found by profiling the server inside a 600 MB container:
+- sixteen page scripts ran at once in one Python process, and 40% of the CPU went on passing the turn
+  round, so everybody finished late. Now three run at a time, first come first served;
+- Streamlit scanned every loaded module for code changes for each new visitor: 40% of a page's work;
+- it also ran a full garbage collection after every page. Now one every ten seconds.
+
+The same 260 different pages and graphics, eight people browsing and eight drawing, with no pause between
+pages (visitors simulated at the protocol level, because sixteen real browsers starve the laptop):
+
+| | Before | After |
+|---|---|---|
+| Finished a second | 0.5 | 2.9 |
+| Median wait | 18 s pages, 21 s graphics | 3.8 s, 4.1 s |
+| Failed | 41 of 260 | 0 |
+| Memory peak | 503 MB | 496 MB |
+
+## 3 to 7: being built in parallel, each on its own branch and worktree
+
+Branches next-punters, next-dawards, next-missed, next-games, next-weekly. **Next step:** review each one,
+bring it into feature/next, wire the new models into projections/run.py, build once in the dev schemas.
