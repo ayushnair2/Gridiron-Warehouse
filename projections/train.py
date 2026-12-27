@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, r2_score
-from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -37,12 +36,6 @@ def _shrunk(pace: pd.Series, games: pd.Series, mean: float, strength: float) -> 
     return (games * pace + strength * mean) / (games + strength)
 
 
-def _folds(train: pd.DataFrame):
-    seasons = train["season"]
-    n = min(5, seasons.nunique())
-    return list(GroupKFold(n_splits=n).split(train, groups=seasons))
-
-
 def _training(data: pd.DataFrame, season: int, window: int | None) -> pd.DataFrame:
     """Rows from the `window` seasons before `season`; None = every earlier season."""
     first = -np.inf if window is None else season - window
@@ -53,7 +46,7 @@ def _tune(train: pd.DataFrame, target: str) -> dict:
     """Pick alpha and shrink strength by grouped CV; also return OOF residuals."""
     y = train[_target_col(target)].to_numpy()
     X = train[config.FEATURES].to_numpy()
-    folds = _folds(train)
+    folds = availability.season_folds(train)
 
     # scaling doesn't depend on alpha, so each fold is scaled once
     scaled = []
@@ -125,6 +118,8 @@ def fit_predict(train: pd.DataFrame, test: pd.DataFrame, target: str) -> pd.Data
     out["total"] = done + out["pred"] * out["expected_games"]
     miss = pd.Series(tuned["oof_resid"], index=train.index)
     add_lo, add_hi = availability.replay(everyone, miss, test, pred)
+    if target == "tds":
+        add_lo = np.maximum(add_lo, 0.0)  # touchdowns already scored can't be lost
     out["total_lo"] = np.minimum(done + add_lo, out["total"])
     out["total_hi"] = np.maximum(done + add_hi, out["total"])
     return out

@@ -1,10 +1,8 @@
-"""The comparisons in docs/model-spec-games-played-v1.md, each run once for its report.
+"""How the games model and the range design in docs/model-spec-games-played-v1.md were chosen, on 2009-2015.
 
-    PROJECTIONS_DATA_DIR=<inputs> uv run python -m projections.compare_games --stage choose --out <dir>
-    PROJECTIONS_DATA_DIR=<inputs> uv run python -m projections.compare_games --stage test --out <dir>
+    PROJECTIONS_DATA_DIR=<inputs> uv run python -m projections.compare_games --out <dir>
 
-  choose  the games model and the range design, on 2009-2015
-  test    expected games and season totals, before and after, on 2016-2025
+The test on 2016-2025 is projections.run's own backtest.
 """
 
 import argparse
@@ -139,25 +137,17 @@ def choose_range(snaps: pd.DataFrame, completed: list[int], games_model: str) ->
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--stage", choices=["choose", "test"], required=True)
     p.add_argument("--out", required=True)
-    args = p.parse_args()
-    out = Path(args.out)
+    out = Path(p.parse_args().out)
     out.mkdir(parents=True, exist_ok=True)
     result = run.build(load.load_all())
     snaps, completed = result["snapshots"], result["completed"]
-    if args.stage == "choose":
-        errors, games_model, scores = choose_games(snaps, completed)
-        print(errors.round(4).to_string(index=False), "\n", scores, "\npicked:", games_model, flush=True)
-        table, design, scores = choose_range(snaps, completed, games_model)
-        print(table.round(4).to_string(index=False), "\n", scores.round(4).to_string(), "\npicked:", design)
-        errors.to_csv(out / "choose_games.csv", index=False)
-        table.to_csv(out / "choose_range.csv", index=False)
-        return
-    for name, df in run.backtest(snaps, completed).items():
-        df.to_parquet(out / f"{name}.parquet")
-        if name != "backtest_preds":
-            print(f"\n{name}\n{df.round(4).T.to_string()}", flush=True)
+    errors, games_model, scores = choose_games(snaps, completed)
+    print(errors.round(4).to_string(index=False), "\n", scores, "\npicked:", games_model, flush=True)
+    table, design, scores = choose_range(snaps, completed, games_model)
+    print(table.round(4).to_string(index=False), "\n", scores.round(4).to_string(), "\npicked:", design)
+    errors.to_csv(out / "choose_games.csv", index=False)
+    table.to_csv(out / "choose_range.csv", index=False)
 
 
 if __name__ == "__main__":
