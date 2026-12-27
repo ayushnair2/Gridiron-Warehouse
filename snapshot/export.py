@@ -8,13 +8,22 @@ export never overwrites a file the published manifest still points at, and a sea
 that hasn't changed keeps its name and isn't uploaded again. manifest.json is written
 last, listing each file's rows, bytes and sha256, the season and week the data runs
 through, and the model versions in the PREDICTIONS tables.
+
+weekly.py then draws the week's graphics from those files, and the manifest is written again
+with them in it. That step may fail: the export is already complete without it.
 """
 
 import argparse
 import json
+import os
+import subprocess
 import sys
+import tempfile
+import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "dashboard"), str(ROOT / "ingest")]
@@ -26,6 +35,35 @@ import teamstats  # noqa: E402
 ATTRIBUTION = ("NFL data from nflverse (https://github.com/nflverse), licensed CC BY 4.0. "
                "Draft careers, snap counts and coverage stats reach nflverse from Pro Football "
                "Reference, whose Approximate Value is the career_value column. Projections and award probabilities are model estimates.")
+WEEKLY = "weekly_graphics"
+WEEKLY_TIMEOUT = 900  # seconds; it takes under one minute
+# nflverse's own player stats. the offence on this site is added up from the play-by-play instead,
+# so these are what the week's picks are checked against. never published
+OFFICIAL = f"""
+-- q:official_player_stats
+select player_id, game_id, season, week, season_type, team, passing_yards, attempts, passing_tds, rushing_yards, carries,
+       rushing_tds, receiving_yards, receptions, receiving_tds, def_sacks, def_interceptions, fg_made, fg_long
+from {queries.A}.STG_PLAYER_STATS
+where season = {{season}}
+"""
+
+
+def weekly_graphics(out: Path, conn, season: int) -> pd.DataFrame:
+    """The week's graphics, from the finished export in `out`. Raises if they can't be made.
+
+    In a process of its own: it runs the dashboard's code, whose packages the Airflow image keeps
+    apart (GRIDIRON_DASHBOARD_PYTHON), and a crash, a hang or no memory left there ends only there."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cache, official, result = (Path(tmp) / x for x in ("cache", "official.parquet", "weekly.parquet"))
+        cache.mkdir()
+        for f in out.glob("*.parquet"):  # the app's cache already holds every file, so nothing is copied
+            (cache / f.name).symlink_to(f.resolve())
+        conn.cursor().execute(OFFICIAL.format(season=int(season))).fetch_pandas_all().to_parquet(official, index=False)
+        subprocess.run([os.environ.get("GRIDIRON_DASHBOARD_PYTHON", sys.executable), str(ROOT / "snapshot" / "weekly.py"), str(official), str(result)],
+                       check=True, timeout=WEEKLY_TIMEOUT,
+                       env={**os.environ, "GRIDIRON_DATA_SOURCE": "snapshot", "GRIDIRON_SNAPSHOT_URL": out.resolve().as_uri(),
+                            "GRIDIRON_SNAPSHOT_DIR": str(cache), "STREAMLIT_LOGGER_LEVEL": "error"})
+        return pd.read_parquet(result)
 
 
 def export(conn, out: Path, now: datetime | None = None) -> dict:
@@ -71,7 +109,23 @@ def export(conn, out: Path, now: datetime | None = None) -> dict:
         "files": files,
         "attribution": ATTRIBUTION,
     }
-    (out / snapshot.MANIFEST).write_text(json.dumps(manifest, indent=2))
+    def save() -> None:  # under another name first, so there is never half a manifest
+        tmp = out / f"{snapshot.MANIFEST}.tmp"
+        tmp.write_text(json.dumps(manifest, indent=2))
+        tmp.replace(out / snapshot.MANIFEST)
+    save()
+    try:
+        weekly = weekly_graphics(out, conn, frames["games"]["SEASON"].max())
+        if len(weekly):
+            write(WEEKLY, weekly, lazy=True)
+            save()
+    except Exception:
+        traceback.print_exc()
+        print("WARNING: no graphics of the week. The rest of the export is complete and unaffected.", file=sys.stderr, flush=True)
+        files.pop(WEEKLY, None)  # the manifest on disk never got it
+        named = {f["file"] for f in files.values()}
+        for stray in [*(p for p in out.glob("*.parquet") if p.name not in named), out / f"{snapshot.MANIFEST}.tmp"]:
+            stray.unlink(missing_ok=True)
     return manifest
 
 

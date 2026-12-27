@@ -1,4 +1,8 @@
-"""Home: who the model favours for MVP, who leads, how every team ranks, and who is rising."""
+"""Home: who the model favours for MVP, who leads, how every team ranks, who is rising, and the
+week's graphics."""
+
+from base64 import b64encode
+from html import escape
 
 import pandas as pd
 import streamlit as st
@@ -7,6 +11,7 @@ import charts
 import components as ui
 import metrics
 import teamstats
+import warehouse
 from components import Col
 from warehouse import latest_snapshot, player_index, player_weeks, season_table, team_games, teams, week_words
 
@@ -143,3 +148,33 @@ with b:
                 f"play among the {r['group_n_before']:.0f} {metrics.GROUP_NAMES[r['group']]} with a regular role; in the last "
                 f"{RISER_WINDOW} weeks, at {r['pct_recent']:.0f} among {r['group_n_recent']:.0f}. That is a change of {r['change']:+.0f}. Only players with a regular role in both spans are listed "
                 f"(plays per week: {floors}). Plays and peers read before/recently.")
+
+# --- the week's graphics -------------------------------------------------------------------
+# drawn and checked by the weekly pipeline (snapshot/weekly.py); nothing is worked out here
+
+
+def weekly_graphics() -> pd.DataFrame:
+    """Empty without a snapshot that has them: an older one, or local development on Snowflake."""
+    if warehouse.SOURCE != "snapshot":
+        return pd.DataFrame()
+    try:
+        d = warehouse.dataset("weekly_graphics")
+    except warehouse.DataUnavailable:  # the last thing on the page isn't worth losing the page for
+        return pd.DataFrame()
+    return pd.DataFrame() if d is None else d
+
+
+picks = weekly_graphics()
+if not picks.empty:
+    ui.section("Graphics of the week", f"{picks['label'].iloc[0]} · this week's standouts, rarest first, picked by fixed rules")
+    for i, (box, r) in enumerate(zip(st.columns(max(len(picks), 3)), picks.itertuples())):
+        with box:
+            studio = escape(f"studio?{r.query}")
+            # st.image can't carry alt text
+            st.markdown(f'<a href="{studio}" target="_self"><img src="data:image/webp;base64,{b64encode(r.preview).decode()}" alt="{escape(r.alt)}" '
+                        'width="720" height="720" style="display:block;width:100%;height:auto;margin-top:12px;border:1px solid var(--border)"></a>',
+                        unsafe_allow_html=True)
+            ui.note(f"**{r.title.replace('EPA per play', '[[EPA per play|epa_play]]')}.** {r.subtitle}.")
+            ui.note(f"**How rare:** {r.rarity} **Filters:** {r.filters}. **Minimum:** {r.minimum}.")
+            st.download_button("Download PNG", r.png, r.file, "image/png", on_click="ignore", width="stretch", key=f"week_png_{i}")
+            st.markdown(f'<div class="gw-note"><a href="{studio}" target="_self">Open in Studio</a> to change it</div>', unsafe_allow_html=True)
