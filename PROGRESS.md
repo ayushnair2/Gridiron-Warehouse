@@ -921,3 +921,22 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 - Rollback: docs/rollback.md. The live release is saved in
   ~/Desktop/gridiron-backup/data-latest-before-studio. The old code runs on the new data and the new
   code on the old, both checked in a browser, so either can go back first.
+
+## Merged and published (2026-12-26) — done
+
+- Merged as `3944742`, CI green on main. Weekly pipeline run 52046494490: every task passed first time,
+  6 min 53 s in all (it also backfilled the four new tables). dbt 148 of 148.
+- Production RAW: 2,461,665 rows in nine tables, 1,319,308 of play-by-play. The four new ones:
+  SNAP_COUNTS 369,732, PFR_DEFENSE 68,682, INJURIES 95,957, DRAFT_PICKS 12,927.
+- Release: 131 files, all matching their hashes and row counts, and equal to a fresh production query.
+- Totals against nflverse's player stats: 19,313 of 19,406 player-seasons identical on seven offensive
+  stats, the rest lateral yards plus the one named play, as before.
+
+## Live site — waiting for its address
+
+- The address isn't in the repo, its history or GitHub's settings. Checked instead: a fresh clone of
+  main, through public_app.py, reading the real release. 21 pages at 1440 and 390 px, ten searches, a
+  Stat Finder question built by hand and one download of each of the eight templates: no errors, no
+  sideways overflow, 0.64 s median page load.
+- To do once it is known: the same checks on the live site, the link at the top of the README and in
+  the GitHub repo's website field, then merge the README commit into main.
