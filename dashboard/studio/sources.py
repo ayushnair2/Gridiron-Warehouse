@@ -1161,7 +1161,7 @@ def search_context(version: str, _w) -> search.Context:
                                          award_winners=_w.award_winners, team_records=_w.team_seasons,
                                          upcoming_games=_w.upcoming_games, draft_picks=_w.draft_picks,
                                          find=lambda q: None if _w.all_games(q.subject.table).empty else fu.answer(q).result,
-                                         team_then=_w.team_then))
+                                         team_then=_w.team_then, teams_then=_w.teams_then))
 
 
 def _search(a: dict, w, t: str) -> Built:

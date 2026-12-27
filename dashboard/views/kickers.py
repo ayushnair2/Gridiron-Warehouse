@@ -14,7 +14,7 @@ import components as ui
 import defence
 import finder
 from components import Col
-from warehouse import all_games, award_winners, data_version, kicker_seasons, season_table, team_then, teams_in
+from warehouse import all_games, award_winners, data_version, kicker_seasons, season_table, team_then, teams_in, teams_then
 
 LEAD = ("Who makes the kicks, and from how far. Every [[field goal %]] sits beside the kicks made and tried, because a "
         "few long attempts can swing it.")
@@ -24,7 +24,7 @@ POINTS_NOTE = "Points depend on how often the offence gets into range, so they s
 
 @st.cache_resource(ttl=3600, max_entries=2, show_spinner=False)
 def _prepared(version: str) -> pd.DataFrame:
-    d = defence.prepare(kicker_seasons(), team_then)
+    d = defence.prepare(kicker_seasons(), teams_then)
     if d.empty:
         return d
     return d.assign(fg=defence.made(d, ""), pat=defence.made(d, "pat"),

@@ -14,7 +14,7 @@ import components as ui
 import defence
 import finder
 from components import Col
-from warehouse import all_games, award_winners, data_version, defender_seasons, season_table, team_then, teams_in
+from warehouse import all_games, award_winners, data_version, defender_seasons, season_table, team_then, teams_in, teams_then
 
 LEAD = ("Who rushes the passer, makes the tackles and breaks up throws. Linemen (DL), linebackers (LB) and defensive backs "
         "(DB) each get the stats that suit the job, with a [[percentile]] to say how good a number is.")
@@ -29,7 +29,7 @@ TOP = 50
 
 @st.cache_resource(ttl=3600, max_entries=2, show_spinner=False)
 def _prepared(version: str) -> pd.DataFrame:
-    return defence.prepare(defender_seasons(), team_then)
+    return defence.prepare(defender_seasons(), teams_then)
 
 
 def number(name: str) -> int | None:

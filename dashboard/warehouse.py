@@ -279,7 +279,7 @@ def _season_table(version: str) -> pd.DataFrame:
     s = metrics.prepare(_lower(dataset("season_totals")))
     # links and joins use the franchise's current code; what a page prints is that season's
     for col in ("teams", "last_team"):
-        s[f"{col}_then"] = [team_then(t, y) for t, y in zip(s[col], s["season"])]
+        s[f"{col}_then"] = teams_then(s[col], s["season"])
     return s
 
 
@@ -463,6 +463,12 @@ def _codes_by_season(version: str) -> dict[tuple[str, int], str]:
 def codes_then() -> dict[tuple[str, int], str]:
     """(today's code, season) -> the code of the time, for the teams that have moved since."""
     return _codes_by_season(data_version())
+
+
+def teams_then(codes, seasons) -> list[str]:
+    """team_then() for a whole column: one cache lookup, not one per row."""
+    old = codes_then()
+    return ["/".join(old.get((t, y), t) for t in str(c).split("/")) for c, y in zip(codes, map(int, seasons))]
 
 
 def team_then(codes: str, season: int) -> str:

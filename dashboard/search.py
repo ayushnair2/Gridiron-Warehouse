@@ -405,6 +405,7 @@ class Loaders:
     # a finder.Query answered over every player-game, or None without that data
     find: Callable[[finder.Query], finder.Result | None] | None = None
     team_then: Callable[[str, int], str] = lambda codes, season: codes  # the codes of that season
+    teams_then: Callable | None = None  # the same for a whole column; without it, one row at a time
 
 
 class Names:
@@ -461,6 +462,11 @@ class Context(Names):
         self.former = {word: code for word, code in self.former.items() if code in teams.index}
         self.team_words.update(self.former)
         self.team_words.update({word: code for word, code in SHORT_NAMES.items() if code in teams.index})
+
+    def teams_then(self, codes, seasons) -> list[str]:
+        if self.loaders.teams_then:
+            return self.loaders.teams_then(codes, seasons)
+        return [self.loaders.team_then(c, int(y)) for c, y in zip(codes, seasons)]
 
     def load(self, name: str, *args) -> pd.DataFrame | None:
         """One optional dataset, or None if this snapshot doesn't have it."""
@@ -1748,7 +1754,7 @@ def _specialist_leaders(side, key, group, season, n, low, team, ctx, notes, read
     if not finder.recorded(stat, season):
         return Answer("specialists", interpretation=notes, links={**links, "by": None}, readings=readings,
                       headline=f"{stat.label}: {defence.missing_text(stat)}, so there is nothing to rank in {season}.")
-    d = defence.pool(defence.prepare(d[d["season"] == season], ctx.loaders.team_then), season, group)
+    d = defence.pool(defence.prepare(d[d["season"] == season], ctx.teams_then), season, group)
     if team:
         d = d[_on_team(d, team)]
         if d.head(n)["teams"].str.contains("/").any():
@@ -1795,7 +1801,7 @@ def _specialist(pid, side, season, key, series, missing, ctx, notes) -> Answer:
     """One defender's or kicker's season, or one stat season by season."""
     kicking, name = side == "kicking", ctx.name(pid)
     d = ctx.load(TABLES[side])
-    mine = defence.prepare(d[d["player_id"] == pid], ctx.loaders.team_then).sort_values("season")
+    mine = defence.prepare(d[d["player_id"] == pid], ctx.teams_then).sort_values("season")
     stat = defence.STATS[key] if key else None
     what = "kicks" if kicking else "defensive stats"
     links = {"player": pid, "side": side}

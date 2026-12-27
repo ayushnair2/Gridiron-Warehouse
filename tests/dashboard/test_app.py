@@ -1036,3 +1036,12 @@ def test_a_part_played_week_is_worded_the_same_everywhere(run_app, monkeypatch):
         assert says in words, page
         assert "through week 14" not in words, page
     assert "week 13, and 4 of 5 games of week 14" in _words(run_app("views/season.py"))
+
+
+def test_a_column_of_team_codes_reads_like_one_at_a_time(run_app, monkeypatch):
+    run_app("views/home.py")
+    import warehouse
+    monkeypatch.setattr(warehouse, "codes_then", lambda: {("LAC", 2025): "SD"})
+    codes, seasons = ["LAC", "KC/LAC", "LAC", "BUF"], [2025, 2025, 2026, 2025]
+    assert warehouse.teams_then(codes, seasons) == ["SD", "KC/SD", "LAC", "BUF"]
+    assert warehouse.teams_then(codes, seasons) == [warehouse.team_then(c, y) for c, y in zip(codes, seasons)]

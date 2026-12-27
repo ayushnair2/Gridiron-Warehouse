@@ -75,15 +75,15 @@ def group_metrics(group: str, season: int | None = None) -> list[finder.Stat]:
     return stats if season is None else [s for s in stats if finder.recorded(s, season)]
 
 
-def prepare(seasons: pd.DataFrame, team_then=None) -> pd.DataFrame:
+def prepare(seasons: pd.DataFrame, teams_then=None) -> pd.DataFrame:
     """Season rows from defender_seasons() or kicker_seasons() with every rate added, under the
     stat's own key. A rate is rounded as it prints, so two players shown level are ranked level.
-    `teams_then` holds the team codes of the time, given warehouse.team_then."""
+    `teams_then` holds the team codes of the time, given warehouse.teams_then."""
     if seasons.empty:
         return seasons
     d = seasons.copy()
-    if team_then:
-        d["teams_then"] = [team_then(t, y) for t, y in zip(d["teams"], d["season"])]
+    if teams_then:
+        d["teams_then"] = teams_then(d["teams"], d["season"])
     if "missed_tackles" in d:
         d["tackle_tries"] = d["tackles"] + d["missed_tackles"]
     if "position_group" not in d:
