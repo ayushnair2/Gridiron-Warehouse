@@ -37,28 +37,33 @@ ATTRIBUTION = ("NFL data from nflverse (https://github.com/nflverse), licensed C
                "Reference, whose Approximate Value is the career_value column. Projections and award probabilities are model estimates.")
 WEEKLY = "weekly_graphics"
 WEEKLY_TIMEOUT = 900  # seconds; it takes under one minute
+# nflverse's own player stats. the offence on this site is added up from the play-by-play instead,
+# so these are what the week's picks are checked against. never published
+OFFICIAL = f"""
+-- q:official_player_stats
+select player_id, game_id, season, week, season_type, team, passing_yards, attempts, passing_tds, rushing_yards, carries,
+       rushing_tds, receiving_yards, receptions, receiving_tds, def_sacks, def_interceptions, fg_made, fg_long
+from {queries.A}.STG_PLAYER_STATS
+where season = {{season}}
+"""
 
 
-def weekly_graphics(out: Path) -> pd.DataFrame | None:
-    """The week's graphics, from the finished export in `out`, or None if they can't be made.
+def weekly_graphics(out: Path, conn, season: int) -> pd.DataFrame:
+    """The week's graphics, from the finished export in `out`. Raises if they can't be made.
 
     In a process of its own: it runs the dashboard's code, whose packages the Airflow image keeps
     apart (GRIDIRON_DASHBOARD_PYTHON), and a crash, a hang or no memory left there ends only there."""
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            cache, result = Path(tmp) / "cache", Path(tmp) / "weekly.parquet"
-            cache.mkdir()
-            for f in out.glob("*.parquet"):  # the app's cache already holds every file, so nothing is copied
-                (cache / f.name).symlink_to(f.resolve())
-            subprocess.run([os.environ.get("GRIDIRON_DASHBOARD_PYTHON", sys.executable), str(ROOT / "snapshot" / "weekly.py"), str(result)],
-                           check=True, timeout=WEEKLY_TIMEOUT,
-                           env={**os.environ, "GRIDIRON_DATA_SOURCE": "snapshot", "GRIDIRON_SNAPSHOT_URL": out.resolve().as_uri(),
-                                "GRIDIRON_SNAPSHOT_DIR": str(cache), "STREAMLIT_LOGGER_LEVEL": "error"})
-            return pd.read_parquet(result)
-    except Exception:
-        traceback.print_exc()
-        print("WARNING: no graphics of the week. The rest of the export is complete and unaffected.", file=sys.stderr, flush=True)
-        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        cache, official, result = (Path(tmp) / x for x in ("cache", "official.parquet", "weekly.parquet"))
+        cache.mkdir()
+        for f in out.glob("*.parquet"):  # the app's cache already holds every file, so nothing is copied
+            (cache / f.name).symlink_to(f.resolve())
+        conn.cursor().execute(OFFICIAL.format(season=int(season))).fetch_pandas_all().to_parquet(official, index=False)
+        subprocess.run([os.environ.get("GRIDIRON_DASHBOARD_PYTHON", sys.executable), str(ROOT / "snapshot" / "weekly.py"), str(official), str(result)],
+                       check=True, timeout=WEEKLY_TIMEOUT,
+                       env={**os.environ, "GRIDIRON_DATA_SOURCE": "snapshot", "GRIDIRON_SNAPSHOT_URL": out.resolve().as_uri(),
+                            "GRIDIRON_SNAPSHOT_DIR": str(cache), "STREAMLIT_LOGGER_LEVEL": "error"})
+        return pd.read_parquet(result)
 
 
 def export(conn, out: Path, now: datetime | None = None) -> dict:
@@ -104,13 +109,23 @@ def export(conn, out: Path, now: datetime | None = None) -> dict:
         "files": files,
         "attribution": ATTRIBUTION,
     }
-    def save() -> None:
-        (out / snapshot.MANIFEST).write_text(json.dumps(manifest, indent=2))
+    def save() -> None:  # under another name first, so there is never half a manifest
+        tmp = out / f"{snapshot.MANIFEST}.tmp"
+        tmp.write_text(json.dumps(manifest, indent=2))
+        tmp.replace(out / snapshot.MANIFEST)
     save()
-    weekly = weekly_graphics(out)
-    if weekly is not None and len(weekly):
-        write(WEEKLY, weekly, lazy=True)
-        save()
+    try:
+        weekly = weekly_graphics(out, conn, frames["games"]["SEASON"].max())
+        if len(weekly):
+            write(WEEKLY, weekly, lazy=True)
+            save()
+    except Exception:
+        traceback.print_exc()
+        print("WARNING: no graphics of the week. The rest of the export is complete and unaffected.", file=sys.stderr, flush=True)
+        files.pop(WEEKLY, None)  # the manifest on disk never got it
+        named = {f["file"] for f in files.values()}
+        for stray in [*(p for p in out.glob("*.parquet") if p.name not in named), out / f"{snapshot.MANIFEST}.tmp"]:
+            stray.unlink(missing_ok=True)
     return manifest
 
 
