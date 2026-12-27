@@ -921,3 +921,22 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 - Rollback: docs/rollback.md. The live release is saved in
   ~/Desktop/gridiron-backup/data-latest-before-studio. The old code runs on the new data and the new
   code on the old, both checked in a browser, so either can go back first.
+
+## Merged and published (2026-12-26) — done
+
+- Merged as `3944742`, CI green on main. Weekly pipeline run 52046494490: every task passed first time,
+  6 min 53 s in all (it also backfilled the four new tables). dbt 148 of 148.
+- Production RAW: 2,461,665 rows in nine tables, 1,319,308 of play-by-play. The four new ones:
+  SNAP_COUNTS 369,732, PFR_DEFENSE 68,682, INJURIES 95,957, DRAFT_PICKS 12,927.
+- Release: 131 files, all matching their hashes and row counts, and equal to a fresh production query.
+- Totals against nflverse's player stats: 19,313 of 19,406 player-seasons identical on seven offensive
+  stats, the rest lateral yards plus the one named play, as before.
+
+## Live site (2026-12-26) — done
+
+- https://gridiron-warehouse.streamlit.app, confirmed as this app and serving this week's release. It was
+  asleep; waking took 36 seconds.
+- In a browser at 1440 and 390 px: 42 page views, ten searches, a Stat Finder question built by hand and one
+  download of each of the eight templates. No errors, no sideways overflow. A new visitor's page takes
+  about 5 s there, against 0.6 s from the same code on a laptop: most of it is the host's own start.
+- The link is at the top of the README and in the GitHub repo's website field.

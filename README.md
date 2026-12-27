@@ -1,5 +1,8 @@
 # Gridiron-Warehouse
 
+**Live site: [gridiron-warehouse.streamlit.app](https://gridiron-warehouse.streamlit.app)**
+(it sleeps when nobody visits; if it asks, press the button and give it about a minute)
+
 An ELT pipeline and modeling layer over nflverse play-by-play data, from 1999, the first
 season nflverse has it for, through the current one, refreshed weekly. Python pulls nine
 nflverse datasets into Snowflake, dbt builds staging views and analytics marts on top of
@@ -8,11 +11,11 @@ races, an Airflow DAG runs the chain on a weekly GitHub Actions schedule, and a 
 dashboard reads the results, either from Snowflake or from a weekly parquet snapshot that
 the pipeline publishes so the dashboard can be hosted with no database credentials.
 
-The raw tables hold 2.46M rows: 1,318,791 of play-by-play, 491,205 of player stats
-(offence, defence and kicking), 369,454 of snap counts, 95,956 of injury reports, 69,589 of
+The raw tables hold 2.46M rows: 1,319,308 of play-by-play, 491,408 of player stats
+(offence, defence and kicking), 369,732 of snap counts, 95,957 of injury reports, 69,589 of
 rosters, 68,682 of coverage and pressure stats, 26,514 players, 12,927 draft picks back to
-1980 and 7,548 games. Row counts in this file are from the development build of December 25,
-2026, model results from the production run of December 24; both have 2026 through week 15.
+1980 and 7,548 games. Row counts in this file are from the production run of December 26,
+2026 (2026 through week 15 and part of week 16), model results as of week 15.
 
 | Home | Player | Teams |
 |---|---|---|
@@ -119,24 +122,24 @@ gets wrong, so nothing downstream has to know about them. `stg_pbp` prunes play-
 from 372 columns to the 65 used downstream, `stg_player_stats` turns zeros that mean "not
 recorded" into nulls, and `stg_players` keeps only players with a current-format id.
 
-Row counts as of December 25, 2026:
+Row counts as of December 26, 2026:
 
 | Model | Grain | Scope |
 |---|---|---|
-| `fct_player_game` | one row per player per game (146,293) | offensive skill positions only — the grain comes from the passer, rusher, receiver and lateral ids on each play, so linemen have no row, and defenders and kickers have their own tables; yards and TDs gained after a lateral go to the player who gained them |
-| `fct_team_game` | one row per team per game (14,996) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
-| `fct_player_season` | one row per player per season (16,093) | regular-season totals, with the player's main and finishing team; rates are left to the reader as totals over totals |
-| `fct_game_play` | one row per play with a win probability (1,225,460) | nflverse's home win probability before and after each play, in clock order; text only for each game's ten biggest swings |
-| `fct_passing_zone` | one row per passer or receiver, season, depth and direction (84,679) | regular season, 2006 on; throws with no recorded zone are kept as `unknown`; a `LEAGUE` row per zone to compare with |
-| `fct_split` | one row per player or team, role, season and situation (217,758) | down, distance, red zone, quarter and score; regular season; a player needs 20 plays in the role; `LEAGUE` rows as above |
-| `fct_receiver_season` | one row per targeted player per season (13,221) | target share, air-yards share and depth of target, over the games the player had a target in; the air-yards columns are null before 2006 |
-| `fct_similar_season` | ten rows per qualified player-season (52,280) | the closest seasons at the same position by other players; each stat is scaled to its own season's qualified average, and the distance is the root mean square of the gaps |
-| `fct_defender_game` | one row per player per game (319,827) | anyone with a defensive stat or, since 2012, a defensive snap; a stat is null for a game its source doesn't cover |
-| `fct_defender_season` | one row per player per season (40,729) | regular-season totals; the pool for ranks is a defensive position with a stat in at least 60% of the team's games |
-| `fct_kicker_game`, `fct_kicker_season` | one row per kicker per game (14,871) or season (1,147) | field goals by distance, blocked kicks counted as attempts; extra points; points |
+| `fct_player_game` | one row per player per game (146,348) | offensive skill positions only — the grain comes from the passer, rusher, receiver and lateral ids on each play, so linemen have no row, and defenders and kickers have their own tables; yards and TDs gained after a lateral go to the player who gained them |
+| `fct_team_game` | one row per team per game (15,002) | offense only, scrimmage plays (pass/run); a team's defensive performance is its opponent's row |
+| `fct_player_season` | one row per player per season (16,094) | regular-season totals, with the player's main and finishing team; rates are left to the reader as totals over totals |
+| `fct_game_play` | one row per play with a win probability (1,225,940) | nflverse's home win probability before and after each play, in clock order; text only for each game's ten biggest swings |
+| `fct_passing_zone` | one row per passer or receiver, season, depth and direction (84,696) | regular season, 2006 on; throws with no recorded zone are kept as `unknown`; a `LEAGUE` row per zone to compare with |
+| `fct_split` | one row per player or team, role, season and situation (217,777) | down, distance, red zone, quarter and score; regular season; a player needs 20 plays in the role; `LEAGUE` rows as above |
+| `fct_receiver_season` | one row per targeted player per season (13,222) | target share, air-yards share and depth of target, over the games the player had a target in; the air-yards columns are null before 2006 |
+| `fct_similar_season` | ten rows per qualified player-season (52,290) | the closest seasons at the same position by other players; each stat is scaled to its own season's qualified average, and the distance is the root mean square of the gaps |
+| `fct_defender_game` | one row per player per game (319,962) | anyone with a defensive stat or, since 2012, a defensive snap; a stat is null for a game its source doesn't cover |
+| `fct_defender_season` | one row per player per season (40,735) | regular-season totals; the pool for ranks is a defensive position with a stat in at least 60% of the team's games |
+| `fct_kicker_game`, `fct_kicker_season` | one row per kicker per game (14,877) or season (1,147) | field goals by distance, blocked kicks counted as attempts; extra points; points |
 | `fct_team_season` | one row per team per season (893) | record, division and conference of that season, points, and how far the team went in the playoffs |
 | `fct_draft_pick` | one row per pick since 1980 (12,927) | career to date, and what the pick's slot usually returns, scaled to the class |
-| `fct_injury_report` | one row per player, team and week since 2009 (95,954) | the weekly injury report |
+| `fct_injury_report` | one row per player, team and week since 2009 (95,955) | the weekly injury report |
 | `dim_player` | one row per player (20,450) | descriptive attributes from the player's most recent roster season, else from nflverse's players table; team excluded because it changes per season |
 | `dim_player_season` | one row per player per season (68,224) | that season's roster position, team and jersey number, with old team codes mapped to the facts' codes |
 | `dim_game` | one row per scheduled game (7,548) | played or not; current team codes, while `game_id` keeps the codes of its season |
