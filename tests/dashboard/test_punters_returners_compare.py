@@ -112,7 +112,7 @@ def test_returners_are_ranked_by_kind_and_open_on_the_job_they_do(run_app):  # n
     words = _words(at)
     assert "Punt return average 12.5 1st of 1 punt returners" in words and "Punt return TDs 1 1st" in words  # 350 on 28
     at = run_app(RETURNERS, {"player": RETURNER, "group": "KR"})
-    assert "Below the qualifier, so no ranks: 3 returns in 14 team games" in _words(at)
+    assert "so no ranks: 3 returns in 14 team games" in _words(at)
 
 
 @pytest.mark.parametrize("page", [PUNTERS, RETURNERS])

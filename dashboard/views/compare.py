@@ -248,9 +248,12 @@ def by_game(k: str) -> pd.DataFrame:
     if g.empty:
         return g
     g, s = defence.prepare(g), STATS[TREND[pos]]
-    if s.is_rate:  # totals over totals, as everywhere: a two-punt game isn't half of a six-punt one
+    if s.is_rate:  # totals over totals, so a two-punt game counts for less than a six-punt one, and
+        # against that season's league: punters net six yards more now than in 1999
         over = [g[c].astype("float64").rolling(ROLLING, min_periods=1).sum() for c in s.over[:2]]
-        return g.assign(value=g[s.key], line=over[0] / over[1].where(over[1] > 0))
+        everyone = pool[pool["season"] == season]
+        league = float(everyone[s.over[0]].sum()) / float(everyone[s.over[1]].sum())
+        return g.assign(value=g[s.key], line=over[0] / over[1].where(over[1] > 0) - league)
     v = g[s.key].astype("float64")
     return g.assign(value=v, line=v.rolling(ROLLING, min_periods=1).mean() if pos in AVERAGED else v.cumsum())
 
@@ -258,9 +261,12 @@ def by_game(k: str) -> pd.DataFrame:
 def trend(height: int):
     word = defence.lower(STATS[TREND[pos]]).removeprefix("kicking ") if special else "EPA"
     averaged = not special or pos in AVERAGED
+    rate = special and STATS[TREND[pos]].is_rate
+    axis = "EPA per game" if not special else f"{word[0].upper() + word[1:]}{' vs league' if rate else ' per game' if averaged else ''}"
     if averaged:
-        ui.section(f"{word[0].upper() + word[1:]} trend", f"average {word if special else '[[EPA]]'} of the last {ROLLING} games, regular season"
-                   if word != "net punt average" else f"over the last {ROLLING} games, regular season",
+        ui.section(f"{word[0].upper() + word[1:]} trend",
+                   f"last {ROLLING} games together, above or below that season's league average" if rate else
+                   f"average {word if special else '[[EPA]]'} of the last {ROLLING} games, regular season",
                    graphic="" if special else ui.graphic("compare", p=",".join(sel), t="trend"))
     else:
         ui.section("Game by game", f"{word} added up, regular season")
@@ -280,15 +286,15 @@ def trend(height: int):
         order = [names[k] for k in sel]
         tip = [alt.Tooltip("series:N", title="Player"), alt.Tooltip("week:Q", title="Week"),
                alt.Tooltip("opp:N", title="Opponent"), alt.Tooltip("value:Q", title=f"Game {word}", format=".1f"),
-               alt.Tooltip("line:Q", title=f"{ROLLING}-game avg" if averaged else "So far", format=".1f")]
+               alt.Tooltip("line:Q", title=f"{ROLLING} games vs league" if rate else f"{ROLLING}-game avg" if averaged else "So far", format=".1f")]
         st.altair_chart(charts.trend(d, "game_no", "line", "series", order, "Game number",
-                                     "EPA per game" if not special else word[0].upper() + word[1:], tip, height), theme=None, width="stretch")
+                                     axis, tip, height), theme=None, width="stretch")
         st.markdown(charts.legend_html([(colors[k], escape(names[k])) for k in sel]), unsafe_allow_html=True)
 
 
 READING = ("**One tick = one player that season, block = the player named**, blue at or above the middle, orange below. "
            "Right is always better, so stats where lower is better are flipped. The number is the [[percentile]].")
-st.markdown(f'<div class="gw-kicker">{side.names} · regular season</div>'
+st.markdown(f'<div class="gw-kicker">{side.names[0].upper() + side.names[1:]} · regular season</div>'
             f'<div class="gw-answer">{escape(verdict())}</div>', unsafe_allow_html=True)
 if len(sel) == 2:  # two columns of figures would sit far apart across the page
     left, right = st.columns([44, 56])

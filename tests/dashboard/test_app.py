@@ -1039,7 +1039,7 @@ def test_only_a_few_pages_run_at_once_and_a_stopped_page_gives_up_its_turn(run_a
 
 def test_the_server_settings_the_load_test_depends_on():
     import tomllib
-    c = tomllib.loads((ROOT / ".streamlit/config.toml").read_text())
+    c = tomllib.loads((Path(APP).parents[1] / ".streamlit/config.toml").read_text())
     assert c["server"]["fileWatcherType"] == "none" and c["runner"]["postScriptGC"] is False
 
 

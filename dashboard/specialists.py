@@ -197,8 +197,11 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
         return
     rows = mine[mine["season"] == season].set_index("position_group", drop=False)
     want = st.query_params.get("group")
-    # without one in the address: the job the player is ranked in, then the one done more
-    order = sorted(rows.index, key=lambda g: (not rows.at[g, "is_qualified"], -rows.at[g, k.main[g]]))
+    # without one in the address, the job the player stands out in
+    def standing(g):
+        p = defence.percentile(rows.loc[g], defence.group_metrics(g)[0], defence.pool(seasons, season, g))
+        return -1 if pd.isna(p) else p
+    order = sorted(rows.index, key=standing, reverse=True)
     group = _group(k, c[0] if c else None, [g for g in k.groups if g in rows.index], want if want in rows.index else order[0],
                    f"{k.page}_kind_{pid}_{season}")
     grouped = {"group": group} if len(k.groups) > 1 else {}
