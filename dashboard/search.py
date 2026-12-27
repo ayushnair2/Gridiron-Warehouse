@@ -128,13 +128,14 @@ FORMER_NAMES = [(code, name, max(first, 1999), last) for code, name, first, last
 SHORT_NAMES = {"niners": "SF", "pats": "NE", "bucs": "TB", "jags": "JAX"}
 FORMER_SHORT = {"st louis": "LA", "san diego": "LAC", "oakland": "LV", "redskins": "WAS"}
 
-# award phrase -> its key. Three have a race this season (views/awards.py); past winners of all are held
+# award phrase -> its key. Five have a race this season (views/awards.py); past winners of all are held
 RACES = {"MVP": ("mvp", "mvps", "mvp award", "mvp awards", "most valuable player"), "OPOY": ("opoy", "offensive player of the year", "offensive player of year"),
-         "OROY": ("oroy", "offensive rookie of the year", "offensive rookie of year", "rookie of the year")}
+         "OROY": ("oroy", "offensive rookie of the year", "offensive rookie of year", "rookie of the year"),
+         "DPOY": ("dpoy", "defensive player of the year", "defensive player of year"),
+         "DROY": ("droy", "defensive rookie of the year", "defensive rookie of year")}
+DEFENCE_RACES = {"DPOY", "DROY"}  # added after the others, so older data lacks them
 AWARDS = {p: key for key, phrases in {
-    **RACES, "DPOY": ("dpoy", "defensive player of the year", "defensive player of year"),
-    "DROY": ("droy", "defensive rookie of the year", "defensive rookie of year"),
-    "CPOY": ("cpoy", "comeback player of the year", "comeback player of year", "comeback player"),
+    **RACES, "CPOY": ("cpoy", "comeback player of the year", "comeback player of year", "comeback player"),
     "SBMVP": ("super bowl mvp", "sb mvp", "super bowl most valuable player")}.items() for p in phrases}
 AWARD_NAMES = {key: name for key, (name, _) in hub.AWARDS.items()}
 AWARD_FILLER = {"will", "race", "races", "odds", "favourite", "favorite", "favourites", "favorites", "award", "awards", "going",
@@ -399,6 +400,7 @@ class Loaders:
     defender_seasons: Callable[[], pd.DataFrame] | None = None
     kicker_seasons: Callable[[], pd.DataFrame] | None = None
     award_winners: Callable[[], pd.DataFrame] | None = None
+    award_races: Callable[[], pd.DataFrame] | None = None
     team_records: Callable[[], pd.DataFrame] | None = None
     upcoming_games: Callable[[], pd.DataFrame] | None = None
     draft_picks: Callable[[], pd.DataFrame] | None = None
@@ -1055,9 +1057,13 @@ def _award(text: str, ctx: Context) -> Answer | None:
         return Answer("award", interpretation=notes, links={"season": season}, pages=_award_pages(won, ctx),
                       options=[(r.player_id, r.player_name) for r in won.itertuples()],
                       headline=f"{said} {'shared' if len(won) > 1 else 'won'} the {season} {name} award.")
+    if award in DEFENCE_RACES:
+        races = ctx.load("award_races")
+        race = races is not None and (races["AWARD"] == award).any()
     if not race:
-        why = ("The winner is only announced after the season, and Award Races covers offensive awards only: MVP, Offensive Player and "
-               "Offensive Rookie of the Year." if season in (None, current) else f"The {season} {name} isn't something search can answer: that winner isn't held here.")
+        why = ((f"The winner is only announced after the season, and the {name} race isn't in the data loaded here yet. It arrives with "
+                "the next weekly update." if award in RACES else "The winner is only announced after the season, and Award Races doesn't "
+                "cover this award: it has MVP, and the offensive and defensive Player and Rookie of the Year.") if season in (None, current) else f"The {season} {name} isn't something search can answer: that winner isn't held here.")
         asked = _words(phrases[0])
         return _unsupported(why, notes, [(f"{asked} {int(w['season'].max())}", f"{name}, {int(w['season'].max())}"),
                                          (f"{asked} winners", f"every {name} since {int(w['season'].min())}")] if w is not None and len(w) else [])

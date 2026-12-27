@@ -420,6 +420,7 @@ def test_award_questions_point_to_award_races_without_a_number(q, award):
 
 
 def test_awards_the_site_does_not_cover():
+    # this context holds no award races, as before the defensive ones were published
     assert "past winners aren't held" in ask("mvp 2023").headline
     assert ask("defensive rookie of the year").kind == ask("defensive player of the year").kind == "unsupported"
     assert ask("super bowl mvp 2023").kind == "unsupported"
