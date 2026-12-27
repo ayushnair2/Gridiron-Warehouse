@@ -29,7 +29,7 @@ import situations
 import teamstats
 import theme
 from components import link, span
-from studio.model import (Card, Content, Figure, Game, Line, PassMap, Point, Row, Scatter, Spec, Trend, Zone)
+from studio.model import (CREDIT, PFR_CREDIT, Card, Content, Figure, Game, Line, PassMap, Point, Row, Scatter, Spec, Trend, Zone)
 
 KEEP = 25           # rows held for a leaderboard; a graphic shows at most 15
 ROLLING = 4         # games in Compare's moving average
@@ -1063,7 +1063,7 @@ def _matchup(a: dict, w, t: str) -> Built:
     return Built(c, link("matchups", game=g["game_id"]), "the matchup page")
 
 
-DRAFT_NOTES = ("Career value = Pro Football Reference's Approximate Value: one number for how much a player contributed over a whole career, "
+DRAFT_NOTES = ("Career value = Pro Football Reference's Approximate Value, via nflverse: one number for how much a player contributed over a whole career, "
                "for any team.",
                "Expected = what players taken at that spot usually return, scaled to how the class has done so far.")
 
@@ -1104,7 +1104,7 @@ def _draft(a: dict, w, t: str) -> Built:
         if t == "trend":
             title, sub = f"{name}: draft classes, {span_}", "Career value of each class, against what its picks usually return"
         c = Content(title, sub, f"{span_} drafts · {len(best)} picks by the {name}", _updated(w), tuple(notes), "value against expected", **ranked,
-                    trend=trend, file=_file(title))
+                    trend=trend, file=_file(title), credit=PFR_CREDIT)
         return Built(c, link("draft", team=code, **{"from": first, "to": last}), "Draft", "trend" if trend else "")
     table = hub.franchises(d, first, last)
     if table.empty or not table["over_pick"].notna().any():
@@ -1115,7 +1115,7 @@ def _draft(a: dict, w, t: str) -> Built:
                      lambda r: [("Career value", f"{r['value']:,.0f}"), ("Expected", f"{r['expected']:,.0f}")])
     title = f"Best drafting teams, {span_}"
     c = Content(title, "Career value above expected, for each pick made", f"{span_} drafts · all {len(table)} teams, under today's names", _updated(w),
-                tuple(notes), "value against expected, a pick", **ranked, file=_file(title))
+                tuple(notes), "value against expected, a pick", **ranked, file=_file(title), credit=PFR_CREDIT)
     return Built(c, link("draft", view="teams", **{"from": first, "to": last}), "Draft")
 
 
@@ -1142,7 +1142,7 @@ def _draft_class(a: dict, w, t: str, d: pd.DataFrame, teams: _Teams) -> Built:
     if t == "scatter":
         title, sub = f"The {season} draft, every pick", "Career value by where each player was taken"
     out = Content(title, sub, scope, _updated(w), DRAFT_NOTES if known and t != "scatter" else DRAFT_NOTES[:1],
-                  "value against expected" if known else "career value", **ranked, scatter=plot, file=_file(title))
+                  "value against expected" if known else "career value", **ranked, scatter=plot, file=_file(title), credit=PFR_CREDIT)
     return Built(out, link("draft", season=season), "Draft")
 
 
@@ -1246,7 +1246,7 @@ def _search_board(x: search.Answer, w) -> Built:
         sub, notes = "Career value against what the spot usually returns", DRAFT_NOTES
         scope += f" · {never} never played, counted as 0" if never else ""
     c = Content(b.title, sub, scope, _updated(w), notes,
-                b.label, **ranked, trend=trend, file=_file(b.title))
+                b.label, **ranked, trend=trend, file=_file(b.title), credit=PFR_CREDIT if x.kind == "draft" else CREDIT)
     return Built(c, "", "Search", first or "leaderboard")
 
 

@@ -89,7 +89,7 @@ def check(content, spec):
     for (s, a), (t, b) in itertools.combinations(drawn.texts, 2):
         assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]), f"{s!r} overlaps {t!r}"
     everything = joined(drawn.texts)
-    for needed in (content.scope, *content.notes, content.updated, model.SITE, model.CREDIT):
+    for needed in (content.scope, *content.notes, content.updated, model.SITE, content.credit):
         # a long unbroken word is split over lines, so compare without spaces
         assert draw.glyphs(needed).replace(" ", "") in everything.replace(" ", ""), needed
         assert draw.glyphs(needed) not in drawn.shortened

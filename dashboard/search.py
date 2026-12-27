@@ -2020,10 +2020,11 @@ def _draft(text: str, ctx: Context) -> Answer | None:
     pick = f"{r['player_name']} ({r['position']}, pick {r['pick']}{f' in {r.season}' if team and not one else ''}{'' if team else ', ' + r['team_name']})"
     title = f"the {over[0]} draft" if one else f"drafts from {over[0]} to {over[1]}"
     title = f"{who}' picks in {title}" if team else title
+    if valued:
+        notes.append("career value is Pro Football Reference's Approximate Value, via nflverse: one number for how much a player contributed")
     if known:
         value = "never played" if r["never"] else f"career value {r['value_text']}"
         head = f"The {'most disappointing' if worst else 'best'} of {title} for the place taken: {pick}, {value} where that pick usually returns {r['slot_value']:.0f}."
-        notes.append("career value is Pro Football Reference's Approximate Value: one number for how much a player contributed")
     elif valued:
         head = f"It is too early to judge {title}. Most career value so far: {pick}, {r['value_text']}."
     else:

@@ -502,6 +502,10 @@ def test_draft(studio):
     worst = studio.content("src=search&q=worst draft picks 2018")
     check_ranking(worst, dict(zip(now["player_name"], now["over"])), "+.0f", up=False)
     assert f"{now['career_value'].isna().sum()} never played, counted as 0" in worst.scope
+    for q in (QUERIES["draft"], "src=draft&team=KC&from=1985&to=2026", "src=draft&view=teams&from=1985&to=2026", "src=search&q=worst draft picks 2018"):
+        k = studio.content(q)
+        assert k.credit == "Data: Pro Football Reference, via nflverse (CC BY 4.0)" and "Approximate Value, via nflverse" in k.notes[0]
+    assert "Pro Football" not in studio.content(QUERIES["leaders"]).credit
     assert any(n.startswith("Career value =") for n in worst.notes) and any(n.startswith("Expected =") for n in worst.notes)
     old = d[d["slot_value"].notna()]
     built = studio.make("src=draft&team=KC&from=1985&to=2026")

@@ -74,7 +74,7 @@ TERMS = {
     "winning_fg": "Game-winning field goals, as nflverse marks them: kicks that decided the game at the end.",
     "win_pct": "Win %: wins divided by games, with a tie counting as half a win.",
     "point_diff": "Point difference: points scored minus points allowed over the season.",
-    "career_value": "Career value: Pro Football Reference's weighted Approximate Value. One number for how much a player "
+    "career_value": "Career value: Pro Football Reference's weighted Approximate Value, via nflverse. One number for how much a player "
                     "contributed, comparable across positions. A long-time starter reaches about 50, a great about 100.",
     "slot_value": "Expected: what a player picked at this spot usually returns, scaled to how the class has done so far.",
     "over_slot": "Vs expected: career value minus what the pick's slot usually returns. Above zero is a good pick.",

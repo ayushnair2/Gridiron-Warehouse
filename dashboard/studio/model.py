@@ -22,6 +22,7 @@ ROWS = (3, 15)          # what a person may choose
 TITLE_MAX, SUBTITLE_MAX = 90, 140
 SITE = "Gridiron Warehouse"
 CREDIT = "Data: nflverse (CC BY 4.0)"
+PFR_CREDIT = "Data: Pro Football Reference, via nflverse (CC BY 4.0)"
 
 
 def clean(text, limit: int) -> str:
@@ -200,6 +201,7 @@ class Content:
     passmap: PassMap | None = None
     game: Game | None = None
     file: str = "graphic"                   # download name, already safe
+    credit: str = CREDIT                    # always drawn
 
     def templates(self) -> list[str]:
         """What can be drawn, best first."""

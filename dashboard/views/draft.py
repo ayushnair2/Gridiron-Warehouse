@@ -16,7 +16,7 @@ from warehouse import defender_seasons, draft_picks, kicker_seasons, season_tabl
 
 LEAD = ("Which picks turned out better or worse than their place in the draft promised? Each pick's [[career value]] is set "
         "against what that spot usually returns.")
-VALUE_NOTE = ("**Career value** is Pro Football Reference's Approximate Value: one number for how much a player contributed, built from "
+VALUE_NOTE = ("**Career value** is Pro Football Reference's Approximate Value, via nflverse: one number for how much a player contributed, built from "
               "playing time, the team's results and honours, so a lineman and a quarterback can be compared. It is an estimate, it "
               "favours long careers and good teams, and it counts the whole career, wherever it was played.")
 EXPECTED_NOTE = ("**Expected** is what players taken at that spot usually return, scaled to how much the class has produced so far, so a "

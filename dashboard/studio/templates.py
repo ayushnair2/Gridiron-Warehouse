@@ -15,7 +15,7 @@ import theme
 from PIL import Image
 
 from studio.draw import CAP, Canvas, fit, glyphs, tokens, width, wrap
-from studio.model import CREDIT, SITE, SIZES, SUBTITLE_MAX, TITLE_MAX, Card, Content, Drawn, Figure, Spec, Zone, clean
+from studio.model import SITE, SIZES, SUBTITLE_MAX, TITLE_MAX, Card, Content, Drawn, Figure, Spec, Zone, clean
 
 UNIT = {"square": 1.0, "wide": 1.12, "story": 1.12}
 MARGIN = {"square": 44, "wide": 52, "story": 48}
@@ -111,7 +111,7 @@ def _footer(c: Canvas, p: Page) -> float:
         c.text(m + shift, y + (i if shift else i + len(scope)) * lead, s, size, c.t.text2)
     y += body * lead + 8 * u
     c.hline(m, c.w - m, y - size * 0.95 - 4 * u, c.t.line)
-    c.text(m, y, CREDIT, size, c.t.text2)
+    c.text(m, y, k.credit, size, c.t.text2)
     return top
 
 
