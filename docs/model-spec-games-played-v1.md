@@ -1,0 +1,120 @@
+# Games-played model specification: season totals in `proj-ridge-v3`
+
+Committed before any result was seen. Results are appended under "Results"; any deviation or
+rerun is listed there.
+
+## The problem
+
+A projected season total is stats so far + per-game rate × **every** game the team has left.
+In about half of past snapshots the player missed at least one, so totals run high and their
+80% ranges held 65–89% of the time. The published test also leaves out players who never
+played again, the worst misses of all.
+
+## What is predicted
+
+The share of the team's remaining regular-season games the player plays:
+`ros_games / team_games_remaining`, capped at 1 (a traded player can fit in one extra game;
+21 of 101,851 snapshots). "Played" means having a dropback, carry or target, as everywhere in
+the projections.
+
+**Rows.** Every eligible snapshot of a completed season whose team has a game left, **including
+players with 0 future games**. The eligibility rule doesn't change. 26 snapshots from 1999–2001
+with no team game left have nothing to predict and are left out.
+
+## Features
+
+All known after week *k*, from the player's games up to week *k*, the previous season and the
+schedule:
+
+- `missed_1`, `missed_2`, `missed_3plus`: team games missed in a row up to week *k* (none is the
+  reference, meaning the player played in the team's latest game)
+- `share_to_date`: games played / games the team has played, capped at 1
+- `prior_share`: last season's games / that season's schedule length; 0 with `has_prior` = 0
+- `week`, `team_games_remaining`
+
+Role features, tried as a larger set: dropbacks, carries and targets per game, EPA per play.
+
+**Left out.** The injury report: the table has no publication time, so it can't be shown to have
+been out before the prediction. Age: it isn't in the models' inputs.
+
+## Candidates, chosen before the test seasons
+
+Chosen on **validation seasons 2009–2015**, each predicted from earlier seasons only, as v3 chose
+its training window. Test seasons are not used for any choice.
+
+**Step 1, the share of games.** One model per position group (QB, RB, WR/TE):
+
+1. *Table*: the training mean by games missed in a row (0, 1, 2, 3+) × games left (1–3, 4–7, 8+).
+2. *Logistic, small*: a logistic regression in which each remaining team game is one trial, played
+   or missed. Standardized features, fixed penalty C = 1, no tuning.
+3. *Logistic, role*: the same plus the role features.
+
+Rule: lowest RMSE of games relative to "every game is played", averaged over the three groups. A
+candidate within 0.002 of the best counts as tied, and the simplest (first listed) tied one wins.
+
+**Step 2, the range,** using step 1's winner. Every design starts from the same projected total:
+stats so far + per-game rate × expected games. Donors are the training snapshots of the same
+position with a similar number of games left (1–3, 4–7, 8+) and expected share (cut at 0.25, 0.5,
+0.75 and 0.9). A cell with under 100 donors uses all of its games-left group. Donors' expected
+shares and per-game misses are out-of-fold.
+
+1. *Residual*: the 10th and 90th percentiles of the donors' miss in total per remaining team game,
+   × games left, added to the projected total.
+2. *Replay, middle 80%*: each donor supplies the share of games it went on to play and its
+   per-game miss. Replaying both on this player gives a total: so far + games left × share × (rate
+   + miss). The range is the 10th to 90th percentile of those totals.
+3. *Replay, narrowest 80%*: the same totals, but the narrowest range holding 80% of them. A
+   percentile range can hold far more than 80% when many donors never played again, because they
+   all sit on one value.
+
+Every range is widened, if needed, to include its own projected total.
+
+Rule: smallest mean distance of coverage from 80% over 27 cells (3 groups × 3 stats × 3
+games-left groups). Designs within 0.5 percentage points count as tied, and the narrowest tied one
+wins (mean width relative to the every-game range).
+
+## Test, run once
+
+Test seasons 2016–2025, each trained only on earlier seasons since 1999. The per-game models are
+unchanged and must reproduce their published figures.
+
+- **Games:** MAE, RMSE and mean bias, against "every game is played" and a constant share per
+  position (training games played / training games available).
+- **Totals**, per position group and stat: MAE, mean bias (projected − actual), coverage of the
+  80% range and its mean width, before (`proj-ridge-v2`, every game) and after. MAE with the
+  constant share is reported too.
+- **Two sets of rows, never mixed:** *all rows* (including 0 future games; the main result) and
+  *played again* (the rows published until now). Before and after always use the same rows. On
+  *played again*, "before" must reproduce the published MAE and coverage.
+- Losses are reported first.
+
+**What counts as better.** Games: RMSE and absolute bias below both baselines. Totals: coverage
+closer to 80% than before, and a lower MAE, counted out of 9 on all rows.
+
+**A loss expected in advance.** Most players play every game left, so the middle outcome is close
+to all of them. MAE rewards predicting the middle outcome, not the mean, so expected games may
+have a *higher* MAE than "every game", and so may some totals.
+
+**Use.** It is published whatever the result, unless a bug is found: a range that ignores missed
+games answers the wrong question.
+
+## Leakage
+
+Training rows are earlier seasons only. Expected shares and per-game misses used for ranges are
+out-of-fold, with folds split by season. A test deletes every game after week *k* and checks that
+neither the features nor the published projections change.
+
+## What does not change
+
+- **The per-game projections**: same rows, features, penalties and ranges as `proj-ridge-v2`.
+- **The award models.** `awards.projected_players` still builds totals from the per-game rates
+  assuming every game, and the in-progress award backtest still sees only the played-again rows,
+  because its published results depend on both. A test pins this. The two pages will therefore
+  show different totals for the same player.
+
+## Publishing
+
+`MODEL_VERSION` becomes `proj-ridge-v3`. `PLAYER_PROJECTIONS` keeps its columns, whose totals and
+ranges now allow for missed games, and gains `EXPECTED_GAMES` (of the team's remaining ones).
+`PROJECTION_BACKTEST_TOTALS` keeps one row per group and stat, measured on all rows, with
+before-and-after columns for both sets of rows.
