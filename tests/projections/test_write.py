@@ -1,6 +1,7 @@
 from datetime import datetime
 
 import pandas as pd
+import pytest
 
 from projections import write
 
@@ -32,7 +33,15 @@ class _SqliteCursor:
         if sql.startswith("create table if not exists") and " like " in sql:
             target, source = sql.split("exists ")[1].split(" like ")
             sql = f"create table if not exists {target} as select * from {source} where 0"
-        self.rowcount = self.db.execute(sql, params or ()).rowcount
+        if sql.startswith("desc table "):
+            sql = f"select name, type from pragma_table_info('{sql.removeprefix('desc table ')}')"
+        if sql.startswith("alter table"):  # DDL would commit an open transaction in Snowflake
+            assert not self.db.in_transaction, "DDL inside the transaction"
+        self.result = self.db.execute(sql, params or ())
+        self.rowcount = self.result.rowcount
+
+    def fetchall(self):
+        return self.result.fetchall()
 
 
 class _SqliteConn:
@@ -87,3 +96,39 @@ def test_a_failed_write_keeps_every_table_s_old_rows(monkeypatch):
         raise AssertionError("the simulated failure should propagate")
     for table, old in before.items():
         pd.testing.assert_frame_equal(conn.rows(table), old)
+
+
+def test_a_new_column_is_added_to_a_table_that_lacks_it(monkeypatch):
+    """What production meets on its first run of a version that publishes a new column."""
+    monkeypatch.setattr(write, "write_pandas", _stage_in_sqlite)
+    conn = _SqliteConn()
+    write.write_all(conn, _tables(3), season=2026, as_of_week=14, model_version="v1")
+    write.write_all(conn, _tables(3), season=2026, as_of_week=15, model_version="v1")
+    new = _tables(2)
+    new["PLAYER_PROJECTIONS"]["expected_games"] = [2.5, 0.25]
+    counts = write.write_all(conn, new, season=2026, as_of_week=15, model_version="v2")
+    assert counts == {"AWARD_PROBABILITIES": 2, "PLAYER_PROJECTIONS": 2}
+    rows = conn.rows("PLAYER_PROJECTIONS")
+    assert rows.loc[rows["AS_OF_WEEK"] == 15, "EXPECTED_GAMES"].tolist() == [2.5, 0.25]
+    assert rows.loc[rows["AS_OF_WEEK"] == 14, "EXPECTED_GAMES"].isna().all() and len(rows) == 5
+    assert "EXPECTED_GAMES" not in conn.rows("AWARD_PROBABILITIES").columns
+    # an older version, rolled back to, still writes: the column it doesn't know reads null
+    write.write_all(conn, _tables(2), season=2026, as_of_week=15, model_version="v1")
+    rows = conn.rows("PLAYER_PROJECTIONS")
+    assert rows["EXPECTED_GAMES"].isna().all() and len(rows) == 5
+
+
+def test_a_failure_after_adding_a_column_keeps_the_old_rows(monkeypatch):
+    monkeypatch.setattr(write, "write_pandas", _stage_in_sqlite)
+    conn = _SqliteConn()
+    write.write_all(conn, _tables(3), season=2026, as_of_week=15, model_version="v1")
+    before = conn.rows("PLAYER_PROJECTIONS")
+    new = _tables(2)
+    new["PLAYER_PROJECTIONS"]["expected_games"] = [2.5, 0.25]
+    conn.fail_on = "insert into PLAYER_PROJECTIONS"
+    with pytest.raises(RuntimeError, match="simulated"):
+        write.write_all(conn, new, season=2026, as_of_week=15, model_version="v2")
+    after = conn.rows("PLAYER_PROJECTIONS")
+    pd.testing.assert_frame_equal(after[before.columns], before)
+    conn.fail_on = None  # and the next run needs no repair
+    assert write.write_all(conn, new, season=2026, as_of_week=15, model_version="v2")["PLAYER_PROJECTIONS"] == 2
