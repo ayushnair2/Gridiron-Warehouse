@@ -994,6 +994,5 @@ Production's prediction tables belong to NFL_ENGINEER, so the same column additi
 Round 1: one agent checks 25 random players, teams and games against the source; one uses the site as a fan, one as
 a recruiter. **Next step:** fix the worst findings, a test for each, then round 2.
 
-**Known gaps:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in. A
-long field goal is dropped from the weekly graphics unless it was among its game's ten biggest plays (only those
-keep their text). Search and the Studio's own cards don't know punters or returners yet.
+**Known gaps:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in.
+Search and the Studio's own cards don't know punters or returners yet.

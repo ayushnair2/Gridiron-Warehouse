@@ -125,6 +125,7 @@ select
     home_score,
     away_score,
     swing_rank,
-    -- text only for the plays a chart could label: it is most of the table's size
-    iff(swing_rank <= 10, description, null) as description
+    -- text only for the plays a chart could label, and for made field goals, whose distance is
+    -- checked against it: it is most of the table's size
+    iff(swing_rank <= 10 or contains(description, 'field goal is GOOD'), description, null) as description
 from ranked
