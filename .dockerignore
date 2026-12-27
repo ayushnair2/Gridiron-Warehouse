@@ -19,6 +19,8 @@ ingest/
 projections/
 
 # not used by any Airflow container
-dashboard/
+# (its package list is: see the Dockerfile)
+dashboard/*
+!dashboard/requirements.txt
 docs/
 src/
