@@ -13,7 +13,7 @@ IN_PROGRESS, THROUGH = 2022, 6
 @pytest.fixture(scope="module")
 def league():
     """Two teams, ten weeks. Receivers W0-W11: a multiple of 4 is hurt after week 3 + season % 3 and
-    never returns, W1 misses week 4 only, the rest play every game."""
+    never returns, W1 misses weeks 4 and 5, the rest play every game."""
     rng = np.random.default_rng(1)
     schedules = pd.DataFrame([{
         "game_id": f"{s}_{w}", "season": s, "week": w, "game_type": "REG", "home_team": "A", "away_team": "B",
@@ -26,7 +26,7 @@ def league():
     for s in range(2016, 2023):
         for i in range(12):
             for w in range(1, (THROUGH if s == IN_PROGRESS else WEEKS) + 1):
-                if (i % 4 == 0 and w > 3 + s % 3) or (i == 1 and w == 4):
+                if (i % 4 == 0 and w > 3 + s % 3) or (i == 1 and w in (4, 5)):
                     continue
                 games.append({**zero, "player_id": f"W{i}", "player_name": f"W{i}", "season": s, "week": w,
                               "season_type": "REG", "team": "AB"[i % 2], "game_id": f"{s}_{w}", "targets": 8, "receptions": 5,
@@ -63,7 +63,8 @@ def test_missed_games_are_counted_from_the_team_s_schedule(built):
     assert _row(snaps, "W0", 2018, 8)["share_to_date"] == pytest.approx(5 / 8)
     assert _row(snaps, "W0", 2018, 8)["prior_share"] == pytest.approx(4 / 10)  # 2017: hurt after week 4
     assert _row(snaps, "W1", 2018, 4)[missed].tolist() == [1, 0, 0]
-    assert _row(snaps, "W1", 2018, 5)[missed].tolist() == [0, 0, 0]
+    assert _row(snaps, "W1", 2018, 5)[missed].tolist() == [0, 1, 0]
+    assert _row(snaps, "W1", 2018, 6)[missed].tolist() == [0, 0, 0]
     assert _row(snaps, "W0", 2016, 5)[["prior_share", "has_prior"]].tolist() == [0, 0]
 
 
@@ -86,7 +87,7 @@ def test_games_and_totals_ignore_everything_after_the_snapshot(league, built):
     cut = run.build({**league, "schedules": sched,
                      "player_games": games[(games["season"] < IN_PROGRESS) | (games["week"] <= week)]})
     assert cut["week"] == week
-    # the full league has week 6 too, for every player still fit
+    # the full league has week 6 too, when W1 returns
     now = train.fit_current(built["snapshots"], built["completed"], IN_PROGRESS, week)
     cols = list(dict.fromkeys([*config.FEATURES, *config.GAMES_FEATURES, *run.PROJECTION_COLS]))
     left, right = (d.sort_values("player_id")[cols].reset_index(drop=True) for d in (now, cut["current"]))
