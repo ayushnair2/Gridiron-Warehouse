@@ -72,6 +72,15 @@ TERMS = {
     "pat": "Extra points: the one-point kick after a touchdown. The NFL moved it back to 33 yards in 2015, so it is "
            "missed more often since.",
     "winning_fg": "Game-winning field goals, as nflverse marks them: kicks that decided the game at the end.",
+    "punt_avg": "Punt average: how far punts travel from the line of scrimmage, before any return. Blocked punts are left out, as in "
+                "the league's own figure.",
+    "net_avg": "Net punt average: punt yards minus the return, and minus 20 yards for a touchback, for each punt. Blocked punts count "
+               "as punts. It is what the other team really lost.",
+    "inside_20": "Inside the 20: punts that left the other team starting inside its own 20-yard line.",
+    "touchback": "Touchback: the ball went into the end zone, so the other team starts further up the field. On punts, fewer is better.",
+    "fair_catch": "Fair catch: the returner signals and catches the ball without being hit, giving up the return.",
+    "return_avg": "Return average: yards gained for each return. Fair catches and touchbacks aren't returns.",
+    "return_tds": "Return TDs: punts and kickoffs run back for a touchdown. Blocked kicks, missed field goals and fumbles aren't counted.",
     "win_pct": "Win %: wins divided by games, with a tie counting as half a win.",
     "point_diff": "Point difference: points scored minus points allowed over the season.",
     "career_value": "Career value: Pro Football Reference's weighted Approximate Value, via nflverse. One number for how much a player "
@@ -135,6 +144,13 @@ ALIASES = {
     "fg_long": ["long", "longest field goal"],
     "pat": ["extra point %", "extra points made", "xp %", "xp"],
     "winning_fg": ["game-winning field goals", "game-winners"],
+    "punt_avg": ["punt average", "avg"],
+    "net_avg": ["net punt average", "net avg"],
+    "inside_20": ["punts inside the 20", "inside the 20", "inside the 20 %", "in 20", "in 20 %"],
+    "touchback": ["touchbacks", "touchback %", "touchback", "tb %"],
+    "fair_catch": ["fair catches forced", "fair caught"],
+    "return_avg": ["punt return average", "kickoff return average", "pr avg", "kr avg"],
+    "return_tds": ["return tds", "punt return tds", "kickoff return tds", "pr td", "kr td"],
     "win_pct": ["win %", "pct"],
     "point_diff": ["point difference", "diff"],
     "career_value": ["career value", "value"],

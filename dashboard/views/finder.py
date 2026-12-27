@@ -28,6 +28,9 @@ EXAMPLES = [
     ("20-sack seasons", Query("DEF", "season", filters=(("sacks", "gte", 20.0),))),
     ("Careers with 40+ interceptions", Query("DB", "career", filters=(("interceptions", "gte", 40.0),))),
     ("60-yard field goals", Query("K", filters=(("fg_long", "gte", 60.0),), sort="fg_long")),
+    ("Punt returns for a touchdown, 3+ in a season", Query("RET", "season", filters=(("punt_return_tds", "gte", 3.0),),
+                                                           sort="punt_return_tds")),
+    ("Best net punting seasons", Query("P", "season", sort="net_avg")),
     ("Best 200-carry seasons since 2010", Query("RB", "season", first=2010, filters=(("carries", "gte", 200.0),),
                                                              sort="yards_per_carry")),
 ]
