@@ -40,12 +40,15 @@ def build(data: dict[str, pd.DataFrame]) -> dict:
 
 def backtest(snaps: pd.DataFrame, completed: list[int]) -> dict[str, pd.DataFrame]:
     test_seasons = [s for s in completed if s >= config.FIRST_TEST_SEASON]
-    preds = train.backtest(snaps, test_seasons=test_seasons, completed_seasons=completed)
+    everyone = train.backtest(snaps, test_seasons=test_seasons, completed_seasons=completed, never_played_again=True)
+    # per-game results and the award backtest only ever covered players who played again
+    preds = everyone[everyone["ros_games"] >= 1]
     return {
         "backtest_preds": preds,
         "backtest_summary": train.summarize(preds),
         "backtest_by_season": train.summarize_by_season(preds),
-        "backtest_totals": train.summarize_totals(preds, snaps),
+        "backtest_totals": train.summarize_totals(everyone, snaps),
+        "backtest_games": train.summarize_games(everyone),
     }
 
 
@@ -78,7 +81,7 @@ def award_races(data: dict, result: dict, backtest_preds: pd.DataFrame | None) -
 PROJECTION_COLS = [
     "player_id", "player_name", "group", "position", "team", "games_to_date",
     "total_epa", "total_yards", "total_tds", "epa_pg", "yards_pg", "tds_pg",
-    "team_games_remaining",
+    "team_games_remaining", "expected_games",
 ] + [f"proj_{t}_{kind}{sfx}" for t in config.TARGETS for kind in ["pg", "total"] for sfx in ["", "_lo", "_hi"]]
 
 AWARD_COLS = ["award", "player_id", "player_name", "position", "group", "team", "games",

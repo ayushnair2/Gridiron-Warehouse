@@ -5,7 +5,8 @@ them, so a new model version supersedes the old one instead of sitting beside it
 
   1. each table's rows go to a session temp table first (write_pandas issues DDL,
      and DDL in Snowflake commits any open transaction, so it must happen before 3)
-  2. each target table is created from its temp table's shape if it doesn't exist
+  2. each target table is created from its temp table's shape if it doesn't exist, and
+     gains any column the new rows have and it lacks (also DDL). Older rows read null there
   3. one transaction deletes the week's old rows from every table and inserts the
      new ones; any failure rolls all of it back, so the old snapshot stays whole
 """
@@ -44,6 +45,18 @@ def _prepare(df: pd.DataFrame, season: int, as_of_week: int, model_version: str,
     return out.reset_index(drop=True)
 
 
+def _add_missing_columns(cur, target: str) -> None:
+    """The insert names its columns, so a new one has to exist in the target first."""
+    def columns(table):
+        cur.execute(f"desc table {table}")
+        return {name: kind for name, kind, *_ in cur.fetchall()}
+
+    have = columns(target)
+    for name, kind in columns(f"{target}_STAGE").items():
+        if name not in have:
+            cur.execute(f"alter table {target} add column {name} {kind}")
+
+
 def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: int,
               model_version: str) -> dict[str, int]:
     """Replace the (season, as_of_week) snapshot in every table, in one transaction."""
@@ -60,8 +73,9 @@ def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: in
 
     cur = conn.cursor()
     for table in staged:
-        cur.execute(f"create table if not exists {DATABASE}.{SCHEMA}.{table} "
-                    f"like {DATABASE}.{SCHEMA}.{table}_STAGE")
+        target = f"{DATABASE}.{SCHEMA}.{table}"
+        cur.execute(f"create table if not exists {target} like {target}_STAGE")
+        _add_missing_columns(cur, target)
 
     inserted = {}
     try:

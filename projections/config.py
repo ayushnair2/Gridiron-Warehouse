@@ -39,6 +39,14 @@ FEATURES = [
     "prior_games",
 ]
 
+# what the share of remaining games played is predicted from; missed_* are games missed in a
+# row up to the snapshot, against having played in the team's latest one
+GAMES_FEATURES = ["missed_1", "missed_2", "missed_3plus", "share_to_date", "prior_share", "has_prior",
+                  "week", "team_games_remaining", "dropbacks_pg", "carries_pg", "targets_pg", "epa_per_play"]
+# past players are matched on expected share within these cuts, if enough of them are
+SHARE_CUTS = [0.25, 0.5, 0.75, 0.9]
+MIN_DONORS = 100
+
 RIDGE_ALPHAS = [0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0]
 # pseudo-games of the position mean blended into pace for the shrunk baseline
 SHRINK_STRENGTHS = [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0]
@@ -55,8 +63,9 @@ AWARD_FIRST_TEST_SEASON = 2014
 # how many of the most recent seasons the projections train on; None = every season
 TRAIN_WINDOW = None
 
-# v2: data from 1999 and a training window; the model itself is v1's
-MODEL_VERSION = "proj-ridge-v2"
+# v3: season totals allow for missed games (docs/model-spec-games-played-v1.md); the per-game
+# model is v2's
+MODEL_VERSION = "proj-ridge-v3"
 # v4: quarterbacks and running backs for MVP, and a wider penalty range (docs/model-spec-v4.md)
 AWARD_MODEL_VERSION = "award-logit-v4"
 # one snapshot key covers both models, since award races consume the projections

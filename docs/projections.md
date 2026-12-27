@@ -6,7 +6,9 @@ are retrained on every weekly run, and publish to `NFL_ANALYTICS.PREDICTIONS`. A
 numbers below are measured held-out results on the data as of December 24, 2026, from
 1999 through week 15 of 2026.
 
-The current versions are `proj-ridge-v2` and `award-logit-v4`. The data
+The current versions are `proj-ridge-v3` and `award-logit-v4`. `proj-ridge-v3` keeps v2's per-game
+model and lets season totals allow for missed games
+([model-spec-games-played-v1.md](model-spec-games-played-v1.md)). The data
 went back from 2014 to 1999 with `proj-ridge-v2` and `award-logit-v3`; v4 then changed the MVP
 field and the penalty range. Each specification was committed before its one comparison run:
 [model-spec-v3.md](model-spec-v3.md) and [model-spec-v4.md](model-spec-v4.md).
@@ -42,9 +44,20 @@ seasons: relative to using every season, the average error was 0.998 for the las
 1.001 for the last 10. The rule set in advance gave ties within 0.002 to the longer
 window, so every season is used.
 
-**From per-game to season totals.** Projected total = stats to date + projected
-per-game rate × the team's remaining regular-season games. That assumes the player
-plays every remaining game; there's no injury model.
+**From per-game to season totals.** Projected total = stats to date + projected per-game
+rate × the games the player is **expected to play**. Until `proj-ridge-v3` it was × every game the
+team had left.
+
+*Expected games* come from one logistic regression per position group, in which each remaining
+team game is one trial, played or missed. It uses games missed in a row up to the snapshot (1, 2,
+or 3 and more), the share of team games played so far and last season, the week, the games
+left, and the player's role (volume per game and EPA per play). It was chosen over a plain table
+and a smaller model on 2009–2015, before the test seasons.
+
+*The 80% range of a total* replays past players of the same position with a similar number of
+games left and a similar expected share: each supplies the share of games it went on to play
+and how far its per-game projection missed. Applying both to this player gives one possible total
+per past player, and the range is the narrowest one holding 80% of them.
 
 **How leakage is prevented.**
 - Features for week *k* are built from games in weeks ≤ *k* and from the previous
@@ -85,6 +98,33 @@ The 80% intervals are built from the model's own out-of-sample misses in trainin
 seasons, separately for players with 1–3, 4–7 and 8+ team games left. They contain
 75–83% of held-out outcomes.
 
+**Season totals, before and after allowing for missed games** (2016–2025; before = every remaining
+game is played). Both use the same 38,307 snapshots, including the 4,465 whose player never
+played again, which the tests published before `proj-ridge-v3` left out. Bold = better than before.
+
+| Group | Stat | MAE before | after | Bias before | after | Coverage before | after | Width before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| QB | EPA | 17.95 | **15.55** | -3.40 | -1.70 | 89.7% | **83.4%** | 76.88 | 55.00 |
+| QB | TDs | 4.17 | **3.60** | +1.82 | -0.54 | 65.7% | **78.5%** | 10.20 | 9.93 |
+| QB | yards | 540 | **438** | +372 | -28 | 54.5% | **79.8%** | 897 | 1,188 |
+| RB | EPA | 6.03 | **5.72** | -1.41 | -0.59 | 90.2% | **82.9%** | 27.52 | 20.67 |
+| RB | TDs | 1.69 | **1.50** | +0.49 | -0.15 | 80.4% | 84.1% | 5.54 | 4.43 |
+| RB | yards | 173 | **143** | +99 | -1 | 68.8% | **83.7%** | 458 | 479 |
+| WR/TE | EPA | 6.78 | **6.52** | +0.81 | -0.33 | 88.3% | **81.8%** | 28.05 | 22.12 |
+| WR/TE | TDs | 1.22 | **1.11** | +0.36 | 0.00 | 80.3% | 83.0% | 4.02 | 3.12 |
+| WR/TE | yards | 121 | **104** | +61 | +3 | 67.3% | **81.2%** | 306 | 318 |
+
+- **It lost on touchdown ranges for RBs and WR/TEs**, which held 80% before and 83–84% now,
+  though they are narrower.
+- MAE falls for all nine, and coverage gets closer to 80% for seven. It now runs from 79% to
+  84%, against 54% to 90%.
+- Yardage ranges are 4–32% wider, because a missed game costs more yards than the old range allowed.
+- On only the snapshots whose player played again, the old test's rows, old coverage was 65–89%
+  (as published) and is now 75–82%. The same two touchdown ranges get further from 80%.
+
+Expected games miss by 1.41–1.51 on average, against 1.74–2.10 for assuming every game and
+1.69–2.10 for a constant share per position. All tables are in the specification.
+
 **What the longer history changed.** On the same 101,526 test rows (each a snapshot and
 target), 8 of the 9 errors fell from the previous version's, by at most 1.5%. QB yards
 didn't: 48.04 against 48.02, and 47.92 when the same model trains from 2014 only. The QB
@@ -94,16 +134,22 @@ touchdown and yardage intervals also hold less often than before, 75% and 78% ag
 **Weaknesses.**
 - **EPA per game is mostly unpredictable.** R² is 0.050 for RBs and 0.202 at best. A
   lot of EPA is down-and-distance luck the features can't see.
-- **The every-game assumption fails half the time.** In about half of all past
-  snapshots the player missed at least one remaining team game. Season totals
-  therefore run high, and their 80% intervals cover 65–89%: 65–75% for yards, 71–81% for
-  touchdowns, 87–89% for EPA.
+- **Games played are judged from past absences only.** Nothing says why a player is out. One on
+  injured reserve and one due back next week look the same after three missed games, so the first
+  is expected to play too much and the second too little. An injury the week after a snapshot is
+  only an average risk.
+- **Quarterback totals now run a little low**, by 28 yards and 0.5 touchdowns on average.
 - **Old seasons are on a slightly different scale.** EPA is more spread out in 1999–2000
   (standard deviation 1.39 and 1.35 a play, against 1.11–1.25 later) and is used
   uncorrected. A window per position is worth testing: on 2009–2015 the last five seasons
   gave a 2.7% lower error on QB yards and a 1.5% higher one on RB yards.
-- **Survivorship.** A snapshot whose player never played again has no target, so it's
-  left out. The per-game numbers describe players who kept playing.
+- **Survivorship, per game only.** A snapshot whose player never played again (10–16% of them)
+  has no per-game target, so the per-game numbers describe players who kept playing. The
+  season-total results include those players.
+- **The award models still assume every game is played**, so a player's projected total there is
+  higher than on the projections page. Their published backtests depend on it, and changing it needs
+  its own specification and test. Their in-progress backtest also leaves out players who never
+  played again.
 - **"Games played" means games with a touch.** A receiver who played but drew no
   target isn't counted as having played that game.
 - **No context features:** no opponent strength, no depth chart, no injury reports.
@@ -256,8 +302,9 @@ forward backtest and the same baselines.
 **4. What does an 80% interval mean here, and is it honest?**
 It's built from the model's out-of-sample errors on training seasons, separately by how
 many games are left. On held-out seasons the per-game intervals contain 75–83% of
-outcomes. The season-total intervals don't hold up (65–89%, and 65–75% for yards),
-because they inherit the assumption that the player plays every remaining game.
+outcomes. The season-total intervals used to fail (54–69% for yards once players who never
+played again are counted), because they assumed the player plays every remaining game. They now
+replay how much past players in the same position really played, and contain 79–84%.
 
 **5. Why leave-one-season-out for awards but forward-only for projections?**
 Projections have tens of thousands of snapshots, so a strict forward split still leaves
@@ -298,11 +345,13 @@ snapshot whole. The key used to include the model version; when the award model 
 to v2, the next run added v2 rows beside v1's for the same week instead of replacing
 them (347 v1 and 223 v2 award rows for 2026 week 15). Tests on a SQLite-backed fake
 check both cases: a new version replaces the week and leaves other weeks alone, and a
-failure on the second table's insert leaves every table's old rows in place.
+failure on the second table's insert leaves every table's old rows in place. When a version
+publishes a new column, it is added to the existing table before the transaction, also because
+DDL commits; older rows read null there.
 
 **10. What would you improve first?**
-An availability model, since the every-game assumption is the biggest source of error
-in season totals. Then vote shares for the award labels if a licensed source were
+Injury information for expected games: today's model only sees that a player has been missing,
+not why. It needs a source that records when each report came out. Then vote shares for the award labels if a licensed source were
 available, because winners-only labels throw away most of the information in a race.
 After that, write-audit-publish for the dbt layer: the ingest already checks its data in
 staging tables and publishes in one transaction, but a mart whose own test fails has

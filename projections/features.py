@@ -51,9 +51,28 @@ def team_games_after(schedules: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for (season, team), weeks in sides.groupby(["season", "team"])["week"]:
         w = np.sort(weeks.to_numpy())
-        for k in range(1, int(w.max()) + 1):
+        for k in range(0, int(w.max()) + 1):  # 0 = the whole schedule
             rows.append((season, team, k, int((w > k).sum())))
     return pd.DataFrame(rows, columns=["season", "team", "week", "team_games_remaining"])
+
+
+def availability(snaps: pd.DataFrame, remaining: pd.DataFrame) -> pd.DataFrame:
+    """Games missed so far, judged by the schedule of the player's team as of the snapshot."""
+    left = remaining.set_index(["season", "team", "week"])["team_games_remaining"]
+    key = ["season", "team"]
+    after_last_game = left.reindex(pd.MultiIndex.from_frame(snaps[[*key, "last_week"]])).to_numpy()
+    length = left.xs(0, level="week")
+    schedule = length.reindex(pd.MultiIndex.from_frame(snaps[key])).to_numpy()
+    out = snaps.copy()
+    missed = np.nan_to_num(after_last_game - snaps["team_games_remaining"])
+    out["missed_1"] = (missed == 1).astype(int)
+    out["missed_2"] = (missed == 2).astype(int)
+    out["missed_3plus"] = (missed >= 3).astype(int)
+    team_games = np.maximum(np.nan_to_num(schedule - snaps["team_games_remaining"]), snaps["games_to_date"])
+    out["share_to_date"] = snaps["games_to_date"] / team_games
+    prior_length = (snaps["season"] - 1).map(length.groupby("season").max())
+    out["prior_share"] = (snaps["prior_games"] / prior_length).fillna(0.0).clip(upper=1.0)
+    return out
 
 
 def _per_game(totals: pd.DataFrame, games: pd.Series, prefix: str = "") -> pd.DataFrame:
@@ -106,6 +125,7 @@ def build_snapshots(player_games: pd.DataFrame, rosters: pd.DataFrame,
             snap = snap.join(
                 past.sort_values("week").groupby("player_id")["team"].last()
             )
+            snap["last_week"] = past.groupby("player_id")["week"].max()
             plays = to_date["dropbacks"] + to_date["carries"] + to_date["targets"]
             snap["epa_per_play"] = np.where(plays > 0, to_date["epa"] / plays.where(plays > 0, 1), 0.0)
             snap["touches_pg"] = snap["carries_pg"] + snap["targets_pg"]
@@ -135,6 +155,7 @@ def build_snapshots(player_games: pd.DataFrame, rosters: pd.DataFrame,
     for c in ["prior_games", "prior_epa_pg", "prior_yards_pg", "prior_tds_pg"]:
         snaps[c] = snaps[c].fillna(0.0)
     snaps["ros_games"] = snaps["ros_games"].fillna(0).astype(int)
+    snaps = availability(snaps, remaining)
 
     eligible = snaps["games_to_date"] >= config.MIN_GAMES_TO_DATE
     for grp, (col, floor) in config.MIN_VOLUME_PER_GAME.items():
