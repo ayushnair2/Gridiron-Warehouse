@@ -137,6 +137,8 @@ def test_the_range_replays_past_players_games_and_misses(monkeypatch):
     now = pd.DataFrame({"team_games_remaining": [3], "expected_share": [0.6]})
     # possible additions: 0 five times, then 3 games x (10 + miss) = 24, 27, 30, 33, 36
     lo, hi = availability.replay(past, miss, now, np.array([10.0]))
+    assert (lo[0], hi[0]) == (0, 30)  # eight of the ten sorted finishes; the next eight, 0 to 33, are wider
+    lo, hi = availability.replay(past, miss, now, np.array([10.0]), compare_games.middle)
     values = [0] * 5 + [24, 27, 30, 33, 36]
     assert lo[0] == pytest.approx(np.quantile(values, 0.1)) and hi[0] == pytest.approx(np.quantile(values, 0.9))
 

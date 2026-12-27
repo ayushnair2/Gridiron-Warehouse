@@ -118,3 +118,17 @@ neither the features nor the published projections change.
 ranges now allow for missed games, and gains `EXPECTED_GAMES` (of the team's remaining ones).
 `PROJECTION_BACKTEST_TOTALS` keeps one row per group and stat, measured on all rows, with
 before-and-after columns for both sets of rows.
+
+## Step 1 and 2 choices (validation seasons 2009–2015; one run, before the test)
+
+RMSE of games relative to "every game is played", mean of the three groups: table 0.709, logistic
+small 0.696, **logistic role 0.685**. The role features win by more than the tie margin.
+
+| Range design | Mean distance from 80% (27 cells) | Width against the every-game range |
+|---|---|---|
+| Residual | 2.6 points | 0.91 |
+| Replay, middle 80% | 3.6 | 0.92 |
+| **Replay, narrowest 80%** | 2.7 | **0.85** |
+
+Residual and narrowest are tied within 0.5 points, so the narrowest wins. It isn't closest in every
+cell: quarterback yards with 8+ games left needed a range 1.49 times the old width.

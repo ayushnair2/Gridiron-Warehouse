@@ -64,24 +64,20 @@ def _share_bucket(share: pd.Series) -> np.ndarray:
 
 def cells(train: pd.DataFrame, test: pd.DataFrame):
     """Pairs of positions: test rows, and the past players each is compared with."""
-    left_tr, left_te = games_left_bucket(train["team_games_remaining"]).to_numpy(), games_left_bucket(test["team_games_remaining"]).to_numpy()
+    left_tr, left_te = (games_left_bucket(d["team_games_remaining"]).to_numpy() for d in (train, test))
     share_tr, share_te = _share_bucket(train["expected_share"]), _share_bucket(test["expected_share"])
     for b, s in sorted(set(zip(left_te, share_te))):
         donors = np.flatnonzero((left_tr == b) & (share_tr == s))
         if len(donors) < config.MIN_DONORS:
             donors = np.flatnonzero(left_tr == b)
-        if len(donors) == 0:
+        if len(donors) == 0:  # only in tiny samples, such as the tests'
             donors = np.arange(len(train))
         yield np.flatnonzero((left_te == b) & (share_te == s)), donors
 
 
-def middle(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    tail = (1 - config.INTERVAL_LEVEL) / 2
-    lo, hi = np.quantile(values, [tail, 1 - tail], axis=1)
-    return lo, hi
-
-
 def narrowest(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The narrowest range holding 80% of each row. Percentiles hold too many when a large part
+    of the row is one value, as it is when many past players never played again."""
     v = np.sort(values, axis=1)
     k = int(np.ceil(config.INTERVAL_LEVEL * v.shape[1])) - 1
     width = v[:, k:] - v[:, :v.shape[1] - k]
@@ -90,7 +86,7 @@ def narrowest(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def replay(train: pd.DataFrame, miss: pd.Series, test: pd.DataFrame, rate: np.ndarray,
-           pick=middle) -> tuple[np.ndarray, np.ndarray]:
+           pick=narrowest) -> tuple[np.ndarray, np.ndarray]:
     """80% range for what a player adds from here on.
 
     Each past player in the same position supplies a share of games played and a per-game

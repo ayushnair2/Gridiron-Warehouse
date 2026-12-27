@@ -40,6 +40,12 @@ GAMES_MODELS = {"table": (SMALL, table_share), "logistic small": (SMALL, av.fit_
                 "logistic role": (SMALL + ROLE, av.fit_share)}
 
 
+def middle(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    tail = (1 - config.INTERVAL_LEVEL) / 2
+    lo, hi = np.quantile(values, [tail, 1 - tail], axis=1)
+    return lo, hi
+
+
 def games_errors(preds: pd.DataFrame, names: list[str]) -> pd.DataFrame:
     """Error of each column of expected games, per position group."""
     rows = []
@@ -115,10 +121,11 @@ def choose_range(snaps: pd.DataFrame, completed: list[int], games_model: str) ->
             per_game = total_misses(tr, target, tuned["alpha"])
             residual = np.empty(len(te)), np.empty(len(te))
             for rows, donors in av.cells(tr, te):
-                a, b = av.middle(per_game[None, donors])
+                a, b = middle(per_game[None, donors])
                 residual[0][rows], residual[1][rows] = point[rows] + left[rows] * a, point[rows] + left[rows] * b
             actual = (te[f"ros_{target}_pg"].fillna(0) * te["ros_games"]).to_numpy()
-            for name, (lo, hi) in zip(RANGES, [residual, av.replay(tr, miss, te, rate), av.replay(tr, miss, te, rate, av.narrowest)]):
+            for name, (lo, hi) in zip(RANGES, [residual, av.replay(tr, miss, te, rate, middle),
+                                                  av.replay(tr, miss, te, rate, av.narrowest)]):
                 lo, hi = np.minimum(lo, point), np.maximum(hi, point)
                 frames.append(pd.DataFrame({
                     "group": group, "target": target, "left": av.games_left_bucket(te["team_games_remaining"]).to_numpy(),
