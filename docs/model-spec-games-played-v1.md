@@ -132,3 +132,71 @@ small 0.696, **logistic role 0.685**. The role features win by more than the tie
 
 Residual and narrowest are tied within 0.5 points, so the narrowest wins. It isn't closest in every
 cell: quarterback yards with 8+ games left needed a range 1.49 times the old width.
+
+## Results (one run on 2016–2025, 2026-12-27)
+
+The per-game figures and, on *played again*, the "before" totals and coverage equal the published
+ones for all nine pairs. The award probabilities and both award backtests are unchanged.
+
+**Losses**
+
+- **RB and WR/TE touchdown ranges moved further from 80%**: 80.4% to 84.1% and 80.3% to 83.0%.
+  The ranges are narrower and still hold more often than they should. The same two get further away on *played again*.
+- **Quarterback expected games are biased by +0.12**, more than a constant share (+0.06).
+- **Quarterback totals now run low**: by 28 yards and 0.54 touchdowns on all rows, and by 97 yards
+  and 1.03 touchdowns for those who played again.
+- **Yardage ranges got wider**, QB ones by 32%. They were too narrow, but the reader gets less.
+
+**What improved**, on all rows: games RMSE beats both baselines in all 3 groups; MAE of totals falls
+for 9 of 9 and coverage gets closer to 80% for 7 of 9. The loss expected in advance didn't happen:
+expected games also has the lowest MAE.
+
+**Games**
+
+| Group | Snapshots | Never played again | MAE: every game | constant share | model | RMSE: every | constant | model | Bias: every | constant | model |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| QB | 6,156 | 16.3% | 2.10 | 2.10 | **1.51** | 3.48 | 2.64 | **2.16** | +2.10 | +0.06 | +0.12 |
+| RB | 10,353 | 11.6% | 1.81 | 1.76 | **1.47** | 3.09 | 2.37 | **2.09** | +1.81 | +0.06 | +0.04 |
+| WR/TE | 21,798 | 10.4% | 1.74 | 1.69 | **1.41** | 3.03 | 2.36 | **2.10** | +1.74 | +0.26 | +0.15 |
+
+**Totals, all rows** (bias = projected − actual)
+
+| Group | Stat | MAE before | after | Bias before | after | Coverage before | after | Width before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| QB | EPA | 17.95 | **15.55** | -3.40 | -1.70 | 89.7% | **83.4%** | 76.88 | 55.00 |
+| QB | TDs | 4.17 | **3.60** | +1.82 | -0.54 | 65.7% | **78.5%** | 10.20 | 9.93 |
+| QB | yards | 540 | **438** | +372 | -28 | 54.5% | **79.8%** | 897 | 1,188 |
+| RB | EPA | 6.03 | **5.72** | -1.41 | -0.59 | 90.2% | **82.9%** | 27.52 | 20.67 |
+| RB | TDs | 1.69 | **1.50** | +0.49 | -0.15 | 80.4% | 84.1% | 5.54 | 4.43 |
+| RB | yards | 173 | **143** | +99 | -1 | 68.8% | **83.7%** | 458 | 479 |
+| WR/TE | EPA | 6.78 | **6.52** | +0.81 | -0.33 | 88.3% | **81.8%** | 28.05 | 22.12 |
+| WR/TE | TDs | 1.22 | **1.11** | +0.36 | 0.00 | 80.3% | 83.0% | 4.02 | 3.12 |
+| WR/TE | yards | 121 | **104** | +61 | +3 | 67.3% | **81.2%** | 306 | 318 |
+
+**Totals, played again** (the rows published until now)
+
+| Group | Stat | MAE before | after | Bias before | after | Coverage before | after | Width before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| QB | EPA | 19.25 | **17.94** | -2.55 | -1.81 | 88.9% | **80.1%** | 81.29 | 61.62 |
+| QB | TDs | 4.10 | **3.92** | +1.30 | -1.03 | 71.1% | **75.1%** | 10.80 | 11.11 |
+| QB | yards | 488 | **460** | +287 | -97 | 64.9% | **78.0%** | 948 | 1,305 |
+| RB | EPA | 6.49 | **6.32** | -1.31 | -0.55 | 89.0% | **80.6%** | 28.56 | 22.28 |
+| RB | TDs | 1.72 | **1.61** | +0.36 | -0.26 | 81.2% | 82.1% | 5.77 | 4.79 |
+| RB | yards | 166 | **147** | +82 | -15 | 74.6% | **82.4%** | 478 | 515 |
+| WR/TE | EPA | 7.20 | **7.07** | +0.58 | -0.56 | 87.1% | **79.7%** | 29.03 | 23.66 |
+| WR/TE | TDs | 1.25 | **1.18** | +0.29 | -0.06 | 80.7% | 81.1% | 4.15 | 3.35 |
+| WR/TE | yards | 118 | **107** | +51 | -7 | 71.6% | **80.0%** | 317 | 339 |
+
+**MAE of totals by assumption about games, all rows**
+
+| Group | Stat | Every game | Constant share | Games model | Shrunk pace, same games |
+|---|---|---|---|---|---|
+| QB | EPA | 17.95 | 16.78 | 15.55 | 15.71 |
+| QB | TDs | 4.17 | 4.19 | 3.60 | 3.69 |
+| QB | yards | 540 | 561 | 438 | 441 |
+| RB | EPA | 6.03 | 5.81 | 5.72 | 5.80 |
+| RB | TDs | 1.69 | 1.57 | 1.50 | 1.59 |
+| RB | yards | 173 | 155 | 143 | 145 |
+| WR/TE | EPA | 6.78 | 6.63 | 6.52 | 6.78 |
+| WR/TE | TDs | 1.22 | 1.14 | 1.11 | 1.18 |
+| WR/TE | yards | 121 | 111 | 104 | 108 |
