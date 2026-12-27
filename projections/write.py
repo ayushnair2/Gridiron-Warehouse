@@ -28,7 +28,6 @@ def _schema() -> str:
 
 
 DATABASE, SCHEMA = "NFL_ANALYTICS", _schema()
-KEYS = ["season", "as_of_week"]
 
 # SQL reserved words can't be unquoted column names (write_pandas runs unquoted)
 RENAMES = {"group": "position_group", "rank": "race_rank"}
