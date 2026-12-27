@@ -40,7 +40,10 @@ def test_the_race_the_reasons_and_the_paced_stats(run_app, with_defence):
     at = run_app(PAGE, {"award": "DPOY"})
     assert not _errors(at) and at.segmented_control(key="award").value == "DPOY"
     race = _pane(at, "Defensive Player of the Year")
-    assert "Rusher DE BUF 50.0%" in race and "It misses cornerbacks." in race
+    assert "Rusher DE BUF 50.0%" in race and "none of those five winners was in its top 10" in race
+    assert "Ranking by sacks picked more past winners than this model: 5 of 12 against 2." in race
+    intro = next(m.value for m in at.markdown if "Who is likely to win" in m.value)
+    assert "keep up their pace so far" in intro and "as projected" not in intro
     why = _pane(at, "Why")
     assert "+ high sacks" in why and "+ plays linebacker" in why
     assert "− plays defensive back" in why  # its two switches add up to -0.8, one factor
@@ -60,6 +63,7 @@ def test_the_page_says_first_where_a_simple_ranking_does_better(run_app, with_de
     # a count the model wins or ties is never listed as a loss
     assert "from week 15 (" not in trust
     ahead = _pane(run_app(PAGE, {"award": "DROY"}), "How far to trust it")
+    assert "picked more past winners" not in _words(run_app(PAGE, {"award": "DROY"}))  # not beaten, so not said
     assert "does better here" not in ahead and "at least as well on every count" in ahead and "(3.50 against 4.10" in ahead
 
 
@@ -73,6 +77,10 @@ def test_offensive_awards_are_unchanged_beside_defenders(run_app, with_defence):
     at = run_app(PAGE)
     assert not _errors(at) and at.segmented_control(key="award").value == "MVP"
     assert "Proj. EPA" in _pane(at, "Why") and "EPA ranking: 6 of 12" in _pane(at, "How far to trust it")
+    assert "as projected" in _words(at) and "picked more past winners" not in _words(at)
+    at.segmented_control(key="award").set_value("DROY").run()  # the intro follows the control, not only the address
+    assert "keep up their pace so far" in _words(at) and "as projected" not in _words(at)
+    at.segmented_control(key="award").set_value("MVP").run()
     assert "Lamar Jackson" in _pane(at, "Known miss") and "cornerbacks" not in _words(at)
     assert "href=\"player?player=P0" in _html(at)
 
@@ -86,3 +94,19 @@ def test_a_snapshot_from_before_the_defensive_awards_says_so(run_app):
 def test_an_unknown_award_in_the_address_shows_mvp(run_app, with_defence):
     at = run_app(PAGE, {"award": "<script>"})
     assert not _errors(at) and at.query_params["award"] == ["MVP"]
+
+
+def test_methods_lists_the_defensive_awards_with_the_ranking_they_lose_to(run_app, with_defence):
+    at = run_app("views/methods.py")
+    assert not _errors(at)
+    score = _pane(at, "How good are the models?")
+    assert "Defensive player: top pick won 2 of 12 ranking by sacks alone: 5. Defensive rookie: 2 of 12, by sacks 1" in score
+    full, live = _pane(at, "Awards, full season"), _pane(at, "Awards, during the season")
+    assert "Defensive player 2 5 4 7 3.000 2.700 12" in full and "Defensive rookie 15 2 2 6 5 10" in live
+    for pane in (full, live):  # every row is named and every count is filled in
+        assert "– " not in pane.split("Each")[0] and "nan" not in pane
+
+
+def test_methods_without_the_defensive_awards_is_as_before(run_app):
+    at = run_app("views/methods.py")
+    assert not _errors(at) and "Defensive player" not in _words(at) and "Sacks 1st" not in _words(at)

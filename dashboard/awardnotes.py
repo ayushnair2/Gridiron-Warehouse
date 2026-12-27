@@ -58,9 +58,20 @@ DEFENCE_MISSES = {
     "DROY": "**Sauce Gardner, 2022.** With that season held out the model gave Gardner under 0.1% (35th of 62 candidates). "
             "Gardner is a cornerback who won with 2 interceptions, 20 passes defended and no sacks.",
 }
-CORNERBACKS = ("**It misses cornerbacks.** They won 5 of the 24 defensive races it was tested on, and it never had one in its top 10. "
+CORNERBACKS = ("**It misses cornerbacks.** They won 5 of the 24 defensive races it was tested on, and none of those five winners was in its top 10. "
                "Good coverage shows up mostly as passes not thrown, which the stats recorded since 1999 can't show.")
+DEFENCE_NAMES = {"DPOY": "Defensive Player of the Year", "DROY": "Defensive Rookie of the Year"}
 DEFENCE_RULES = {"SACKS": "ranking by sacks", "STAT_SUM": "adding up the six stats"}
+
+
+def sack_note(backtest: pd.DataFrame, award: str) -> str:
+    """Says that ranking by sacks picked more past winners than the defensive model, while that is so."""
+    row = backtest[backtest["AWARD"] == award] if not backtest.empty else backtest
+    if row.empty or row["TOP1_SACKS"].iloc[0] <= row["TOP1_MODEL"].iloc[0]:
+        return ""
+    r = row.iloc[0]
+    return (f"**Ranking by sacks picked more past winners than this model:** {int(r['TOP1_SACKS'])} of {int(r['SEASONS'])} "
+            f"against {int(r['TOP1_MODEL'])}.")
 
 
 def why_defence_model(full: pd.Series, live: pd.Series | None) -> str:

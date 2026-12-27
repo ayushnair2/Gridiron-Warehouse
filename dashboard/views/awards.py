@@ -9,9 +9,7 @@ from components import Col
 from warehouse import latest_snapshot, snapshot_caption, teams
 
 AWARD_LABELS = {"MVP": "Most Valuable Player", "OPOY": "Offensive Player of the Year",
-                "OROY": "Offensive Rookie of the Year", "DPOY": "Defensive Player of the Year",
-                "DROY": "Defensive Rookie of the Year"}
-DEFENCE_AWARDS = {"DPOY", "DROY"}
+                "OROY": "Offensive Rookie of the Year", **awardnotes.DEFENCE_NAMES}
 PRODUCTION = {"epa_z": ("EPA", "EPA"), "yards_z": ("YARDS", "yards"), "tds_z": ("TDS", "TDs"),
               "sacks_z": ("SACKS", "sacks"), "interceptions_z": ("INTERCEPTIONS", "interceptions"),
               "forced_fumbles_z": ("FORCED_FUMBLES", "forced fumbles"), "tackles_z": ("TACKLES", "tackles"),
@@ -70,18 +68,22 @@ def help_and_drag(row: pd.Series, field: pd.DataFrame) -> tuple[str, str]:
 
 LEAD = ("Who is likely to win each award if the season finishes as projected, according to a model trained on past "
         "winners. A higher [[estimate|estimate]] means the season looks more like a winning one.")
+DEFENCE_LEAD = ("Who is likely to win each award if defenders keep up their pace so far, according to a model trained on past "
+                "winners. A higher [[estimate|estimate]] means the season looks more like a winning one.")
 races = latest_snapshot("AWARD_PROBABILITIES")
 if races.empty:
     ui.page("Award Races", LEAD)
     st.info("No award probabilities published yet. The weekly pipeline's project task writes them.")
     st.stop()
 
-ui.page("Award Races", LEAD, f"{snapshot_caption(races)} · <b>percentages are model estimates</b>, not betting odds or polls")
 asked = st.query_params.get("award")
+# the intro is drawn above the control, so it reads the choice from where the control keeps it
+picked = st.session_state.get("award", asked)
+ui.page("Award Races", DEFENCE_LEAD if picked in awardnotes.DEFENCE_NAMES else LEAD, f"{snapshot_caption(races)} · <b>percentages are model estimates</b>, not betting odds or polls")
 with ui.controls():
     award = st.segmented_control("Award", list(AWARD_LABELS), default=asked if asked in AWARD_LABELS else "MVP", key="award") or "MVP"
 st.query_params["award"] = award
-defence = award in DEFENCE_AWARDS
+defence = award in awardnotes.DEFENCE_NAMES
 r = races[races["AWARD"] == award].sort_values("PROB", ascending=False)
 if r.empty:
     st.info("This data was published before the defensive awards were added. The next weekly update brings them." if defence
@@ -108,6 +110,8 @@ elif award == "MVP":
 elif award == "OPOY" and not old_model and not hist.empty and (caution := awardnotes.opoy_note(hist)):
     ui.note(caution)
 elif defence:
+    if beaten := awardnotes.sack_note(hist, award):
+        ui.note(beaten)
     ui.note(awardnotes.CORNERBACKS)
 
 left, right = st.columns([70, 30])

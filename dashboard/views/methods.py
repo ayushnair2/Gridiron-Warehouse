@@ -15,6 +15,7 @@ from warehouse import latest_snapshot, snapshot_caption, team_games, team_splits
 GROUPS = {"QB": "QB", "RB": "RB", "WRTE": "WR/TE"}
 TARGETS = {"epa": "EPA", "yards": "Yards", "tds": "TDs"}
 AWARDS = {"MVP": "MVP", "OPOY": "Offensive player", "OROY": "Offensive rookie"}
+DEFENCE = {"DPOY": "Defensive player", "DROY": "Defensive rookie"}
 # the terms that unlock the rest of the site, by column; every other entry goes under "More terms"
 TERM_COLUMNS = [("Measuring a play", ["epa", "epa_play", "success", "wp"]),
                 ("Comparing players", ["qualified", "percentile", "cpoe", "target_share"]),
@@ -22,6 +23,9 @@ TERM_COLUMNS = [("Measuring a play", ["epa", "epa_play", "success", "wp"]),
 
 bt, totals = latest_snapshot("PROJECTION_BACKTEST"), latest_snapshot("PROJECTION_BACKTEST_TOTALS")
 aw, ip = latest_snapshot("AWARD_BACKTEST"), latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")
+# the defensive awards were added later and are held against other baselines, so they get their own tables
+aw_d, ip_d = (d if d.empty else d[d["AWARD"].isin(DEFENCE)] for d in (aw, ip))
+aw, ip = (d if d.empty else d[d["AWARD"].isin(AWARDS)] for d in (aw, ip))
 old_model = awardnotes.older_model(latest_snapshot("AWARD_PROBABILITIES"))
 splits = team_splits()  # halves split at week 9: see queries.py
 # a team with a nearly empty half would be a high-leverage point built on noise
@@ -63,6 +67,11 @@ if not aw.empty:
     opoy, oroy = (aw[aw["AWARD"] == a].iloc[0] for a in ("OPOY", "OROY"))
     score.append(("Offensive player: top pick won", f"{int(opoy['TOP1_MODEL'])} of {int(opoy['SEASONS'])}",
                   f"offensive rookie: {int(oroy['TOP1_MODEL'])} of {int(oroy['SEASONS'])}"))
+if len(aw_d) == len(DEFENCE):
+    dpoy, droy = (aw_d[aw_d["AWARD"] == a].iloc[0] for a in DEFENCE)
+    score.append(("Defensive player: top pick won", f"{int(dpoy['TOP1_MODEL'])} of {int(dpoy['SEASONS'])}",
+                  f"ranking by sacks alone: {int(dpoy['TOP1_SACKS'])}. Defensive rookie: {int(droy['TOP1_MODEL'])} of {int(droy['SEASONS'])}, "
+                  f"by sacks {int(droy['TOP1_SACKS'])}"))
 if not bt.empty:
     score.append(("Projections beat the simple rule", f"{int(bt['beats'].sum())} of {len(bt)}",
                   "position and stat pairs, per game, against a player's own pace adjusted for few games"))
@@ -164,6 +173,15 @@ with full:
             ui.note(awardnotes.POSITION_RULE)
             if caution := awardnotes.opoy_note(aw):
                 ui.note(caution)
+    if not aw_d.empty:
+        a = aw_d.sort_values("AWARD").reset_index(drop=True).assign(name=lambda d: d["AWARD"].map(DEFENCE))
+        ui.table(a, [Col("name", "Award", left=True, phone=True), Col("TOP1_MODEL", "Winner 1st", ".0f", phone=True),
+                     Col("TOP1_SACKS", "Sacks 1st", ".0f", phone=True), Col("TOP3_MODEL", "Winner top 3", ".0f", phone=True),
+                     Col("TOP3_SACKS", "Sacks top 3", ".0f"), Col("LOGLOSS_MODEL", "Log loss", ".3f"),
+                     Col("LOGLOSS_STAT_SUM", "Six-stat baseline", ".3f", term="logloss"), Col("SEASONS", "Seasons", ".0f")])
+        ui.note("The **sacks** columns rank the same defenders by [[sacks]] alone. The **six-stat baseline** adds up sacks, "
+                "interceptions, forced fumbles, tackles, passes defended and defensive TDs, each against the player's position group. "
+                "The misses are explained on [Award Races](awards?award=DPOY).")
 with by_week:
     ui.section("Awards, during the season", "the same races, called early")
     if ip.empty:
@@ -176,6 +194,13 @@ with by_week:
                      Col("SEASONS", "Seasons", ".0f")])
         ui.note("Each row scores past races from that week's projected totals, using models that never saw that season. "
                 + awardnotes.FEWER_SEASONS)
+    if not ip_d.empty:
+        i = ip_d.sort_values(["AWARD", "WEEK"]).reset_index(drop=True).assign(name=lambda d: d["AWARD"].map(DEFENCE))
+        ui.table(i, [Col("name", "Award", left=True, phone=True), Col("WEEK", "From week", ".0f", phone=True),
+                     Col("TOP1_MODEL", "Winner 1st", ".0f", phone=True), Col("TOP1_SACKS", "Sacks 1st", ".0f", phone=True),
+                     Col("TOP3_MODEL", "Winner top 3", ".0f"), Col("TOP3_SACKS", "Sacks top 3", ".0f"),
+                     Col("SEASONS", "Seasons", ".0f")])
+        ui.note("Defenders are scored on their pace, not a projection, over the same 2016–2025 seasons. The sacks columns rank them by sacks so far.")
 
 # --- does a first half predict a second? --------------------------------------------------------------
 if model is None:
