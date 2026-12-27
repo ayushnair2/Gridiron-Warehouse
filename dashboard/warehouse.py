@@ -416,11 +416,12 @@ def _load_all_seasons(name: str) -> pd.DataFrame:
 
 
 def all_games(table: str) -> pd.DataFrame:
-    """Every player-game since 1999, all season types. table: offence, defence or kicking.
+    """Every player-game since 1999, all season types. table: offence, defence, kicking, punting or return.
 
     Empty if the snapshot being served predates it."""
     return _shared(_all_seasons({"offence": "all_player_games", "defence": "defender_games",
-                                 "kicking": "kicker_games"}[table], data_version()))
+                                 "kicking": "kicker_games", "punting": "punter_games",
+                                 "return": "returner_games"}[table], data_version()))
 
 
 def defender_seasons() -> pd.DataFrame:
@@ -429,6 +430,14 @@ def defender_seasons() -> pd.DataFrame:
 
 def kicker_seasons() -> pd.DataFrame:
     return _optional("kicker_seasons")
+
+
+def punter_seasons() -> pd.DataFrame:
+    return _optional("punter_seasons")
+
+
+def returner_seasons() -> pd.DataFrame:
+    return _optional("returner_seasons")
 
 
 def team_seasons() -> pd.DataFrame:
