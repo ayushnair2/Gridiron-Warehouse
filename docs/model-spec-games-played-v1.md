@@ -200,3 +200,10 @@ expected games also has the lowest MAE.
 | WR/TE | EPA | 6.78 | 6.63 | 6.52 | 6.78 |
 | WR/TE | TDs | 1.22 | 1.14 | 1.11 | 1.18 |
 | WR/TE | yards | 121 | 111 | 104 | 108 |
+
+**By games missed in a row** (checked afterwards, on validation seasons 2009–2015 only, so nothing
+was refitted or changed). The ranges hold 79–89% whether the player has missed 0, 1, 2 or 3 or
+more games, so the overall figure doesn't hide a group they fail. But for players out three or
+more games, 35% of yardage and 49% of touchdown ranges end exactly at the projected total: the
+narrowest 80% stops below it, and the range was widened to reach it. For them the projection is an
+average of "never plays again" and "comes back", not the likeliest total.

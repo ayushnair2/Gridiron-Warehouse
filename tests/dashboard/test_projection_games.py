@@ -22,8 +22,8 @@ def test_expected_games_sit_beside_the_projection_and_are_explained(run_app, wit
     at = run_app("views/projections.py")
     assert not _errors(at), _errors(at)
     lead, every = _pane(at, "Projected Yards"), _pane(at, "Every projection")
-    assert "2.7 of 3" in lead
-    assert "expects the player to play" in lead and "doesn't read injury news" in lead
+    assert "Josh Allen is expected to play 2.7 of the team's 3 remaining games" in lead
+    assert "doesn't read injury news" in lead
     assert "Exp. games" in every and "14 3 2.7" in every  # games played, team games left, expected
     words = _words(at)
     assert "The 80% range allows for playing more or fewer" in words
@@ -42,4 +42,4 @@ def test_a_snapshot_without_expected_games_keeps_the_old_wording(run_app, with_g
     at = run_app("views/projections.py")
     assert not _errors(at), _errors(at)
     assert "misses no games" in _words(at)
-    assert "Exp. games" not in _words(at) and "of 3" not in _pane(at, "Projected Yards")
+    assert "Exp. games" not in _words(at) and "is expected to play" not in _words(at)

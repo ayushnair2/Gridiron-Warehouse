@@ -68,13 +68,13 @@ left_to_play = sorted(top["TEAM_GAMES_REMAINING"].astype(int).unique())
 games_left = " or ".join(map(str, left_to_play)) + (" game" if left_to_play == [1] else " games") + " left"
 ui.section(f"Projected {word}", f"top {len(top)} {GROUP_NAMES[group]} · {games_left} · bar = so far, box = 80% range, block = projected",
            graphic=ui.graphic("projections", pos=group, by=stat, min=None if floor == min(MIN_GAMES, most) else floor))
-ui.range_strip([(swatches[pid] + escape(r["PLAYER_NAME"]),
-              f"{r['TEAM']} · {r['EXPECTED_GAMES']:.1f} of {int(r['TEAM_GAMES_REMAINING'])}" if expects_games else r["TEAM"], links[pid], r[f"TOTAL_{stat}"], r[f"PROJ_{stat}_TOTAL"],
+ui.range_strip([(swatches[pid] + escape(r["PLAYER_NAME"]), r["TEAM"], links[pid], r[f"TOTAL_{stat}"], r[f"PROJ_{stat}_TOTAL"],
               *ui.season_range(r, stat)) for pid, r in top.iterrows()], fmt)
 if expects_games:
-    ui.note(f"**Games:** \"{top['EXPECTED_GAMES'].iloc[0]:.1f} of {int(top['TEAM_GAMES_REMAINING'].iloc[0])}\" beside a name is how many of the "
-            "team's remaining games the model expects the player to play, judged from games missed this season and last; it "
-            "doesn't read injury news.")
+    first = top.iloc[0]
+    ui.note(f"**Missed games are allowed for:** {escape(first['PLAYER_NAME'])} is expected to play {first['EXPECTED_GAMES']:.1f} of the "
+            f"team's {int(first['TEAM_GAMES_REMAINING'])} remaining games, judged from games missed so far, last season and the "
+            "player's role; the model doesn't read injury news.")
 held = ui.range_coverage(group).get(stat.lower())
 if stat == "TDS":
     ui.note(ui.TD_FLOOR_NOTE)
@@ -100,13 +100,14 @@ def stat_cols(key, name, f, so_far_fmt):
 
 ui.table(g, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "Team", left=True, kind="dim"),
              Col("GAMES_TO_DATE", "G", ".0f", kind="dim"), Col("TEAM_GAMES_REMAINING", "Left", ".0f", kind="dim"),
-             *([Col("EXPECTED_GAMES", "Exp. games", ".1f", phone=True)] if expects_games else []),
+             *([Col("EXPECTED_GAMES", "Exp. games", ".1f")] if expects_games else []),
              *stat_cols("YARDS", "yds", ",.0f", ",.0f"), *stat_cols("TDS", "TD", ".1f", ".0f"),
              *stat_cols("EPA", "EPA", ".1f", ".1f")],
          rank=True, links=links, swatches=swatches, phone_rows=20)
 if expects_games:
     how = ("Projected total = so far + projected per-game rate × **Exp. games**, the number of the team's remaining games the "
-           "player is expected to play. The 80% range allows for playing more or fewer.")
+           "player is expected to play. The 80% range allows for playing more or fewer. For a player who has been out for "
+           "weeks, playing no more is often the likeliest outcome, so the range can end at the projection itself.")
 else:
     how = ui.coverage_note()
 ui.note(how + " G = games played, Left = games the team still has. The rate comes from a ridge regression; "
