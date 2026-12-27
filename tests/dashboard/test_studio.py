@@ -18,7 +18,7 @@ import streamlit as st
 from PIL import Image
 
 from fake_extras import CORNER, KICKER, OLD_LB, RUSHER
-from test_app import (ALLEN, APP, DASHBOARD_MODULES, ONE_GAME, TRADED, WILLIAMS_LAC, _errors, _fake_db, _html, _warehouse,  # noqa: F401
+from test_app import (ALLEN, APP, DASHBOARD_MODULES, ONE_GAME, SNAP, TRADED, WILLIAMS_LAC, _errors, _fake_db, _html, _warehouse,  # noqa: F401
                       _words, published, run_app)
 
 sys.path.insert(0, str(Path(APP).parent))
@@ -846,3 +846,27 @@ def test_a_filtered_leaderboard_stays_filtered(studio):
 def test_no_button_where_there_is_nothing_to_draw(run_app):  # noqa: F811
     for q in ("mike williams 2026", "asdf qwer"):
         assert 'class="gw-make"' not in _html(run_app("views/search.py", params={"q": q}))
+
+
+# --- the defensive award races ----------------------------------------------------------------------------------------
+
+def test_a_defensive_race_draws_its_own_race_with_paced_stats(studio, monkeypatch):
+    races = pd.DataFrame([{**SNAP, "AWARD": aw, "PLAYER_ID": f"{aw}{i}", "PLAYER_NAME": f"{aw} {i}", "POSITION": "DE", "POSITION_GROUP": "DL",
+                           "TEAM": "BUF", "PROB": [0.7, 0.3][i], "WIN_PCT": 0.5, "SACKS": 14.0 - i, "TACKLES": 61.0, "INTERCEPTIONS": 1.2}
+                          for aw in ("DPOY", "DROY") for i in range(2)])
+    tests = pd.DataFrame([{**SNAP, "AWARD": aw, "SEASONS": 12, "TOP1_MODEL": 2, "TOP1_SACKS": s} for aw, s in (("DPOY", 5), ("DROY", 2))])
+    snaps = {"AWARD_PROBABILITIES": pd.concat([RAW["AWARD_PROBABILITIES"], races]), "AWARD_BACKTEST": tests}
+    monkeypatch.setattr(studio.w, "latest_snapshot", snaps.get)
+    c = studio.content("src=awards&award=DPOY")
+    assert c.title == "Defensive Player of the Year race, 2026" and [(r.name, r.text) for r in c.rows] == [("DPOY 0", "70.0%"), ("DPOY 1", "30.0%")]
+    assert "Ranking by sacks picked more past winners than this model: 5 of 12 against 2." in c.notes
+    assert "Pace is the total so far" in c.notes[0] and "rojected" not in repr(c) and "Proj." not in repr(c)
+    assert dict(c.rows[0].extra) == {"Pace sacks": "14.0", "Pace tackles": "61", "Pace INT": "1.2", "Team win %": "50%"}
+    rookie = studio.content("src=awards&award=DROY")  # not beaten by sacks, so it doesn't say so
+    assert rookie.title.startswith("Defensive Rookie") and not any("picked more" in n for n in rookie.notes)
+
+
+@pytest.mark.parametrize("award", ["DPOY", "DROY"])
+def test_a_defensive_race_the_data_lacks_is_refused_not_swapped(studio, award):
+    said = studio.refused(f"src=awards&award={award}")
+    assert "isn't in the data loaded here yet" in said and "Defensive" in said

@@ -813,20 +813,26 @@ def _team(a: dict, w, t: str, mine: pd.DataFrame, everyone: pd.DataFrame, teams:
 
 # --- the models -----------------------------------------------------------------------------------
 
-AWARDS = {"MVP": "MVP race", "OPOY": "Offensive Player of the Year race", "OROY": "Offensive Rookie of the Year race"}
+AWARDS = {"MVP": "MVP race", "OPOY": "Offensive Player of the Year race", "OROY": "Offensive Rookie of the Year race",
+          **{award: f"{name} race" for award, name in awardnotes.DEFENCE_NAMES.items()}}
 
 
 def _awards(a: dict, w, t: str) -> Built:
     races = _loaded(w.latest_snapshot("AWARD_PROBABILITIES"), "Award estimates")
     award, teams = _pick(a, "award", AWARDS, "MVP"), _Teams(w)
     d = races[races["AWARD"] == award].sort_values("PROB", ascending=False)
+    defence = award in awardnotes.DEFENCE_NAMES
     if d.empty:
-        raise NoGraphic(f"No candidates are published for the {AWARDS[award]}.")
+        raise NoGraphic(f"The {AWARDS[award]} isn't in the data loaded here yet. It arrives with the next weekly update." if defence
+                        else f"No candidates are published for the {AWARDS[award]}.")
     season, week = int(d["SEASON"].iloc[0]), int(d["AS_OF_WEEK"].iloc[0])
+    facts = ([("Pace sacks", "SACKS", ".1f"), ("Pace tackles", "TACKLES", ".0f"), ("Pace INT", "INTERCEPTIONS", ".1f")] if defence else
+             [("Proj. EPA", "EPA", ".1f"), ("Proj. yards", "YARDS", ",.0f"), ("Proj. TDs", "TDS", ".1f")]) + [("Team win %", "WIN_PCT", ".0%")]
     ranked = _ranked(d, "PROB", ".1%", True, lambda r: r["PLAYER_NAME"], lambda r: f"{r['POSITION']} · {r['TEAM']}", lambda r: teams.color(r["TEAM"]),
-                     lambda r: [("Proj. EPA", say(r["EPA"], ".1f")), ("Proj. yards", say(r["YARDS"], ",.0f")), ("Proj. TDs", say(r["TDS"], ".1f")),
-                                ("Team win %", say(r["WIN_PCT"], ".0%"))])
-    notes = [ESTIMATE + " Projected totals assume no missed games."]
+                     lambda r: [(label, say(r[key], fmt)) for label, key, fmt in facts])
+    notes = [ESTIMATE + (" Pace is the total so far, kept up over the games left." if defence else " Projected totals assume no missed games.")]
+    if defence and (beaten := awardnotes.sack_note(w.latest_snapshot("AWARD_BACKTEST"), award)):
+        notes.append(beaten.replace("**", ""))
     if award == "MVP":
         notes.append("Only quarterbacks are considered: an earlier model." if awardnotes.older_model(races) else
                      "Quarterbacks and running backs only: no other position has won since 1999.")
@@ -1158,7 +1164,7 @@ def search_context(version: str, _w) -> search.Context:
                           loaders=search.Loaders(splits=_w.splits, passing_zones=_w.passing_zones, receiver_usage=_w.receiver_usage,
                                          similar_seasons=_w.similar_seasons, games=_w.games,
                                          defender_seasons=_w.defender_seasons, kicker_seasons=_w.kicker_seasons,
-                                         award_winners=_w.award_winners, team_records=_w.team_seasons,
+                                         award_winners=_w.award_winners, award_races=lambda: _w.latest_snapshot("AWARD_PROBABILITIES"), team_records=_w.team_seasons,
                                          upcoming_games=_w.upcoming_games, draft_picks=_w.draft_picks,
                                          find=lambda q: None if _w.all_games(q.subject.table).empty else fu.answer(q).result,
                                          team_then=_w.team_then, teams_then=_w.teams_then))

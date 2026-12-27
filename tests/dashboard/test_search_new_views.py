@@ -434,8 +434,16 @@ def test_this_seasons_awards_point_to_the_race_and_quote_nothing():
     for q in ("mvp", "who will win mvp", "mvp 2026"):
         a = ask(q)
         assert a.links == {"award": "MVP"} and not re.search(r"\d%", a.headline) and "award_winners" not in q
-    a = ask("dpoy")
-    assert a.kind == "unsupported" and "offensive awards only" in a.headline and ask(a.readings[0][0]).kind == "award"
+    races = pd.DataFrame({"AWARD": ["MVP", "DPOY", "DROY"]})
+    now, older = (_context(**LOADERS, award_races=lambda d=d: d) for d in (races, races.head(1)))
+    for q, award in (("dpoy", "DPOY"), ("who will win defensive rookie of the year", "DROY")):
+        a = ask(q, now)
+        assert a.kind == "award" and a.links == {"award": award} and "Award Races has a model's estimate" in a.headline
+        a = ask(q, older)  # data from before the defensive races: true, and past winners are still offered
+        assert a.kind == "unsupported" and "race isn't in the data loaded here yet" in a.headline
+        assert award != "DPOY" or ask(a.readings[0][0]).kind == "award"  # this data holds past DPOY winners only
+    a = ask("comeback player of the year", now)
+    assert a.kind == "unsupported" and "doesn't cover this award" in a.headline and "offensive awards only" not in a.headline
 
 
 def test_drafts():
