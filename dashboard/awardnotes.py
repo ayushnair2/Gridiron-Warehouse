@@ -5,7 +5,7 @@ import pandas as pd
 POSITION_RULE = (
     "**MVP candidates are quarterbacks and running backs only.** No other position has won since 1999 "
     "(quarterbacks 24 times, running backs 4), so there is nothing to base another position's chance on. "
-    "A receiver could still win in reality. The other two awards consider every position."
+    "A receiver could still win in reality. The other offensive awards consider every position."
 )
 # why the in-season test covers fewer races than the full-season one
 FEWER_SEASONS = ("These cover 10 seasons, not 12: they need projections for the season being scored, and those are tested on "
