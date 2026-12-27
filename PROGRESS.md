@@ -893,7 +893,6 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 
 - Browser Back after changing an input changes the address and not the page (Streamlit).
 - Comparing two defenders, punters, and three-way head-to-head graphics.
-- Commits from 64c9215 on are local: not pushed.
 
 ## After the checks (2026-12-26)
 
@@ -905,3 +904,20 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 - Each browser tab names its page, player pages have a heading, and the second menu row shows focus.
 - 1,444 pytest tests pass at cc9757c.
 
+# Release of feature/studio
+
+## Before the merge (2026-12-26, code 5be0808) — done
+
+- CI green; 1,444 tests pass there and locally. feature/redesign is fully included, main has nothing
+  the branch lacks, no pipeline run active.
+- 600 MB container, snapshot mode: peak 490 MB with four people browsing while four make graphics
+  (212 page loads, none failed), and 534 MB with eight and eight. In that heavier run 26 of 212
+  loads passed the 60-second limit, on a laptop short of CPU; the server stayed up.
+- Full page load in a browser, 28 each, alternating: 0.72 s median (0.98 s at the 90th percentile)
+  against 0.86 s for main.
+- Approximate Value is credited to Pro Football Reference, via nflverse, on the Draft page, in Search,
+  the glossary, every draft graphic, the manifest and the release notes. No share-alike data is loaded
+  or published; docs/datasets.md has each dataset's licence.
+- Rollback: docs/rollback.md. The live release is saved in
+  ~/Desktop/gridiron-backup/data-latest-before-studio. The old code runs on the new data and the new
+  code on the old, both checked in a browser, so either can go back first.
