@@ -145,6 +145,8 @@ ones for all nine pairs. The award probabilities and both award backtests are un
 - **Quarterback expected games are biased by +0.12**, more than a constant share (+0.06).
 - **Quarterback totals now run low**: by 28 yards and 0.54 touchdowns on all rows, and by 97 yards
   and 1.03 touchdowns for those who played again.
+- **Quarterback yards for those who played again got better in only 4 of 10 seasons**, though the
+  average over all ten fell. On all rows, every pair is better in all 10 seasons.
 - **Yardage ranges got wider**, QB ones by 32%. They were too narrow, but the reader gets less.
 
 **What improved**, on all rows: games RMSE beats both baselines in all 3 groups; MAE of totals falls
@@ -164,13 +166,13 @@ expected games also has the lowest MAE.
 | Group | Stat | MAE before | after | Bias before | after | Coverage before | after | Width before | after |
 |---|---|---|---|---|---|---|---|---|---|
 | QB | EPA | 17.95 | **15.55** | -3.40 | -1.70 | 89.7% | **83.4%** | 76.88 | 55.00 |
-| QB | TDs | 4.17 | **3.60** | +1.82 | -0.54 | 65.7% | **78.5%** | 10.20 | 9.93 |
+| QB | TDs | 4.17 | **3.60** | +1.82 | -0.54 | 65.7% | **78.5%** | 10.20 | 9.82 |
 | QB | yards | 540 | **438** | +372 | -28 | 54.5% | **79.8%** | 897 | 1,188 |
 | RB | EPA | 6.03 | **5.72** | -1.41 | -0.59 | 90.2% | **82.9%** | 27.52 | 20.67 |
-| RB | TDs | 1.69 | **1.50** | +0.49 | -0.15 | 80.4% | 84.1% | 5.54 | 4.43 |
+| RB | TDs | 1.69 | **1.50** | +0.49 | -0.15 | 80.4% | 84.1% | 5.54 | 4.03 |
 | RB | yards | 173 | **143** | +99 | -1 | 68.8% | **83.7%** | 458 | 479 |
 | WR/TE | EPA | 6.78 | **6.52** | +0.81 | -0.33 | 88.3% | **81.8%** | 28.05 | 22.12 |
-| WR/TE | TDs | 1.22 | **1.11** | +0.36 | 0.00 | 80.3% | 83.0% | 4.02 | 3.12 |
+| WR/TE | TDs | 1.22 | **1.11** | +0.36 | 0.00 | 80.3% | 83.0% | 4.02 | 2.86 |
 | WR/TE | yards | 121 | **104** | +61 | +3 | 67.3% | **81.2%** | 306 | 318 |
 
 **Totals, played again** (the rows published until now)
@@ -178,13 +180,13 @@ expected games also has the lowest MAE.
 | Group | Stat | MAE before | after | Bias before | after | Coverage before | after | Width before | after |
 |---|---|---|---|---|---|---|---|---|---|
 | QB | EPA | 19.25 | **17.94** | -2.55 | -1.81 | 88.9% | **80.1%** | 81.29 | 61.62 |
-| QB | TDs | 4.10 | **3.92** | +1.30 | -1.03 | 71.1% | **75.1%** | 10.80 | 11.11 |
+| QB | TDs | 4.10 | **3.92** | +1.30 | -1.03 | 71.1% | **75.1%** | 10.80 | 11.02 |
 | QB | yards | 488 | **460** | +287 | -97 | 64.9% | **78.0%** | 948 | 1,305 |
 | RB | EPA | 6.49 | **6.32** | -1.31 | -0.55 | 89.0% | **80.6%** | 28.56 | 22.28 |
-| RB | TDs | 1.72 | **1.61** | +0.36 | -0.26 | 81.2% | 82.1% | 5.77 | 4.79 |
+| RB | TDs | 1.72 | **1.61** | +0.36 | -0.26 | 81.2% | 82.1% | 5.77 | 4.36 |
 | RB | yards | 166 | **147** | +82 | -15 | 74.6% | **82.4%** | 478 | 515 |
 | WR/TE | EPA | 7.20 | **7.07** | +0.58 | -0.56 | 87.1% | **79.7%** | 29.03 | 23.66 |
-| WR/TE | TDs | 1.25 | **1.18** | +0.29 | -0.06 | 80.7% | 81.1% | 4.15 | 3.35 |
+| WR/TE | TDs | 1.25 | **1.18** | +0.29 | -0.06 | 80.7% | 81.1% | 4.15 | 3.07 |
 | WR/TE | yards | 118 | **107** | +51 | -7 | 71.6% | **80.0%** | 317 | 339 |
 
 **MAE of totals by assumption about games, all rows**
@@ -207,3 +209,14 @@ more games, so the overall figure doesn't hide a group they fail. But for player
 more games, 35% of yardage and 49% of touchdown ranges end exactly at the projected total: the
 narrowest 80% stops below it, and the range was widened to reach it. For them the projection is an
 average of "never plays again" and "comes back", not the likeliest total.
+
+**After review**
+
+- **Touchdown ranges now start at the touchdowns already scored**, since those can't be lost. The
+  backtest was rerun for this one change: only the touchdown widths moved (the tables above show the
+  new ones). Every error, bias and coverage is identical.
+- **Late in the season**, with 1–3 games left, the ranges held 83% of the time for yards, 84% for
+  touchdowns and 82% for EPA (test seasons, all rows). Where the projection was also the top of its
+  range, they held 85% for yards and 91% for touchdowns.
+- **Limit:** a range can start below the yards a player already has. In week 15 of 2026, 41 of 298
+  start more than 10 yards below, because replayed misses can push the per-game rate under zero.
