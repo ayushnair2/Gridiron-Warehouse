@@ -161,6 +161,10 @@ touchdown and yardage intervals also hold less often than before, 75% and 78% ag
 
 ## 2. Award races
 
+This section covers the offensive awards. The two defensive ones have their own small model
+([specification and results](model-spec-defence-v1.md)), and it loses to a ranking by sacks: the sack leader won
+Defensive Player of the Year in 5 of 12 test seasons against 2 for the model's favourite, and Defensive Rookie in 4 against 3.
+
 **What it predicts.** The probability each candidate wins AP Most Valuable Player,
 Offensive Player of the Year or Offensive Rookie of the Year. Each race's
 probabilities sum to 100%.
