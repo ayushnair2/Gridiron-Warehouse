@@ -268,6 +268,8 @@ def _warehouse() -> dict[str, pd.DataFrame]:
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
             "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
             "AWARD_BACKTEST": award_bt, "AWARD_IN_PROGRESS_BACKTEST": award_ip,
+            # empty here: test_game_predictions.py publishes its own
+            **{t: pd.DataFrame(columns=["GAME_ID", *SNAP]) for t in ("GAME_PREDICTIONS", "GAME_BACKTEST", "GAME_CALIBRATION")},
             "season_totals": totals, "team_colors": team_colors,
             "team_names": pd.DataFrame({"TEAM": ["LAC"], "FIRST_SEASON": [2025], "LAST_SEASON": [2025],
                                         "TEAM_NAME": ["San Diego Chargers"], "TEAM_NICK": ["Chargers"]})}
@@ -280,7 +282,8 @@ def _route(sql: str, params, data: dict, predictions_exist: bool,
     if "PREDICTIONS." in sql:
         # check the longer names first: PROJECTION_BACKTEST is a prefix of _TOTALS
         for table in ["AWARD_IN_PROGRESS_BACKTEST", "AWARD_BACKTEST", "AWARD_PROBABILITIES",
-                      "PROJECTION_BACKTEST_TOTALS", "PROJECTION_BACKTEST", "PLAYER_PROJECTIONS"]:
+                      "PROJECTION_BACKTEST_TOTALS", "PROJECTION_BACKTEST", "PLAYER_PROJECTIONS",
+                      "GAME_PREDICTIONS", "GAME_BACKTEST", "GAME_CALIBRATION"]:
             if f"PREDICTIONS.{table}" in sql:
                 if not predictions_exist:
                     raise RuntimeError(f"Object 'NFL_ANALYTICS.PREDICTIONS.{table}' does not exist")

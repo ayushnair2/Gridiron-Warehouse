@@ -59,7 +59,8 @@ ROSTERS_SQL = """
 
 SCHEDULES_SQL = """
     select game_id, season, week, game_type, home_team, away_team,
-           home_score, away_score
+           home_score, away_score, location, home_rest, away_rest,
+           spread_line, home_moneyline, away_moneyline
     from NFL_ANALYTICS.ANALYTICS.STG_SCHEDULES
 """
 
@@ -74,10 +75,17 @@ AWARD_WINNERS_SQL = """
     where award in ('MVP', 'OPOY', 'OROY')
 """
 
+# offence per team and game; a team's defence is its opponent's row
+TEAM_GAMES_SQL = """
+    select game_id, team, plays, total_epa
+    from NFL_ANALYTICS.ANALYTICS.FCT_TEAM_GAME
+"""
+
 TABLES = {
     "player_games": PLAYER_GAMES_SQL,
     "rosters": ROSTERS_SQL,
     "schedules": SCHEDULES_SQL,
+    "team_games": TEAM_GAMES_SQL,
     "award_winners": AWARD_WINNERS_SQL,
 }
 

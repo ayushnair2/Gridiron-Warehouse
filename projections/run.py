@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from projections import awards, config, features, load, train, write
+from projections import awards, config, features, games, load, train, write
 
 
 def season_state(schedules: pd.DataFrame) -> tuple[list[int], int | None, int | None]:
@@ -138,6 +138,10 @@ def main() -> None:
         df.to_parquet(out / f"{name}.parquet")
     print(evaluation["award_summary"].round(3).to_string(index=False))
 
+    game_tables = games.tables(data["schedules"], data["team_games"], with_backtest=not args.skip_backtest)
+    for name, df in game_tables.items():
+        df.to_parquet(out / f"{name.lower()}.parquet")
+
     if args.write:
         # offseason: no race in progress, so key evaluation to the last finished season
         season = result["season"] or result["completed"][-1]
@@ -146,11 +150,12 @@ def main() -> None:
         try:
             counts = write.write_all(conn, publishable(result, evaluation), season, week,
                                      config.SNAPSHOT_VERSION)
+            # its own key: it carries on through the playoffs, when `week` above is 0
+            counts |= write.write_all(conn, game_tables, *games.snapshot_key(data["schedules"]), games.MODEL_VERSION)
         finally:
             conn.close()
         for table, n in counts.items():
-            print(f"wrote {n} rows to {write.DATABASE}.{write.SCHEMA}.{table} "
-                  f"(season {season}, week {week}, {config.SNAPSHOT_VERSION})")
+            print(f"wrote {n} rows to {write.DATABASE}.{write.SCHEMA}.{table}")
 
 
 if __name__ == "__main__":
