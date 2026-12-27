@@ -111,3 +111,10 @@ Sauce Gardner, DROY 2022: 0.07%, 35th of 62.
 
 The full-season sack ranks and field sizes were recomputed from `fct_defender_season`, a separate
 aggregation, and all 24 races match.
+
+**Added after review: the solver's stopping rule.** The published fits use scikit-learn's default
+tolerance and stop slightly short of convergence. Refitting to convergence (tolerance 1e-9) moves the
+DPOY winner into the top three in 5 of 12 seasons instead of 4 (Donald 2018 goes from 4th to 3rd), and
+Surtain 2024 from 155th to 159th. Log loss barely moves (DPOY 3.519, DROY 3.046) and every DROY count
+is the same. Sacks still lead on 5 of 12 and 7 of 12, so the conclusion stands. This was a check only:
+the model and the results above are unchanged.
