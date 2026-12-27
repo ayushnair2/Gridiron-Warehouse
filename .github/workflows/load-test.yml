@@ -1,0 +1,43 @@
+name: Load test
+
+# sixteen browsers against the public app in a 600 MB container, reading the published release.
+# runs when the test or the server settings change, or by hand
+on:
+  workflow_dispatch:
+  push:
+    paths: [tests/load/**, .github/workflows/load-test.yml, .streamlit/config.toml, dashboard/app.py]
+
+permissions:
+  contents: read
+
+jobs:
+  crowd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["${{ github.sha }}", main]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: app
+      - uses: actions/checkout@v4
+        with:
+          path: test
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Start the app
+        run: |
+          docker run -d --name app -m 600m --memory-swap 600m -p 8501:8501 -v "$PWD/app:/app" -w /app python:3.13-slim \
+            sh -c "pip install -q --no-cache-dir -r dashboard/requirements.txt && exec python -m streamlit run dashboard/public_app.py --server.headless true --server.port 8501"
+          timeout 300 sh -c 'until curl -sf http://127.0.0.1:8501/_stcore/health; do sleep 2; done'
+      - name: Sixteen people at once
+        run: |
+          uv run --no-project --with playwright playwright install --with-deps chromium > /dev/null
+          uv run --no-project --with playwright python test/tests/load/crowd.py http://127.0.0.1:8501
+      - name: Memory
+        if: always()
+        run: |
+          docker exec app sh -c 'echo "peak $(($(cat /sys/fs/cgroup/memory.peak) / 1048576)) MB"'
+          docker inspect app --format 'out of memory: {{.State.OOMKilled}}, still running: {{.State.Running}}'
