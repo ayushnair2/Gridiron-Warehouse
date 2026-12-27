@@ -966,7 +966,26 @@ Python runs one thread at a time, so sixteen page scripts at once mostly passed 
 was left out: the hosted app might then keep old code after a push until somebody reboots it.
 The scripts are in commit 0f62f2d.
 
-## 3 to 7: being built in parallel, each on its own branch and worktree
+## 3 to 7: built on their own branches, each reviewed by a second agent, then merged here
 
-Branches next-punters, next-dawards, next-missed, next-games, next-weekly. **Next step:** review each one,
-bring it into feature/next, wire the new models into projections/run.py, build once in the dev schemas.
+| Item | Branch | State |
+|---|---|---|
+| 3 Punters, returners, Compare | next-punters | built; browser checks under way; not reviewed |
+| 4 Defensive awards | next-dawards | built and reviewed; review fixes under way |
+| 5 Missed games | next-missed | built; review under way |
+| 6 Game win probability | next-games | reviewed and **merged here**; not yet wired into run.py |
+| 7 Graphics of the week | next-weekly | built; review under way |
+
+8 (docs/walkthrough.md) is written; it needs the final counts of tables, tests and pages at the end.
+
+**Next steps, in order**
+1. Merge next-missed, then wire the game and defensive models into projections/{run,load,config}.py and
+   dashboard/queries.py (the patch and notes are in each builder's report; copies in the session scratchpad:
+   games_shared.patch, games_methods_block.py, wfix/, wkly/image.patch).
+2. Merge next-dawards, next-punters, next-weekly.
+3. One dev build: dbt in ANALYTICS_DEV, the models into PREDICTIONS_DEV (checks that new columns are added to
+   existing tables), then an export; browse it; full tests in CI.
+4. Item 9: audits.
+
+**Known gap:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in
+(UPCOMING_GAMES starts from the latest season with a played game).

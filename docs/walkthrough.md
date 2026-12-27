@@ -110,11 +110,27 @@ null in staging and print as a dash.
 - **Result:** better than "keeps the same pace" on all nine targets, by 5 to 20%. On EPA for quarterbacks and
   running backs it barely beats pace pulled toward the average.
 - **Range:** the 80% range comes from how far past predictions missed.
-- **Season totals:** see the next model.
+- **Season totals:** they also need the number of games. That is the next model.
 
-### Games played
+### Games played, and projected season totals (`projections/availability.py`)
 
-_Being finished; see docs/model-spec-games-played-v1.md._
+- **Problem:** a total was "so far, plus the per-game rate times every game left". Players get hurt, so
+  totals ran high, and the 80% range for a quarterback's yards held only 54.5% of the time.
+- **Method:** a regression predicts the share of remaining games a player will play, mostly from recent
+  absences. The range then comes from what really happened to similar past players, including those who never
+  came back.
+- **Result, on the same rows (2016 to 2025):**
+
+| 80% range for season yards | Before | After | Average error before | After |
+|---|---|---|---|---|
+| Quarterbacks | 54.5% | 79.8% | 540 | 438 |
+| Running backs | 68.8% | 83.7% | 173 | 143 |
+| Receivers | 67.3% | 81.2% | 121 | 104 |
+
+- **What it costs:** the quarterback range is a third wider, and touchdown ranges for the other two groups now hold
+  a little too often (84% and 83%).
+- **An honest detail:** the old published figures left out players who never played again. The new ones
+  include them, and the old method is scored on the same rows, so the comparison is fair.
 
 ### Offensive awards: MVP, Offensive Player, Offensive Rookie (`projections/awards.py`)
 
