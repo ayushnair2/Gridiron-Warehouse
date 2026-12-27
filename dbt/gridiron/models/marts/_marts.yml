@@ -440,6 +440,86 @@ models:
                 to: ref('dim_player')
                 field: player_id
 
+  - name: fct_punter_game
+    description: >
+      One row per player and game with a punt, since 1999. punts leaves blocked kicks out and
+      punts_blocked has them, so both official averages can be built from the sums.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, game_id]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+
+  - name: fct_punter_season
+    description: >
+      Regular-season punting totals. is_qualified is the NFL's own minimum, 2.5 punts per team game.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, season]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+
+  - name: fct_returner_game
+    description: >
+      One row per player and game with a punt or kickoff return, since 1999. Return touchdowns are
+      counted from play-by-play, because player stats mix them with blocked kicks and fumbles.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, game_id]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+      - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team
+
+  - name: fct_returner_season
+    description: >
+      Regular-season return totals, with a qualifier for each kind of return: 0.75 per team game.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, season]
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+
   - name: fct_team_season
     description: >
       Regular-season record from the schedule and how far the team went in the playoffs, per

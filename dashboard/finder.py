@@ -96,6 +96,27 @@ KICKING = _stats(
     _rate("pat_pct", "Extra point %", "pat_made", "pat_att", ".1f", (2, 16, 80), 100),
     _count("winning_fg_made", "Game-winning field goals"),
 )
+# least volumes are the league's own: 40 punts or 20 returns a season, 250 or 75 a career
+PUNTING = _stats(
+    _count("punts", "Punts", better=0), _count("punt_yards", "Punt yards"),
+    _rate("punt_avg", "Punt average", "punt_yards", "punts", ".1f", (3, 40, 250)),
+    _rate("net_avg", "Net punt average", "net_yards", "punt_tries", ".1f", (3, 40, 250)),
+    _count("inside_20", "Punts inside the 20"),
+    _rate("inside_20_pct", "Inside the 20 %", "inside_20", "punts", ".1f", (3, 40, 250), 100),
+    Stat("punt_long", "Longest punt", ".0f", column="punt_long", peak=True),
+    _count("touchbacks", "Touchbacks", better=-1),
+    _rate("touchback_pct", "Touchback %", "touchbacks", "punts", ".1f", (3, 40, 250), 100, better=-1),
+    _count("fair_catches", "Fair catches forced"),
+    _count("return_yards_allowed", "Punt return yards allowed", better=-1),
+    _count("punts_blocked", "Punts blocked", better=-1),
+)
+RETURNS = _stats(
+    *(s for kind in ("Punt", "Kickoff") for s in (
+        _count(f"{kind.lower()}_return_yards", f"{kind} return yards"), _count(f"{kind.lower()}_returns", f"{kind} returns", better=0),
+        _rate(f"{kind.lower()}_return_avg", f"{kind} return average", f"{kind.lower()}_return_yards", f"{kind.lower()}_returns", ".1f", (2, 20, 75)),
+        _count(f"{kind.lower()}_return_tds", f"{kind} return TDs"))),
+    _count("return_yards", "Return yards"), _count("return_tds", "Return TDs"),
+)
 
 
 @dataclass(frozen=True)
@@ -103,7 +124,7 @@ class Who:
     key: str
     label: str            # "Quarterbacks"
     one: str              # "QB"
-    table: str            # offence | defence | kicking
+    table: str            # offence | defence | kicking | punting | return
     positions: tuple[str, ...] | None  # None = everyone in the table
     stats: dict
     show: tuple[str, ...]  # columns beside the sorted one
@@ -133,6 +154,10 @@ WHO = {w.key: w for w in [
         ("interceptions", "passes_defended", "tackles", "forced_fumbles", "defensive_tds"), "interceptions"),
     Who("K", "Kickers", "kicker", "kicking", None, KICKING,
         ("points", "fg_made", "fg_att", "fg_pct", "fg_long", "fg_made_50"), "points"),
+    Who("P", "Punters", "punter", "punting", None, PUNTING,
+        ("punts", "punt_yards", "punt_avg", "net_avg", "inside_20", "punt_long"), "punt_yards"),
+    Who("RET", "Returners", "returner", "return", None, RETURNS,
+        ("return_yards", "return_tds", "punt_returns", "punt_return_yards", "kickoff_returns", "kickoff_return_yards"), "return_yards"),
 ]}
 OPS = {"gte": ("≥", lambda s, v: s >= v), "lte": ("≤", lambda s, v: s <= v)}
 
@@ -237,10 +262,17 @@ _DERIVED = {
     "scrimmage_tds": ("rushing_tds", "receiving_tds",
                       lambda d: d["rushing_tds"].astype("int32") + d["receiving_tds"]),
     "tackle_tries": ("tackles", "missed_tackles", lambda d: d["tackles"] + d["missed_tackles"]),
+    # the official net average counts a blocked punt as a punt; the gross average doesn't
+    "punt_tries": ("punts", "punts_blocked", lambda d: d["punts"].astype("int32") + d["punts_blocked"]),
+    "return_yards": ("punt_return_yards", "kickoff_return_yards",
+                     lambda d: d["punt_return_yards"].astype("int32") + d["kickoff_return_yards"]),
+    "return_tds": ("punt_return_tds", "kickoff_return_tds",
+                   lambda d: d["punt_return_tds"].astype("int32") + d["kickoff_return_tds"]),
 }
 _INPUT_LABELS = {"attempts": "attempts", "carries": "carries", "receptions": "catches", "targets": "targets",
                  "plays": "plays", "fg_att": "attempts", "fg_att_50": "attempts from 50+",
-                 "fg_att_40_49": "attempts from 40–49", "pat_att": "extra points", "tackle_tries": "tackle attempts"}
+                 "fg_att_40_49": "attempts from 40–49", "pat_att": "extra points", "tackle_tries": "tackle attempts",
+                 "punts": "punts", "punt_tries": "punts", "punt_returns": "punt returns", "kickoff_returns": "kickoff returns"}
 
 
 def _needs(stats: list[Stat]) -> list[str]:

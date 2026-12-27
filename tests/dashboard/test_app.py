@@ -22,12 +22,12 @@ APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
 PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
          "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
          "views/methods.py", "views/finder.py", "views/records.py", "views/defenders.py", "views/kickers.py",
-         "views/season.py", "views/matchup.py", "views/draft.py", "views/studio.py"]
+         "views/punters.py", "views/returners.py", "views/season.py", "views/matchup.py", "views/draft.py", "views/studio.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 REPO = "https://github.com/ayushnair2/Gridiron-Warehouse"
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
-                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes", "finder", "finderui", "defence",
+                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes", "finder", "finderui", "defence", "specialists",
                      "seasonhub", "studio", "studio.model", "studio.sources", "studio.templates", "studio.draw"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
@@ -301,6 +301,7 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
         for name in ["season_totals", "team_games", "player_games", "qbs", "splits", "team_halves", "games",
                      "game_plays", "passing_zones", "receiver_usage", "similar_seasons", "all_player_games",
                      "defender_games", "kicker_games", "defender_seasons", "kicker_seasons", "team_seasons",
+                     "punter_games", "returner_games", "punter_seasons", "returner_seasons",
                      "award_winners", "draft_picks", "upcoming_games", "injuries"]:
             data[name] = data[name].iloc[0:0]
 

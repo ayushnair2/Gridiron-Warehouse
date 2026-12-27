@@ -137,6 +137,8 @@ Row counts as of December 26, 2026:
 | `fct_defender_game` | one row per player per game (319,962) | anyone with a defensive stat or, since 2012, a defensive snap; a stat is null for a game its source doesn't cover |
 | `fct_defender_season` | one row per player per season (40,735) | regular-season totals; the pool for ranks is a defensive position with a stat in at least 60% of the team's games |
 | `fct_kicker_game`, `fct_kicker_season` | one row per kicker per game (14,877) or season (1,147) | field goals by distance, blocked kicks counted as attempts; extra points; points |
+| `fct_punter_game`, `fct_punter_season` | one row per punter per game (14,991) or season (1,140) | official gross and net averages, blocked punts kept apart; how each punt ended |
+| `fct_returner_game`, `fct_returner_season` | one row per returner per game (28,655) or season (6,198) | punt and kickoff returns; touchdowns counted from play-by-play |
 | `fct_team_season` | one row per team per season (893) | record, division and conference of that season, points, and how far the team went in the playoffs |
 | `fct_draft_pick` | one row per pick since 1980 (12,927) | career to date, and what the pick's slot usually returns, scaled to the class |
 | `fct_injury_report` | one row per player, team and week since 2009 (95,955) | the weekly injury report |

@@ -14,7 +14,8 @@ import gamepage as gp
 import warehouse
 from components import Col
 
-PLAYER_PAGES = {"offence": "player", "defence": "defenders", "kicking": "kickers"}
+PLAYER_PAGES = {"offence": "player", "defence": "defenders", "kicking": "kickers",
+                "punting": "punters", "return": "returners"}
 
 
 @dataclass

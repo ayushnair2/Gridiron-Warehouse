@@ -165,6 +165,26 @@ left join {A}.DIM_GAME t on t.game_id = g.game_id
 order by g.season, g.game_id, g.player_id
 """
 
+PUNTER_GAMES = f"""
+-- q:punter_games
+select g.*, p.player_name, iff(t.home_team = g.team, 'vs', '@') as venue
+from {A}.FCT_PUNTER_GAME g
+join {A}.DIM_PLAYER p using (player_id)
+left join {A}.DIM_GAME t on t.game_id = g.game_id
+order by g.season, g.game_id, g.player_id
+"""
+
+RETURNER_GAMES = f"""
+-- q:returner_games
+select g.*, p.player_name, coalesce(ps.position, p.position) as position,
+       iff(t.home_team = g.team, 'vs', '@') as venue
+from {A}.FCT_RETURNER_GAME g
+join {A}.DIM_PLAYER p using (player_id)
+left join {A}.DIM_PLAYER_SEASON ps using (player_id, season)
+left join {A}.DIM_GAME t on t.game_id = g.game_id
+order by g.season, g.game_id, g.player_id
+"""
+
 DEFENDER_SEASONS = f"""
 -- q:defender_seasons
 select * from {A}.FCT_DEFENDER_SEASON
@@ -174,6 +194,18 @@ order by season, player_id
 KICKER_SEASONS = f"""
 -- q:kicker_seasons
 select * from {A}.FCT_KICKER_SEASON
+order by season, player_id
+"""
+
+PUNTER_SEASONS = f"""
+-- q:punter_seasons
+select * from {A}.FCT_PUNTER_SEASON
+order by season, player_id
+"""
+
+RETURNER_SEASONS = f"""
+-- q:returner_seasons
+select * from {A}.FCT_RETURNER_SEASON
 order by season, player_id
 """
 
@@ -326,8 +358,12 @@ DATASETS = {
     "all_player_games": ALL_PLAYER_GAMES,
     "defender_games": DEFENDER_GAMES,
     "kicker_games": KICKER_GAMES,
+    "punter_games": PUNTER_GAMES,
+    "returner_games": RETURNER_GAMES,
     "defender_seasons": DEFENDER_SEASONS,
     "kicker_seasons": KICKER_SEASONS,
+    "punter_seasons": PUNTER_SEASONS,
+    "returner_seasons": RETURNER_SEASONS,
     "team_seasons": TEAM_SEASONS,
     "award_winners": AWARD_WINNERS,
     "draft_picks": DRAFT_PICKS,
@@ -337,7 +373,8 @@ DATASETS = {
 }
 # whole tables only some pages read: downloaded on first use, not at startup
 LAZY = {"receiver_usage", "similar_seasons", "all_player_games", "defender_games", "kicker_games",
-        "defender_seasons", "kicker_seasons", "team_seasons", "award_winners", "draft_picks",
+        "punter_games", "returner_games", "defender_seasons", "kicker_seasons", "punter_seasons",
+        "returner_seasons", "team_seasons", "award_winners", "draft_picks",
         "injuries"}
 
 # name -> (query, sort key). the sort, and rounding sums whose last bits vary between

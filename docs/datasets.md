@@ -72,6 +72,8 @@ nflverse stores 0 where a stat didn't exist. These are null in staging, and show
 | Career interceptions of players drafted since 1999, against their draft records | 99.5% identical, none off by more than one |
 | Career sacks, same | 87% identical, 98% within one (24,466 against 24,512.5 in total) |
 | Long offensive careers since 1999 (5,000+ yards), same | Exact for 74% of passers, 63% of rushers and 67% of receivers. nflverse's own player stats match for 81% of receivers: on plays with laterals this project credits yards from the play-by-play, which names only the last receiver, so 19 long careers are a few yards apart |
+| Net punting yards against the official formula | Identical in all 14,991 punter-games since 1999 |
+| Punt return touchdowns, returners against punters | Identical in every game but one, where the source has no returner id |
 | Kicks against final scores | In every team-game since 1999, points left after field goals and extra points are even and not negative, as touchdowns, two-point tries and safeties require |
 
 Tackles are not an official league stat: each stadium's crew counts its own, and some are more
