@@ -966,26 +966,34 @@ Python runs one thread at a time, so sixteen page scripts at once mostly passed 
 was left out: the hosted app might then keep old code after a push until somebody reboots it.
 The scripts are in commit 0f62f2d.
 
-## 3 to 7: built on their own branches, each reviewed by a second agent, then merged here
+## 3 to 7: done, all merged into feature/next
 
-| Item | Branch | State |
-|---|---|---|
-| 3 Punters, returners, Compare | next-punters | built; browser checks under way; not reviewed |
-| 4 Defensive awards | next-dawards | built and reviewed; review fixes under way |
-| 5 Missed games | next-missed | built; review under way |
-| 6 Game win probability | next-games | reviewed and **merged here**; not yet wired into run.py |
-| 7 Graphics of the week | next-weekly | built; review under way |
+Each was built by one agent and reviewed by another, which recomputed the results independently.
 
-8 (docs/walkthrough.md) is written; it needs the final counts of tables, tests and pages at the end.
+- **3 Punters and returners:** four marts, two pages, Stat Finder, Records, and Compare for every position. Net
+  punting matches the official formula in all 14,991 punter-games. Returners qualify with 0.75 returns a team
+  game, not the league's 1.25, which leaves two kickoff returners in 2023.
+- **4 Defensive awards:** the model **loses to ranking by sacks**: Defensive Player 2 of 12 first against 5, Defensive
+  Rookie 3 against 4. The page says so. docs/model-spec-defence-v1.md.
+- **5 Missed games:** 80% ranges on season totals held 54-90% of the time before and 79-84% after, on the same
+  rows; the average error falls for all nine. Losses: two touchdown ranges are further from 80%, and quarterback
+  yardage ranges are 32% wider. docs/model-spec-games-played-v1.md.
+- **6 Game win probability:** 63.4% picked right over 2016-2025, against 66.5% for the betting line, 61.2% for the
+  better record and 55.0% for the home team. **The line is better in all ten seasons.** docs/model-spec-games-v1.md.
+- **7 Graphics of the week:** 14 rules, five picks, each checked against nflverse's official player stats
+  (team EPA has only a recount). The pipeline image gets its own environment for the dashboard's packages.
 
-**Next steps, in order**
-1. Merge next-missed, then wire the game and defensive models into projections/{run,load,config}.py and
-   dashboard/queries.py (the patch and notes are in each builder's report; copies in the session scratchpad:
-   games_shared.patch, games_methods_block.py, wfix/, wkly/image.patch).
-2. Merge next-dawards, next-punters, next-weekly.
-3. One dev build: dbt in ANALYTICS_DEV, the models into PREDICTIONS_DEV (checks that new columns are added to
-   existing tables), then an export; browse it; full tests in CI.
-4. Item 9: audits.
+**Dev run of everything (2026-12-27):** dbt's new models and tests 29 of 29; all models in 2 min 54 s, written to
+PREDICTIONS_DEV, where new columns were added to existing tables; the export is 139 files, 42.7 MB, 1.82 MB at start-up.
+Production's prediction tables belong to NFL_ENGINEER, so the same column additions will work there.
 
-**Known gap:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in
-(UPCOMING_GAMES starts from the latest season with a played game).
+8 docs/walkthrough.md: done.
+
+## 9. Audits — in progress
+
+Round 1: one agent checks 25 random players, teams and games against the source; one uses the site as a fan, one as
+a recruiter. **Next step:** fix the worst findings, a test for each, then round 2.
+
+**Known gaps:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in. A
+long field goal is dropped from the weekly graphics unless it was among its game's ten biggest plays (only those
+keep their text). Search and the Studio's own cards don't know punters or returners yet.
