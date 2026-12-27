@@ -932,11 +932,11 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
 - Totals against nflverse's player stats: 19,313 of 19,406 player-seasons identical on seven offensive
   stats, the rest lateral yards plus the one named play, as before.
 
-## Live site — waiting for its address
+## Live site (2026-12-26) — done
 
-- The address isn't in the repo, its history or GitHub's settings. Checked instead: a fresh clone of
-  main, through public_app.py, reading the real release. 21 pages at 1440 and 390 px, ten searches, a
-  Stat Finder question built by hand and one download of each of the eight templates: no errors, no
-  sideways overflow, 0.64 s median page load.
-- To do once it is known: the same checks on the live site, the link at the top of the README and in
-  the GitHub repo's website field, then merge the README commit into main.
+- https://gridiron-warehouse.streamlit.app, confirmed as this app and serving this week's release. It was
+  asleep; waking took 36 seconds.
+- In a browser at 1440 and 390 px: 42 page views, ten searches, a Stat Finder question built by hand and one
+  download of each of the eight templates. No errors, no sideways overflow. A new visitor's page takes
+  about 5 s there, against 0.6 s from the same code on a laptop: most of it is the host's own start.
+- The link is at the top of the README and in the GitHub repo's website field.

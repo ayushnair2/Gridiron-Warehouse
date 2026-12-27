@@ -1,5 +1,8 @@
 # Gridiron-Warehouse
 
+**Live site: [gridiron-warehouse.streamlit.app](https://gridiron-warehouse.streamlit.app)**
+(it sleeps when nobody visits; if it asks, press the button and give it about a minute)
+
 An ELT pipeline and modeling layer over nflverse play-by-play data, from 1999, the first
 season nflverse has it for, through the current one, refreshed weekly. Python pulls nine
 nflverse datasets into Snowflake, dbt builds staging views and analytics marts on top of
