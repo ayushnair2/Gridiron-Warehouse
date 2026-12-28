@@ -1,7 +1,7 @@
 """Entry point for the public deployment: app.py reading the weekly snapshot.
 
 Pins the data source before anything imports warehouse.py, so the hosted app never
-loads the Snowflake connector and needs no secrets or settings of its own.
+opens a database and needs no secrets or settings of its own.
 """
 
 import os

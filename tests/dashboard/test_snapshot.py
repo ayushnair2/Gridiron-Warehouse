@@ -147,7 +147,9 @@ def test_export_manifest_lists_rows_hashes_week_and_model_versions(tmp_path):
         assert f["file"].startswith(name.replace('/', '.') + '.')
     whole = {k for k in m["files"] if "/" not in k}
     assert whole == set(export.queries.DATASETS)
-    assert {k.split("/")[0] for k in m["files"]} - whole == set(export.queries.SEASON_DATASETS)
+    assert {k.split("/")[0] for k in m["files"]} - whole == {*export.queries.SEASON_DATASETS, "history"}
+    kept = [k for k in m["files"] if k.startswith("history/")]
+    assert kept == [f"history/{t}" for t in export.queries.PREDICTION_TABLES] and all(m["files"][k]["lazy"] for k in kept)
     assert m["files"]["game_plays/2026"]["lazy"] and "lazy" not in m["files"]["season_totals"]
 
 

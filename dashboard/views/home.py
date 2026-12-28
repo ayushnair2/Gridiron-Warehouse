@@ -29,7 +29,7 @@ season, week = teamstats.current_week(games)
 ui.page("NFL analytics since 1999",
         "Every offence, skill player and game, measured by how much each play helped a team score "
         "([[EPA]]). Ask a question, find a player, or start with the leaders below.",
-        "A portfolio project by Ayush Nair: nflverse play-by-play → Snowflake → dbt → this app. "
+        "A portfolio project by Ayush Nair: nflverse play-by-play → Snowflake, now DuckDB → dbt → this app. "
         f'<a href="methods" target="_self">How it\'s built</a> · <a href="{ui.REPO_URL}" target="_blank">Code</a><br>'
         f"Now showing: the <b>{season}</b> regular season through <b>{week_words()}</b>")
 
@@ -171,8 +171,8 @@ if not picks.empty:
         with box:
             studio = escape(f"studio?{r.query}")
             # st.image can't carry alt text
-            st.markdown(f'<a href="{studio}" target="_self"><img src="data:image/webp;base64,{b64encode(r.preview).decode()}" alt="{escape(r.alt)}" '
-                        'width="720" height="720" style="display:block;width:100%;height:auto;margin-top:12px;border:1px solid var(--border)"></a>',
+            st.markdown(f'<a class="gw-shot" href="{studio}" target="_self"><img src="data:image/webp;base64,{b64encode(r.preview).decode()}" alt="{escape(r.alt)}" '
+                        'width="720" height="720"></a>',
                         unsafe_allow_html=True)
             ui.note(f"**{r.title.replace('EPA per play', '[[EPA per play|epa_play]]')}.** {r.subtitle}.")
             ui.note(f"**How rare:** {r.rarity} **Filters:** {r.filters}. **Minimum:** {r.minimum}.")

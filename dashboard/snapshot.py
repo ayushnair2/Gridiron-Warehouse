@@ -9,7 +9,7 @@ the new set, never a mix, and a failed download leaves the last good copy in pla
 Files marked `lazy` (one season of plays, say) are downloaded by fetch() when a page
 first needs them, checked against the same manifest, so they can't mix sets either.
 
-Standard library only: no Snowflake, no secrets.
+Standard library only: no database, no secrets.
 """
 
 import hashlib

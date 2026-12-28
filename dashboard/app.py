@@ -1,6 +1,6 @@
 """Gridiron Warehouse dashboard: one entry point, one theme, a page per view.
 
-    uv run streamlit run dashboard/app.py        # Snowflake (needs .env and the key)
+    uv run streamlit run dashboard/app.py        # the local warehouse (ingest/db.py)
     GRIDIRON_DATA_SOURCE=snapshot uv run streamlit run dashboard/app.py
                                                  # the published weekly files, no secrets
 

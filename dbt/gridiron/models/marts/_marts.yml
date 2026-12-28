@@ -195,7 +195,7 @@ models:
       One row per play, in clock order, with nflverse's home win probability before and
       after it. Estimates the source plainly got wrong (opening kick-offs in 1999-2000,
       some penalties on kicks) are left out, and a swing that contradicts the line is
-      never ranked. Text is kept only for each game's ten biggest swings.
+      never ranked. Text is kept for each game's ten biggest swings and its made field goals.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
