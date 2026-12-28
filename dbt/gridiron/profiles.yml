@@ -1,7 +1,17 @@
 gridiron:
-  target: dev
+  # one setting picks the database for every step: see ingest/db.py
+  target: "{{ env_var('WAREHOUSE', 'duckdb') }}"
   outputs:
-    dev:
+    duckdb:
+      type: duckdb
+      # the file's name is the database's name, which three-part table names rely on
+      path: "{{ env_var('DUCKDB_PATH', '../../data/nfl_analytics.duckdb') }}"
+      schema: "{{ env_var('DBT_SCHEMA', 'ANALYTICS') }}"
+      threads: 4
+      settings:
+        # nulls sort where Snowflake puts them: last going up, first going down
+        default_null_order: nulls_last_on_asc_first_on_desc
+    snowflake:
       type: snowflake
       # no defaults: these are environment- and secret-specific, so an unset var
       # must fail loudly rather than silently connect somewhere unintended

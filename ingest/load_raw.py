@@ -21,8 +21,7 @@ import re
 import nflreadpy as nfl
 import polars as pl
 from nflreadpy.downloader import get_downloader
-from snowflake.connector.pandas_tools import write_pandas
-from db import connect
+from db import DATABASE, connect, write_table
 
 FIRST_SEASON = 1999  # the first season nflverse has play-by-play for
 # resolved at runtime so a weekly run picks up the season in progress; nflreadpy rolls
@@ -35,11 +34,11 @@ def _schema():
     """RAW in production; SNOWFLAKE_SCHEMA points a dev run at its own schema."""
     schema = os.environ.get("SNOWFLAKE_SCHEMA", "RAW")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", schema):
-        raise ValueError(f"SNOWFLAKE_SCHEMA must be an unquoted Snowflake identifier, got {schema!r}")
+        raise ValueError(f"SNOWFLAKE_SCHEMA must be an unquoted identifier, got {schema!r}")
     return schema
 
 
-DATABASE, SCHEMA = "NFL_ANALYTICS", _schema()
+SCHEMA = _schema()
 # table -> the first season nflverse has it for, measured from the files (docs/datasets.md)
 SEASON_TABLES = {"PBP": 1999, "PLAYER_STATS": 1999, "ROSTERS": 1999, "SCHEDULES": 1999,
                  "SNAP_COUNTS": 2012, "PFR_DEFENSE": 2018, "INJURIES": 2009}
@@ -85,34 +84,13 @@ def live_seasons(cur):
 
 
 def existing_tables(cur):
-    cur.execute(f"show tables in schema {DATABASE}.{SCHEMA}")
-    return {row[1] for row in cur.fetchall()}
+    cur.execute(f"select table_name from information_schema.tables where table_schema = '{SCHEMA}'")
+    return {row[0] for row in cur.fetchall()}
 
 
-def write(conn, df, table_name, overwrite=True, **kwargs):
-    # a String column that is all-null in this batch converts to object-of-None, which
-    # Snowflake types as NUMBER; carry Polars' String dtype through so it lands as TEXT
-    str_cols = [c for c, t in zip(df.columns, df.dtypes) if t == pl.String]
-    # nullable integers for the same reason: a plain integer column turns to float when the
-    # batch holds a null, so its type would depend on which seasons were loaded
-    int_cols = [c for c, t in zip(df.columns, df.dtypes) if t.is_integer()]
-    pdf = df.to_pandas()
-    pdf[str_cols] = pdf[str_cols].astype("string")
-    pdf[int_cols] = pdf[int_cols].astype("Int64")
-
-    success, nchunks, nrows, _ = write_pandas(
-        conn,
-        pdf,
-        table_name=table_name,
-        database=DATABASE,
-        schema=SCHEMA,
-        auto_create_table=True,
-        overwrite=overwrite,
-        # unquoted so Snowflake uppercases columns and dbt can reference them without quotes
-        quote_identifiers=False,
-        **kwargs,
-    )
-    print(f"{table_name}: success={success} nrows={nrows}")
+def write(conn, df, table_name, overwrite=True):
+    nrows = write_table(conn, df, SCHEMA, table_name, overwrite)
+    print(f"{table_name}: nrows={nrows}")
     return nrows
 
 
@@ -147,7 +125,7 @@ def load_rosters(conn, seasons):
     # typed per season before concatenating, so the result doesn't depend on which
     # seasons are in the batch
     df = pl.concat([roster_types(nfl.load_rosters([s])) for s in seasons], how="diagonal_relaxed")
-    return write(conn, df, staging("ROSTERS"), use_logical_type=True)
+    return write(conn, df, staging("ROSTERS"))
 
 
 def load_schedules(conn, seasons):
@@ -164,7 +142,7 @@ def load_late(conn, table, seasons, read):
             if season != CURRENT_SEASON or "404" not in str(err):
                 raise
             print(f"{table}: nflverse has no {season} file yet, keeping what {SCHEMA} holds")
-    return write(conn, pl.concat(frames, how="diagonal_relaxed"), staging(table), use_logical_type=True)
+    return write(conn, pl.concat(frames, how="diagonal_relaxed"), staging(table))
 
 
 def read_snap_counts(season):
@@ -225,7 +203,7 @@ def verify(cur, expected, batch):
 
 def columns(cur, table):
     cur.execute(
-        f"select column_name, data_type from {DATABASE}.INFORMATION_SCHEMA.COLUMNS "
+        "select column_name, data_type from information_schema.columns "
         f"where table_schema = '{SCHEMA}' and table_name = '{table}'"
     )
     return dict(cur.fetchall())
@@ -244,9 +222,9 @@ def check_columns(cur, tables):
         if not live:
             continue  # first load: nothing to compare against
         missing = sorted(set(live) - set(new))
-        # whole numbers into a FLOAT column lose nothing; every other type change stops the run
+        # whole numbers into a column of fractions lose nothing; every other type change stops the run
         changed = sorted(c for c in set(live) & set(new)
-                         if live[c] != new[c] and (live[c], new[c]) != ("FLOAT", "NUMBER"))
+                         if live[c] != new[c] and (live[c], new[c]) not in (("FLOAT", "NUMBER"), ("DOUBLE", "BIGINT")))
         if missing or changed:
             detail = [f"missing {missing}"] if missing else []
             detail += [f"{c}: {live[c]} -> {new[c]}" for c in changed]
@@ -269,11 +247,12 @@ def publish(cur, tables, replace, added=None):
     for table in tables:
         target = f"{DATABASE}.{SCHEMA}.{table}"
         if table not in existing:
-            cur.execute(f"create table {target} like {DATABASE}.{SCHEMA}.{staging(table)}")
+            cur.execute(f"create table {target} as select * from {DATABASE}.{SCHEMA}.{staging(table)} where false")
         for column, dtype in (added or {}).get(table, {}).items():
             cur.execute(f"alter table {target} add column {column} {dtype}")
 
-    names = {table: ", ".join(sorted(columns(cur, staging(table)))) for table in tables}
+    # quoted: play-by-play has a column called desc
+    names = {table: ", ".join(f'"{c}"' for c in sorted(columns(cur, staging(table)))) for table in tables}
     try:
         cur.execute("begin")
         for table in tables:

@@ -33,11 +33,11 @@ import teamstats
 pd.options.mode.copy_on_write = True
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("snowflake", "snapshot")
+SOURCES = ("warehouse", "snapshot")
 
 
 def _source() -> str:
-    s = os.environ.get("GRIDIRON_DATA_SOURCE", "snowflake").strip().lower()
+    s = os.environ.get("GRIDIRON_DATA_SOURCE", "warehouse").strip().lower()
     if s not in SOURCES:
         raise ValueError(f"GRIDIRON_DATA_SOURCE must be one of {SOURCES}, got {s!r}")
     return s
@@ -64,7 +64,7 @@ def _shared(df: pd.DataFrame) -> pd.DataFrame:
     return df.copy(deep=False)
 
 
-# --- snowflake ---------------------------------------------------------------------
+# --- warehouse ---------------------------------------------------------------------
 
 @st.cache_resource(show_spinner=False)
 def _connection():
@@ -76,7 +76,7 @@ def _connection():
     # db.py's own load_dotenv() resolves against the working directory; load the repo .env
     load_dotenv(REPO_ROOT / ".env")
     from db import connect
-    return connect()
+    return connect(read_only=True)
 
 
 def _should_reconnect(conn, err: Exception) -> bool:
@@ -223,7 +223,7 @@ def _from_snapshot(key: str, whole: str, only: tuple[str, str] | None = None) ->
 
 def data_version() -> str:
     """Changes when the data does: the cache key for frames derived from a dataset."""
-    if SOURCE == "snowflake":
+    if SOURCE == "warehouse":
         return ""
     m = snapshot_status().manifest
     return m["exported_at"] if m else ""
@@ -235,7 +235,7 @@ def dataset(name: str, season: int | None = None) -> pd.DataFrame | None:
     None means "not published": a predictions table never written, or a dataset newer
     than the snapshot being served. Pages say so rather than failing.
     """
-    if SOURCE == "snowflake":
+    if SOURCE == "warehouse":
         sql = queries.DATASETS[name] if season is None else queries.season_sql(name, season)
         try:
             return query(sql)

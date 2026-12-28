@@ -3,33 +3,36 @@
 A run replaces every row for its (season, as_of_week), whatever model version wrote
 them, so a new model version supersedes the old one instead of sitting beside it:
 
-  1. each table's rows go to a session temp table first (write_pandas issues DDL,
+  1. each table's rows go to a staging table first (that is DDL,
      and DDL in Snowflake commits any open transaction, so it must happen before 3)
-  2. each target table is created from its temp table's shape if it doesn't exist
+  2. each target table is created from its staging table's shape if it doesn't exist
   3. one transaction deletes the week's old rows from every table and inserts the
      new ones; any failure rolls all of it back, so the old snapshot stays whole
 """
 
 import os
 import re
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pandas as pd
-from snowflake.connector.pandas_tools import write_pandas
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "ingest"))
+from db import DATABASE, write_table  # noqa: E402  (ingest/ is a script dir, not a package)
 
 
 def _schema() -> str:
     """PREDICTIONS in production; PREDICTIONS_SCHEMA points a dev run at its own schema."""
     schema = os.environ.get("PREDICTIONS_SCHEMA", "PREDICTIONS")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", schema):
-        raise ValueError(f"PREDICTIONS_SCHEMA must be an unquoted Snowflake identifier, got {schema!r}")
+        raise ValueError(f"PREDICTIONS_SCHEMA must be an unquoted identifier, got {schema!r}")
     return schema
 
 
-DATABASE, SCHEMA = "NFL_ANALYTICS", _schema()
-KEYS = ["season", "as_of_week"]
+SCHEMA = _schema()
 
-# SQL reserved words can't be unquoted column names (write_pandas runs unquoted)
+# SQL reserved words can't be unquoted column names (Snowflake's loader runs unquoted)
 RENAMES = {"group": "position_group", "rank": "race_rank"}
 
 
@@ -53,15 +56,13 @@ def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: in
         if df is None or df.empty:
             continue
         rows = _prepare(df, season, as_of_week, model_version, run_ts)
-        write_pandas(conn, rows, table_name=f"{table}_STAGE", database=DATABASE, schema=SCHEMA,
-                     auto_create_table=True, overwrite=True, quote_identifiers=False,
-                     table_type="temp", use_logical_type=True)
+        write_table(conn, rows, SCHEMA, f"{table}_STAGE", temp=True)
         staged[table] = list(rows.columns)
 
     cur = conn.cursor()
     for table in staged:
         cur.execute(f"create table if not exists {DATABASE}.{SCHEMA}.{table} "
-                    f"like {DATABASE}.{SCHEMA}.{table}_STAGE")
+                    f"as select * from {DATABASE}.{SCHEMA}.{table}_STAGE where false")
 
     inserted = {}
     try:
@@ -76,4 +77,6 @@ def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: in
     except Exception:
         cur.execute("rollback")
         raise
+    for table in staged:
+        cur.execute(f"drop table {DATABASE}.{SCHEMA}.{table}_STAGE")
     return inserted

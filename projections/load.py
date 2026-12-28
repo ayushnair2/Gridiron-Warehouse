@@ -93,7 +93,7 @@ def _schema() -> str:
     """The schema dbt built into (DBT_SCHEMA), so a dev build is read by the models too."""
     schema = os.environ.get("DBT_SCHEMA", "ANALYTICS")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", schema):
-        raise ValueError(f"DBT_SCHEMA must be an unquoted Snowflake identifier, got {schema!r}")
+        raise ValueError(f"DBT_SCHEMA must be an unquoted identifier, got {schema!r}")
     return schema
 
 

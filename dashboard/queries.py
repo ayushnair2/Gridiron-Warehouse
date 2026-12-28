@@ -17,14 +17,14 @@ def schema() -> str:
     """The schema dbt built into (DBT_SCHEMA), so a dev build can be previewed."""
     s = os.environ.get("DBT_SCHEMA", "ANALYTICS")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", s):
-        raise ValueError(f"DBT_SCHEMA must be an unquoted Snowflake identifier, got {s!r}")
+        raise ValueError(f"DBT_SCHEMA must be an unquoted identifier, got {s!r}")
     return s
 
 
 def predictions_schema() -> str:
     s = os.environ.get("PREDICTIONS_SCHEMA", "PREDICTIONS")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", s):
-        raise ValueError(f"PREDICTIONS_SCHEMA must be an unquoted Snowflake identifier, got {s!r}")
+        raise ValueError(f"PREDICTIONS_SCHEMA must be an unquoted identifier, got {s!r}")
     return s
 
 
@@ -122,7 +122,7 @@ from {A}.FCT_SPLIT
 RECEIVER_USAGE = f"""
 -- q:receiver_usage
 select player_id, season, games_with_target, targets, receptions, receiving_yards, air_yards,
-       team_targets, team_air_yards, target_share::float as target_share, air_yards_share, depth_of_target
+       team_targets, team_air_yards, target_share::double as target_share, air_yards_share, depth_of_target
 from {A}.FCT_RECEIVER_SEASON
 order by season, player_id
 """
@@ -288,8 +288,15 @@ group by team, season
 order by season, team
 """
 
-# SCHEMA is validated above, so it is safe as a literal here
+# SCHEMA is validated above, so it is safe as a literal here. DuckDB keeps no time of change, so
+# dbt records when it built (macros/duckdb.sql)
 LAST_UPDATED = f"""
+-- q:last_updated
+select table_name, built_at as last_altered
+from information_schema.tables cross join {A}.LAST_BUILD
+where table_schema = '{SCHEMA}' and table_name in ('fct_player_game', 'fct_team_game')
+order by table_name
+""" if os.environ.get("WAREHOUSE", "duckdb").strip().lower() == "duckdb" else f"""
 -- q:last_updated
 select table_name, last_altered
 from NFL_ANALYTICS.INFORMATION_SCHEMA.TABLES
