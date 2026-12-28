@@ -996,3 +996,16 @@ a recruiter. **Next step:** fix the worst findings, a test for each, then round 
 
 **Known gaps:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in.
 Search and the Studio's own cards don't know punters or returners yet.
+
+## Paused (2026-12-28) for the move to DuckDB on feature/duckdb
+
+Snowflake is closed: nothing here may connect to it. Resume afterwards, on DuckDB only, in this order:
+1. Merge main (with DuckDB) into feature/next; the four punter and returner marts, the wider models, the graphics of the
+   week and the made-field-goal text need checking on DuckDB against ~/Desktop/gridiron-backup/snowflake-dev-2026-12-27.
+2. CI is red on one test: test_design `[home]`, a `style=` attribute in views/home.py (from the weekly graphics).
+3. next-punters: review fixes (search knows punters and returners, Compare verdicts and warnings, links from Draft,
+   Season and Matchups) were asked for and not finished. Its worktree is clean at its last commit.
+4. next-docs: a shorter README with the detail moved to docs, half written.
+5. Fan findings: Search answers "most punt return tds" with total touchdowns; Back sticks on nine pages that write
+   their defaults into the address; "will the chiefs win" doesn't link the preview; Compare's Enter key adds four seasons.
+6. Audit round 1's number check (25 random pages) was cut off by the usage limit and gave no result.
