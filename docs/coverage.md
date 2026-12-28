@@ -1,7 +1,7 @@
 # What the data covers, by season
 
 Measured from nflverse's files on 2026-12-24 (2026 through week 15), not taken from its
-documentation. The warehouse holds 1999 onward: 1,318,610 play-by-play rows.
+documentation. The warehouse holds 1999 onward: 1,318,610 play-by-play rows on that day.
 
 ## When each stat can be trusted
 
@@ -14,7 +14,8 @@ documentation. The warehouse holds 1999 onward: 1,318,610 play-by-play rows.
 | Air yards, depth of target, air-yards share | 2006 | Null in play-by-play; nflverse's player stats have **0 instead of null** | Null, and shown as "not recorded" |
 | Pass direction | 2006 | 93% recorded in 2006 (seven Kansas City home games have almost none), 97% in 2007 | Unrecorded throws are counted as "unknown" |
 | CPOE | 2006 | 92% recorded in 2006 | Null before 2006 |
-| QB hits, no-huddle | about 2006 | Zeros that mean "not recorded" | Not used |
+| QB hits | 1999-2002 and 2006 on | nflverse has zeros for 2003-2005 that mean "not recorded" | Null for those seasons ([datasets.md](datasets.md#stats-that-start-later-than-the-data)) |
+| No-huddle | about 2006 | Zeros that mean "not recorded" | Not used |
 
 Other things that differ in old seasons:
 
@@ -41,7 +42,7 @@ Other things that differ in old seasons:
 - Two placeholder ids in nflverse's player stats (`0`, 42 rows; `XX-0000001`, 1 row) are
   shared by different people and left out of the comparison below.
 
-Defensive, kicking, injury and draft data: when each stat starts and how the totals were checked
+Defensive, kicking, punting, return, injury and draft data: when each stat starts and how the totals were checked
 is in [datasets.md](datasets.md).
 
 ## Coverage and parity by season
@@ -89,4 +90,5 @@ last receiver, so the yards of a player in the middle can't be credited. The oth
 (2015_12_OAK_TEN, 12 yards) is a disagreement between nflverse's two sources. The last two
 of the 93 are one play in 2004_14_NO_DAL, where a receiver threw a second, illegal pass and
 play-by-play names that player as the passer of the quarterback's 14 yards. A dbt test
-checks the other six stats for every player and season on every run.
+checks the other six stats for every player and season on every run and lets only that play
+through. Receiving yards aren't tested; the table above measures them.
