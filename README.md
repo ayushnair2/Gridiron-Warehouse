@@ -73,14 +73,14 @@ flowchart LR
 
 | Step, on GitHub's free runner (4 CPUs, 16 GB) | Time |
 |---|---|
-| Load nine datasets, 1999 to now | 1 min 56 s |
-| Build and test the dbt project | 18 s |
-| Retrain and backtest the models | 1 min 42 s |
-| Export | 4 s |
-| **Whole job, image build included** | **4 min 47 s** |
+| Load nine datasets, 1999 to now | 2 min 13 s |
+| Build and test the dbt project | 25 s |
+| Retrain and backtest the models | 2 min 13 s |
+| Export | 5 s |
+| **Whole run, image build and publishing included** | **7 min 4 s** |
 
-Measured on December 28, 2026, before the newest models and pages. Memory peaked at 5.9 GB. On
-Snowflake the job took about 7 minutes and loaded two seasons.
+The first live run on DuckDB, December 28, 2026, before the newest models and pages. Memory peaked at
+6.0 GB. The last run on Snowflake took 6 min 54 s: about the same time, now for no money.
 
 ### Two databases
 
@@ -94,8 +94,8 @@ Snowflake the job took about 7 minutes and loaded two seasons.
   last files Snowflake produced, except where nflverse itself had changed (an injury report and two
   stadium roofs). Decimals agree to rounding: Snowflake divides whole numbers to six places, DuckDB to
   about fifteen.
-- **The Snowflake code is kept** because the project was built on it. CI still checks that it compiles,
-  but nothing has run on it since the account closed.
+- **The Snowflake code is kept** because the project was built on it. CI still checks that dbt can parse
+  it, not that the SQL runs, and nothing has run on it since the account closed.
 
 The loading and publishing steps, the move and the problems met on the way are in
 [docs/engineering.md](docs/engineering.md).
@@ -136,7 +136,7 @@ How each model works, with every table, is in [docs/projections.md](docs/project
 
 ## Data model
 
-Nine staging views fix each source's faults, so nothing downstream has to know about them. The
+Nine staging views fix most of each source's faults. Relocated teams' codes are mapped in the marts. The
 marts below answer questions. Each has one stated grain (what one row stands for) and a test that its
 key is unique. Row counts are from a DuckDB build of December 28, 2026, through 15 of the 16 games of
 week 16. Most grow every week of the season.
@@ -178,7 +178,7 @@ Scope, definitions and edge cases are in
   player-games since 2018, and **kicks** must fit the official final scores.
 - **"Not recorded" is never zero.** nflverse stores 0 for stats nobody counted yet. Those become
   null in staging, and pages say so.
-- **1,640 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
+- **1650 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
   and check that no model input changes, make the ingest fail part-way, and draw every page.
 
 The full list is in [docs/engineering.md](docs/engineering.md#tests).

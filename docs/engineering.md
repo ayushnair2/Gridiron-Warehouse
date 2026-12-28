@@ -96,8 +96,8 @@ by table on the same games:
 data, going back to yesterday's table (time travel), and roles that limit who sees what. DuckDB lets one
 program write at a time. None of these mattered for one weekly job.
 
-**The Snowflake target can no longer be tested.** CI still checks that it compiles (`dbt parse`), and nothing
-has run on it since. To use it, set `WAREHOUSE=snowflake`, with `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`,
+**The Snowflake target can no longer be tested.** CI still checks that dbt can parse the project for it, which
+says nothing about whether the SQL runs, and nothing has run on it since. To use it, set `WAREHOUSE=snowflake`, with `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`,
 `SNOWFLAKE_PRIVATE_KEY_PATH`, `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE` and
 `SNOWFLAKE_SCHEMA` (`RAW`) in `.env`, and `DBT_SCHEMA` for where dbt builds.
 
@@ -190,7 +190,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-### pytest: 1,640 tests, on every push
+### pytest: 1650 tests, on every push
 
 They cover the modelling code, the ingest, the dashboard and the public snapshot, with no account
 needed:
@@ -398,16 +398,13 @@ crew and re-scored during the week. Of the longest passing, rushing and receivin
 defender's games are the ones with a recorded stat, because there are no snap counts to show
 the others.
 
-**The Back button doesn't undo a filter.** Pressing it after changing an input changes the
-address but not the page: Streamlit doesn't rerun for that. Back from another page works.
-
 **Expected games don't know about injuries.** They are judged from games already missed, so a
 player on injured reserve and one due back next week look alike. Quarterback totals run a
 little low (28 yards on average). The per-game figures leave out players who never played
 again, and the award models still assume every remaining game is played.
 
-**The Snowflake target can't be tested**, because the account is closed. CI checks only that it
-compiles.
+**The Snowflake target can't be tested**, because the account is closed. CI checks only that
+dbt can parse the project.
 
 **The game model knows only results, EPA, home field and rest.** Injuries, the starting quarterback
 and the weather aren't in it, and the closing betting line was better in all ten test seasons.

@@ -30,8 +30,8 @@ needs no password and costs nothing to host.
 Snowflake, a cloud database, until December 2026. [Section 4](#4-the-move-from-snowflake-to-duckdb) says why it
 moved and how that was checked.
 
-**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 21 pages. A full run took under five minutes
-on GitHub's free machine (4 min 47 s, measured before the newest models and pages were added).
+**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 21 pages. A full run takes about seven minutes
+on GitHub's free machine, publishing included.
 
 ## 2. Follow one number from nflverse to a page
 
@@ -39,11 +39,11 @@ Take **Joe Burrow's 4,918 passing yards in 2024**.
 
 1. **nflverse** publishes one file of plays per season. Each row is a play, with 372 columns.
    Among them: who threw it, how many yards it gained, and EPA.
-2. **Ingest** downloads the file and writes it to a temporary table, `RAW.PBP__LOADING`. Row counts and
-   column types are checked. Then one database transaction moves the rows into `RAW.PBP`. If anything
+2. **Ingest** downloads the file and writes it to a temporary table, `RAW.PBP__LOADING`. Row counts are
+   checked, and so are the columns and types that staging reads (`ingest/columns.json`). Then one database transaction moves the rows into `RAW.PBP`. If anything
    fails, the transaction is undone and the run stops.
-3. **Staging** (`stg_pbp`) is a view that keeps the 65 columns the project uses and fixes known faults
-   in the source, so no later table has to know about them.
+3. **Staging** (`stg_pbp`) is a view that keeps the 67 columns the project uses and fixes known faults
+   in the source, so later tables rarely have to know about them.
 4. **The mart** `fct_player_game` adds plays up to one row per player per game. Passing, rushing and
    receiving are added up separately and then joined, because one player can do all three. The join
    must be a *full outer* join: a running back with no passes still needs a row.
@@ -163,8 +163,8 @@ GitHub already provides, with no account and no secrets.
 setting, going back to an earlier version of a table (*time travel*), and roles that limit who sees what. DuckDB lets
 only one program write at a time. A company with analysts sharing live data would miss all four.
 
-**Be exact about the present.** The Snowflake code is still there and automatic checks confirm that it compiles, but nobody
-can run it now. Say "it ran on Snowflake until December 2026", never "it runs on both".
+**Be exact about the present.** The Snowflake code is still there and automatic checks confirm that dbt can read it, but nobody
+can run it now, so nobody can say the SQL still works there. Say "it ran on Snowflake until December 2026", never "it runs on both".
 
 ## 5. Every model in plain English
 
@@ -372,7 +372,7 @@ Say these before the interviewer finds them.
     On Snowflake it was the smallest warehouse for a few minutes a week.
 14. **How would it scale to 100 times the data?** First, load only changed seasons again instead of rebuilding, and make the
     big tables incremental, which means dbt adds to them instead of rebuilding them. One bigger machine goes a long way with DuckDB. When
-    several people need the data at once, move back to a shared warehouse; the SQL already compiles for Snowflake.
+    several people need the data at once, move back to a shared warehouse; the models were written for Snowflake first and kept portable.
 
 **dbt and modelling**
 
@@ -419,7 +419,7 @@ Say these before the interviewer finds them.
 **The site**
 
 28. **Why Streamlit?** The whole project is Python and SQL, and the subject is the data. The price is limited control: each click reruns the
-    page, and the Back button doesn't undo a filter.
+    page, and making the Back button work took a small script.
 29. **How does it run in 600 MB?** One shared copy of each table for all visitors, repeated text stored as codes, old seasons
     loaded only when asked for, and freed memory handed back.
 30. **How do you publish new data without breaking a visitor's page?** Files are named by their content, uploaded first, and the list
@@ -439,10 +439,12 @@ Say these before the interviewer finds them.
 34. **What broke?** Four things, some without any error message: whole numbers stored in 8 bits overflowed on a page, `::float` meant
     32 bits instead of 64, a column called `desc` clashed with an SQL word, and averages changed in the last digit with
     row order.
-35. **Can I run it on Snowflake?** The setting is there and the project compiles for it, but it hasn't run there since the
+35. **Can I run it on Snowflake?** The setting is there and dbt can still parse the project for it, but nothing has run there since the
     account closed. I would test it again before trusting it.
 36. **What happens to history if the warehouse is thrown away?** Football data comes back from nflverse each week. Past predictions
-    can't, so they travel in the published release and are loaded before new ones are added.
+    can't, so they travel in the published release and are loaded before new ones are added. If a week runs twice,
+    the second run replaces the first, but a forecast for a game played in between is kept. If the history is missing or shorter
+    than before, the run stops instead of publishing over it.
 
 **The bigger question**
 
@@ -454,6 +456,7 @@ Say these before the interviewer finds them.
     - Tests compare totals with other sources instead of only checking that keys are unique
       (`assert_kicks_match_final_scores`).
     - Every model is published with the simple rule that beats it or nearly does.
-    - A failure at any step leaves the site on last week's data (`snapshot/publish.py`).
+    - A failed test or load leaves the site on last week's data (`snapshot/publish.py`). The weekly graphics are the one
+      exception: if they fail, the rest is still published.
 
     Use only the examples you can explain without notes.

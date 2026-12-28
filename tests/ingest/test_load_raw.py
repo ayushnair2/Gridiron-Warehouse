@@ -249,9 +249,27 @@ def test_new_columns_are_allowed():
     assert load_raw.check_columns(cur, ["PBP"]) == {"PBP": {"NEW_COL": "TEXT"}}
 
 
-def test_first_load_has_nothing_to_compare():
-    cur = FakeCursor(cols={"PBP__LOADING": LIVE})
-    load_raw.check_columns(cur, ["PBP"])
+def test_an_empty_warehouse_is_held_against_the_columns_staging_reads(monkeypatch):
+    # the weekly runner's warehouse starts empty, so there is no live table to compare with
+    monkeypatch.setenv("WAREHOUSE", "duckdb")
+    monkeypatch.setattr(load_raw, "EXPECTED", {"PBP": {"game_id": "VARCHAR", "epa": "DOUBLE"}})
+    def staged(**cols):
+        return load_raw.check_columns(FakeCursor(cols={"PBP__LOADING": cols}), ["PBP"])
+    staged(game_id="VARCHAR", epa="DOUBLE", brand_new="VARCHAR")
+    staged(game_id="VARCHAR", epa="BIGINT")  # a season of whole numbers
+    with pytest.raises(RuntimeError, match="missing \\['epa'\\]"):
+        staged(game_id="VARCHAR")
+    with pytest.raises(RuntimeError, match="game_id: VARCHAR -> BIGINT"):
+        staged(game_id="BIGINT", epa="DOUBLE")
+
+
+def test_the_expected_columns_cover_every_column_staging_selects():
+    import re
+    root = Path(__file__).resolve().parents[2] / "dbt/gridiron/models/staging"
+    assert set(load_raw.EXPECTED) == set(load_raw.TABLES)
+    pbp = re.sub(r"--.*", "", (root / "stg_pbp.sql").read_text())
+    plain = re.findall(r"^    (\w+),$", pbp, re.M)
+    assert len(plain) > 30 and not set(plain) - set(load_raw.EXPECTED["PBP"])
 
 
 # --- the same rules on a real database ----------------------------------------------------
@@ -262,6 +280,7 @@ def conn(tmp_path, monkeypatch):
     import db
     monkeypatch.setenv("WAREHOUSE", "duckdb")
     monkeypatch.setenv("DUCKDB_PATH", str(tmp_path / "nfl_analytics.duckdb"))
+    monkeypatch.setattr(load_raw, "EXPECTED", {"PBP": {"season": "BIGINT"}})
     c = db.connect()
     yield c
     c.close()

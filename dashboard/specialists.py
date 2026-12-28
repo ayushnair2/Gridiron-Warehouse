@@ -137,6 +137,7 @@ def _leaderboard(k: Kind, seasons: pd.DataFrame) -> None:
     with top:
         ui.page(k.title, k.lead, f"<b>{season}</b> regular season · <b>{len(table)}</b> {names} shown · percentiles compare with "
                 f"the <b>{len(ref)}</b> qualified ({rule})")
+    unranked = len(listed) - len(table)
     if table.empty:
         ui.note(f"No {names} match" + (f" with at least {defence.minimum_text(sort)}." if defence.minimum_text(sort) else
                 ". Choose Everyone, or another team."))
@@ -166,6 +167,8 @@ def _leaderboard(k: Kind, seasons: pd.DataFrame) -> None:
              swatches=pd.Series({p: ui.team_swatch(t, info) for p, t in table["team"].items()}), phone_rows=15)
     for note in k.board_notes(f"**Qualified** = {rule}, {len(ref)} {names} in {season}.", who == "Everyone"):
         ui.note(note)
+    if unranked:
+        ui.note(f"**{unranked} more** had fewer than {defence.minimum_text(sort)}, too little to rank by {defence.lower(sort)}. Sort by a total to see them.")
     q = finder.Query(who=k.who, level="season", sort=sort.key if sort.key in finder.WHO[k.who].stats else "", descending=sort.better >= 0)
     ui.note(f"[The same list for every season since 1999]({q.url()[1:]}) in the Stat Finder.")
 

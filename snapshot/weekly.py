@@ -268,12 +268,17 @@ def comeback(wk: Week) -> Pick | None:
         agree("the margin", score[0] - score[1], this["HOME_SCORE"].iloc[-1] - this["AWAY_SCORE"].iloc[-1], "the last play")
         x = wk.raw["games"]
         margin = dict(zip(x["GAME_ID"], (x["HOME_SCORE"] - x["AWAY_SCORE"]).where(x["SEASON_TYPE"] == wk.type, 0)))
-        low = {}
+        low = {}  # the winner's lowest chance in each game
         for season in sorted(x["SEASON"].unique()):
-            for i, chance in (d.groupby("GAME_ID")["HOME_WP"] if (d := wk.file(f"game_plays/{season}")) is not None else ()):
-                if m := margin.get(i, 0):
-                    low[i] = round(float(chance.min() if m > 0 else 1 - chance.max()), 4)
-        return recount((((x.SEASON, x.WEEK), low[x.GAME_ID]) for x in x.itertuples() if x.GAME_ID in low), v, up=False)
+            plays = wk.file(f"game_plays/{season}")
+            if plays is None:
+                continue
+            for game, chance in plays.groupby("GAME_ID")["HOME_WP"]:
+                if margin.get(game, 0) > 0:
+                    low[game] = round(float(chance.min()), 4)
+                elif margin.get(game, 0) < 0:
+                    low[game] = round(float(1 - chance.max()), 4)
+        return recount((((r.SEASON, r.WEEK), low[r.GAME_ID]) for r in x.itertuples() if r.GAME_ID in low), v, up=False)
     winners = f"{p.n:,} {wk.games_word} winners since 1999"
     return Pick("comeback", f"The {wk.nick(won)} beat the {wk.nick(lost)} from an estimated win chance of {f'{v:.1%}' if v >= 0.001 else 'under 0.1%'}",
                 f"{wk.label} · " + (f"only {p.rank - 1:,} of {winners} came back from a lower chance" if p.rank > 1 else

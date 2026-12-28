@@ -351,6 +351,20 @@ def test_publish_uploads_data_then_switches_the_manifest_then_prunes(tmp_path):
     assert sorted(rel.assets_) == sorted(["manifest.json"] + [f"{n}.{t}.parquet" for n in "ab" for t in ("22", "23")])
 
 
+def test_a_release_never_trades_its_history_for_a_shorter_one(tmp_path):
+    def export(folder, weeks):
+        m = _release(tmp_path / folder, "21", {"a": [weeks], "history/T": list(range(weeks))})
+        m["files"]["history/T"]["weeks"] = weeks
+        (tmp_path / folder / "manifest.json").write_text(json.dumps(m))
+        return tmp_path / folder
+    rel = FakeRelease()
+    publish.publish(export("two", 2), rel)
+    with pytest.raises(ValueError, match="fewer weeks"):
+        publish.publish(export("one", 1), rel)
+    assert _live(rel)["history/T"] == [0, 1]
+    publish.publish(export("again", 2), rel)  # the same week once more is fine
+
+
 @pytest.mark.parametrize("fail_on", [("upload", "b.22.parquet"), ("upload", "manifest.next.json"),
                                      ("delete", "manifest.json")])
 def test_a_failed_publish_leaves_last_week_whole(tmp_path, fail_on):
