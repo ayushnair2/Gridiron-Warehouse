@@ -5,16 +5,20 @@
 
 An ELT pipeline and modeling layer over nflverse play-by-play data, from 1999, the first
 season nflverse has it for, through the current one, refreshed weekly. Python pulls nine
-nflverse datasets into Snowflake, dbt builds staging views and analytics marts on top of
+nflverse datasets into the warehouse, dbt builds staging views and analytics marts on top of
 them, regression models project each player's rest of season and score the AP award
 races, an Airflow DAG runs the chain on a weekly GitHub Actions schedule, and a Streamlit
-dashboard reads the results, either from Snowflake or from a weekly parquet snapshot that
-the pipeline publishes so the dashboard can be hosted with no database credentials.
+dashboard reads the results from a weekly parquet snapshot that the pipeline publishes, so it
+can be hosted with no database credentials.
+
+**The warehouse was built and run on Snowflake.** Since December 28, 2026 the scheduled pipeline
+runs on DuckDB, inside the GitHub Actions runner, so it costs nothing and needs no account. The
+dbt models, tests and queries are one set for both databases; see [Two databases](#two-databases).
 
 The raw tables hold 2.46M rows: 1,319,308 of play-by-play, 491,408 of player stats
 (offence, defence and kicking), 369,732 of snap counts, 95,957 of injury reports, 69,589 of
 rosters, 68,682 of coverage and pressure stats, 26,514 players, 12,927 draft picks back to
-1980 and 7,548 games. Row counts in this file are from the production run of December 26,
+1980 and 7,548 games. Row counts in this file are from the last Snowflake run, on December 26,
 2026 (2026 through week 15 and part of week 16), model results as of week 15.
 
 | Home | Player | Teams |
@@ -37,12 +41,12 @@ flowchart LR
         T1[ingest] --> T2[dbt_build] --> T3[project] --> T4[export]
     end
     NV[nflverse<br/>via nflreadpy] --> T1
-    T1 --> RAW[(Snowflake RAW<br/>9 source tables)]
+    T1 --> RAW[(RAW<br/>9 source tables)]
     RAW --> T2
-    T2 --> MARTS[(Snowflake ANALYTICS<br/>staging views, facts,<br/>dims, seeds)]
+    T2 --> MARTS[(ANALYTICS<br/>staging views, facts,<br/>dims, seeds)]
     MARTS --> T3
-    T3 --> PRED[(Snowflake PREDICTIONS<br/>projections, award odds,<br/>backtest results)]
-    MARTS --> APP[Streamlit dashboard<br/>snowflake mode]
+    T3 --> PRED[(PREDICTIONS<br/>projections, award odds,<br/>backtest results)]
+    MARTS --> APP[Streamlit dashboard<br/>local, from the warehouse]
     PRED --> APP
     MARTS --> T4
     PRED --> T4
@@ -63,13 +67,13 @@ test passed, so the models never train on marts that failed a test.
 dashboard's queries ([dashboard/queries.py](dashboard/queries.py), the only copy of
 them) and writes the results to parquet, plus a manifest with the export time, the
 season and week the data runs through, row counts, sha256 hashes and the model versions
-in PREDICTIONS. A separate `publish` job, the only one in the workflow allowed to write,
+in PREDICTIONS. It also writes the whole of each predictions table under `history/`. A separate `publish` job, the only one in the workflow allowed to write,
 uploads them to one GitHub Release, `data-latest`.
 
 The four large datasets (player games, plays, situational splits and passing zones) are
 written one file per season. Every file is named by a hash of its content, so a season
-that hasn't changed keeps its name and isn't uploaded again. The export is 131 files and
-41.1 MB. The app downloads the manifest and the 14 files every visit needs (1.71 MB) at
+that hasn't changed keeps its name and isn't uploaded again. The export is 137 files and
+41.3 MB. The app downloads the manifest and the 14 files every visit needs (1.72 MB) at
 startup, and fetches the rest when a page first asks for them.
 
 New data files go up first; the manifest goes up last and is renamed into place, and only
@@ -78,42 +82,51 @@ every file against the hash in its manifest, at startup or on first use, and swi
 a new manifest only once all its startup files verify. An interrupted upload or download
 leaves the app on the previous set, never a mix of two exports.
 
-### Loading 28 seasons
+### Two databases
 
-A finished season rarely changes, so a weekly run downloads only the current and previous
-seasons, plus any season a raw table is missing. That last rule makes the first run a
-backfill with no special case, and it works per table: adding snap counts backfilled snap
-counts, not 28 seasons of play-by-play.
+`WAREHOUSE` picks the database for every step: `duckdb` (the default) or `snowflake`.
+
+- **One set of SQL.** Both hold the same schemas and table names under `NFL_ANALYTICS`. Four small
+  functions Snowflake has and DuckDB lacks are defined in DuckDB when dbt starts
+  ([macros/duckdb.sql](dbt/gridiron/macros/duckdb.sql)), and three macros cover the places where the
+  syntax differs: turning named values into rows, joining text in order, and reading a list.
+- **One connection.** [ingest/db.py](ingest/db.py) opens either and answers the same calls, so the
+  ingest, the models and the export don't know which they got.
+- **Checked against each other.** The DuckDB build was compared with the last files Snowflake
+  produced, table by table on the same games. Every row, key, count, text and date matched except
+  where nflverse itself had changed (an injury report and two stadium roofs). Decimals agree to rounding: Snowflake
+  divides whole numbers to six places, DuckDB to about fifteen.
+- **The Snowflake target can no longer be tested.** The account is closed. The code is kept because the
+  project was built on it, and CI still checks that it compiles, but nothing has run on it since.
+
+### A warehouse that starts empty
+
+Each run builds the whole warehouse from nflverse on the runner and throws it away, which is quick
+because DuckDB sits next to the data.
+
+| Step, on GitHub's free runner (4 CPUs, 16 GB) | Time |
+|---|---|
+| Load nine datasets, 1999 to now | 1 min 56 s |
+| Build and test the dbt project | 18 s |
+| Retrain and backtest the models | 1 min 42 s |
+| Export | 4 s |
+| **Whole job, image build included** | **4 min 47 s** |
+
+Memory peaked at 5.9 GB. On Snowflake the same job took about 7 minutes and loaded two seasons.
+
+One thing can't be rebuilt from nflverse: what the models said in earlier weeks. The export
+therefore publishes every prediction snapshot so far, and [snapshot/history.py](snapshot/history.py) loads them
+back before the next week is added. If the release can't be read the run stops, rather than
+publish a history with weeks missing.
 
 Every source loads into a `__LOADING` table first. Once all nine have loaded, the run
-checks that row counts match what was written, that no finished season in the batch came
+checks that row counts match what was written, that no finished season came
 back empty, and that no column the live table has was dropped or retyped. Then one
-transaction deletes the loaded seasons from the seven season tables, empties `PLAYERS` and
-`DRAFT_PICKS` (which have none), and inserts the new rows. Snap counts, coverage stats and
+transaction deletes the loaded seasons and inserts the new rows, and a failure at any point rolls
+back. On a warehouse that is kept, such as the local one, a run downloads only the current and previous
+seasons plus any season a table is missing. Snap counts, coverage stats and
 injury reports come out some days after the games, so a season that has just started may be
-missing from them; the table then keeps what it has. DDL commits an open transaction in
-Snowflake, so creating a table or adding a new source column happens before it starts. A
-failure at any point rolls back and leaves the rows in `RAW` as they were.
-
-| Load | Time (laptop, home internet) |
-|---|---|
-| Weekly: current and previous season | 82 s |
-| All 28 seasons, first load | 12m39s |
-| All 28 seasons, full refresh | 11m33s |
-
-`dbt build` then takes about 25 s for its 148 nodes. The four newer sources add nothing measurable to a
-weekly run. A full refresh and an incremental load gave
-identical tables, comparing the five original raw tables and their marts and seeds value by value
-(floats to 9 decimals), except betting odds on unplayed games that moved between the
-downloads.
-
-nflverse does revise old seasons now and then, and the weekly run won't see it. A full
-refresh reloads everything since 1999:
-
-```bash
-gh workflow run weekly-pipeline.yml -f full_refresh=true   # on GitHub Actions
-uv run python ingest/load_raw.py --full-refresh            # locally
-```
+missing from them; the table then keeps what it has.
 
 ## Data model
 
@@ -327,8 +340,8 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-1,444 pytest tests cover the modeling code, the ingest, the dashboard and the public
-snapshot, with no Snowflake needed:
+1,456 pytest tests cover the modeling code, the ingest, the dashboard and the public
+snapshot, with no account needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
   season; award validation holds the scored season out.
@@ -350,8 +363,7 @@ snapshot, with no Snowflake needed:
   out-of-scope questions and injection attempts. Page tests check that answers are
   escaped and that no executed SQL contains the user's text.
 - **Dashboard:** Streamlit's AppTest renders all nineteen pages against a fake database
-  (which the tests prove is the only one reached: they pass with Snowflake credentials
-  set to an unreachable account). Cases: no predictions yet, any other database error
+  (the only one it can reach). Cases: no predictions yet, any other database error
   surfacing instead of reading as "no data", an empty explorer result, a player with one
   game, a traded player, two players with the same name, an unknown id in the URL, a
   season before 2006, a game without play-by-play, and a snapshot older than a page.
@@ -359,7 +371,7 @@ snapshot, with no Snowflake needed:
   overlapping; rows, ranks and ties equal values recomputed from the source rows; edited and
   hostile titles change no number; and page buttons draw the rows their page shows.
 - **Snapshot:** the fake warehouse is exported with the pipeline's own export code, and
-  page views and search questions must render identically from Snowflake and from
+  page views and search questions must render identically from the warehouse and from
   the export, with no query run in snapshot mode. A fresh interpreter loads every
   dataset in snapshot mode and imports neither the connector, `db` nor `dotenv`. A file
   that fails its hash or is missing keeps the old set, lazy files are verified on first
@@ -373,7 +385,7 @@ snapshot, with no Snowflake needed:
   would give a different answer).
 
 `.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
-and no Snowflake connection.
+and no database connection. It parses the project for both databases.
 
 ## Findings
 
@@ -494,9 +506,9 @@ counts for those teams came out as zero.
 
 ## Dashboard
 
-`uv run streamlit run dashboard/app.py` reads Snowflake (set `DBT_SCHEMA` to preview
+`uv run streamlit run dashboard/app.py` reads the local warehouse (set `DBT_SCHEMA` to preview
 another dbt build). With `GRIDIRON_DATA_SOURCE=snapshot` it reads the published release
-instead, and never imports the Snowflake connector or reads `.env`;
+instead, and never opens a database or reads `.env`;
 [dashboard/public_app.py](dashboard/public_app.py) is that mode with nothing to set, and
 [dashboard/requirements.txt](dashboard/requirements.txt) is its dependency list (the
 root `requirements.txt` belongs to the Airflow image). Both modes load the same datasets
@@ -610,10 +622,6 @@ name no receiver, which lifts catch rates a little.
 the team the player last played for (released and signed elsewhere without appearing).
 The header leaves the number out rather than show the other team's.
 
-**A weekly run doesn't see revisions to older seasons.** It reloads only the current and
-previous ones, so a correction nflverse makes further back waits for a full refresh,
-which nothing schedules.
-
 **`dbt build` protects only what is downstream of a failed test.** The model whose
 test fails has already been rebuilt by the time its test runs, so it holds the bad
 data; only its dependents are spared. A write-audit-publish pattern — build into a
@@ -653,83 +661,57 @@ until it was re-enabled.
 
 ## Running locally
 
-Prerequisites: Python 3.13, [uv](https://docs.astral.sh/uv/), a Snowflake account
-with key-pair auth configured, Docker, and the
-[Astro CLI](https://www.astronomer.io/docs/astro/cli/overview) for the Airflow
-parts.
+Prerequisites: Python 3.13 and [uv](https://docs.astral.sh/uv/). Docker and the
+[Astro CLI](https://www.astronomer.io/docs/astro/cli/overview) only for the Airflow parts. No account
+and no secrets.
 
 ```bash
 uv sync
-```
 
-Credentials come from two files at the repo root, neither committed:
-
-- **`.env`** — used by the ingest script, local dbt runs, the models and the
-  dashboard. `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PRIVATE_KEY_PATH`,
-  `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, `SNOWFLAKE_SCHEMA`.
-- **`.env.airflow`** — the same seven variables for the containers, with
-  `SNOWFLAKE_PRIVATE_KEY_PATH` pointing at the in-container mount
-  (`/usr/local/airflow/keys/nfl_rsa_key.p8`) instead of the host path, plus
-  `DBT_SCHEMA=ANALYTICS`.
-
-The split exists because the key lives at a different path inside the container, and
-because dbt's target schema must not follow the ingest layer's.
-
-```bash
-# load RAW: every season since 1999 the first time (about 12 minutes), then the current
-# and previous seasons
+# load RAW into data/nfl_analytics.duckdb: every season the first time (about 2 minutes), then the
+# current and previous ones
 uv run python ingest/load_raw.py
 
-# build and test the models (needs the .env vars exported)
+# build and test the models
 cd dbt/gridiron && uv run dbt deps && uv run dbt build && cd ../..
 
-# backtest, project the current season, and publish to PREDICTIONS
+# bring back published prediction snapshots, then backtest, project and add this week's
+uv run python snapshot/history.py
 uv run python -m projections.run --write
 
-# tests (no Snowflake needed)
+# tests
 uv run pytest
 
-# Airflow, from the repo root — the --env flag is required
-astro dev start --env .env.airflow
-
-# dashboard, from Snowflake
+# dashboard, from the local warehouse
 uv run streamlit run dashboard/app.py
 
-# dashboard, from the published snapshot: no .env, no Snowflake
+# dashboard, from the published snapshot
 GRIDIRON_DATA_SOURCE=snapshot uv run streamlit run dashboard/app.py
 ```
 
-To work against development schemas, set `SNOWFLAKE_SCHEMA`, `DBT_SCHEMA` and
-`PREDICTIONS_SCHEMA` (for example `RAW_DEV`, `ANALYTICS_DEV`, `PREDICTIONS_DEV`); every
-step reads them.
+DuckDB lets one program write at a time, so close the dashboard before a load. `DUCKDB_PATH` points
+every step at another file, for trying things out; its name must stay `nfl_analytics.duckdb`, because
+DuckDB names a database after its file.
 
-To iterate on the models without hitting Snowflake, cache the inputs once with
+To iterate on the models alone, cache the inputs once with
 `uv run python -c "from projections import load; load.cache('data/projections')"` and
 set `PROJECTIONS_DATA_DIR=data/projections`.
 
-The Airflow UI is at `http://localhost:8080`; the DAG is `gridiron_pipeline`. Keep
-it paused in the local stack — the weekly run comes from GitHub Actions, and an
-unpaused local copy would run the pipeline a second time.
+`astro dev start` runs Airflow locally at `http://localhost:8080`; the DAG is `gridiron_pipeline`. Keep
+it paused there: the weekly run comes from GitHub Actions.
+
+To use Snowflake instead, set `WAREHOUSE=snowflake` with `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`,
+`SNOWFLAKE_PRIVATE_KEY_PATH`, `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE` and
+`SNOWFLAKE_SCHEMA` (`RAW`) in `.env`, and `DBT_SCHEMA` for where dbt builds. It ran the pipeline until December
+2026 and can't be tested any more.
 
 ### GitHub Actions
 
 `.github/workflows/weekly-pipeline.yml` runs the DAG every Tuesday at 13:00 UTC
-(`0 13 * * 2`), or on demand. It needs three repository secrets under
-**Settings → Secrets and variables → Actions**:
-
-- `SNOWFLAKE_ACCOUNT`
-- `SNOWFLAKE_USER`
-- `SNOWFLAKE_PRIVATE_KEY` — the full contents of the private key file
-
-The role, warehouse, database and both schemas are plain values in the workflow. The
+(`0 13 * * 2`), or on demand with `gh workflow run weekly-pipeline.yml`. It needs no secrets. The
 workflow's token is read-only except in the `publish` job, which gets `contents: write`
 to replace the files on the `data-latest` release and runs only if the pipeline job
-succeeded. To run it on demand:
-
-```bash
-gh workflow run weekly-pipeline.yml                        # as the schedule does
-gh workflow run weekly-pipeline.yml -f full_refresh=true   # every season since 1999
-```
+succeeded.
 
 ### Hosting the public dashboard
 
