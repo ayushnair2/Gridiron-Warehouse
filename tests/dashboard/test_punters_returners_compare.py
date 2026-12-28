@@ -86,7 +86,9 @@ def test_punters_leaderboard(run_app):  # noqa: F811
     assert board.index("Al Coffin") < board.index("Boomer Legg") and "42.0 75" in board and "41.4 25" in board
     assert "2.5 punts per team game" in _words(at) and "Highest" not in _pane(at, "Leaderboard")
     assert "studio?src=punters&amp;season=2026&amp;by=net_avg" in _html(at)
-    assert at.query_params["by"] == ["net_avg"] and "group" not in at.query_params
+    assert not at.query_params, "opening a page doesn't rewrite its address"
+    at.selectbox(key="punters_by_P").set_value("punt_avg").run()
+    assert {k: v[0] for k, v in at.query_params.items()} == {"season": "2026", "by": "punt_avg"}
 
 
 def test_punter_page(run_app):  # noqa: F811
@@ -105,13 +107,13 @@ def test_punter_page(run_app):  # noqa: F811
 
 def test_returners_are_ranked_by_kind_and_open_on_the_job_they_do(run_app):  # noqa: F811
     at = run_app(RETURNERS)
-    assert not _errors(at) and at.query_params["group"] == ["PR"] and "Zip Dash" in _pane(at, "Leaderboard")
+    assert not _errors(at) and at.segmented_control(key="returners_group").value == "PR" and "Zip Dash" in _pane(at, "Leaderboard")
     at = run_app(RETURNERS, {"group": "KR"})
     assert "No kickoff returners match" in _words(at)  # three kickoffs in 14 games is below the bar
     at = run_app(RETURNERS, {"group": "KR", "who": "everyone", "by": "kickoff_return_yards"})
     assert "Zip Dash" in _pane(at, "Leaderboard") and "90" in _pane(at, "Leaderboard")
     at = run_app(RETURNERS, {"player": RETURNER})
-    assert not _errors(at) and at.query_params["group"] == ["PR"]
+    assert not _errors(at) and at.segmented_control(key=f"returners_kind_{RETURNER}_2026").value == "PR"
     words = _words(at)
     assert "Punt return average 12.5 1st of 1 punt returners" in words and "Punt return TDs 1 1st" in words  # 350 on 28
     at = run_app(RETURNERS, {"player": RETURNER, "group": "KR"})
@@ -149,7 +151,7 @@ def test_games_are_the_ones_with_that_kind_of_return(run_app):  # noqa: F811
 @pytest.mark.parametrize("params", [{"season": "²026", "group": "<b>", "by": "nope", "team": "XX"}, {"player": "<script>alert(1)</script>"}])
 def test_bad_addresses_fall_back_to_the_leaderboard(run_app, page, params):  # noqa: F811
     at = run_app(page, params)
-    assert not _errors(at) and _pane(at, "Leaderboard") and at.query_params["season"] == ["2026"]
+    assert not _errors(at) and _pane(at, "Leaderboard") and at.selectbox(key=f"{page[6:-3]}_season").value == 2026
     assert "<script>alert" not in _html(at) + " ".join(w.value for w in at.warning)
 
 
@@ -188,7 +190,7 @@ def test_compare_reads_a_shared_link(run_app, pos, keys, verdict, trend):  # noq
         assert verdict in _words(at)
     assert _html(at).count('class="gw-peers') == 2
     assert "src=compare" not in _html(at), "the Studio only compares the offence"
-    assert "p" in run_app(COMPARE, {"p": keys}).query_params and run_app(COMPARE, {"p": keys}).query_params["pos"] == [pos]
+    assert run_app(COMPARE, {"p": keys}).selectbox(key="cmp_pos").value == pos
 
 
 def test_a_missing_number_never_decides_a_row(run_app):  # noqa: F811
@@ -208,14 +210,14 @@ def test_a_missing_number_never_decides_a_row(run_app):  # noqa: F811
     ("P", ["QB-ALLEN:2026", "QB-ALLEN:2025"], [], "aren't punters with games that season")])
 def test_what_a_compare_link_can_hold(run_app, pos, keys, kept, says):  # noqa: F811
     at = run_app(COMPARE, {"pos": pos, "p": ",".join(keys)})
-    assert not _errors(at) and at.query_params["p"] == [",".join(kept)]
+    assert not _errors(at) and at.multiselect(key=f"cmp_sel_{pos}").value == kept
     assert [w.value for w in at.warning] == [] if says is None else len(at.warning) == 1 and says in at.warning[0].value
 
 
 def test_changing_the_position_is_not_a_broken_link(run_app):  # noqa: F811
     at = run_app(COMPARE, {"pos": "P", "p": f"{PUNTER}:2026,{OTHER_PUNTER}:2026"})
     at.selectbox(key="cmp_pos").set_value("K").run()
-    assert not _errors(at) and not at.warning and at.query_params["pos"] == ["K"] and at.query_params["p"] == [""]
+    assert not _errors(at) and not at.warning and at.query_params["pos"] == ["K"] and "p" not in at.query_params
     at.run()
     assert not at.warning
 

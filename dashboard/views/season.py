@@ -23,7 +23,7 @@ top = st.container()
 with ui.controls():
     asked = {str(y): y for y in years}.get(st.query_params.get("season"), years[0])
     season = st.selectbox("Season", years, index=years.index(asked), key="sn_season")
-st.query_params["season"] = str(season)
+ui.keep_address(season=season)
 
 played, ahead = games(), upcoming_games()
 info = teams_in(season)

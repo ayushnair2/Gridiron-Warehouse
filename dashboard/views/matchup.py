@@ -77,7 +77,7 @@ if requested not in by_id.index:
     with ui.controls():
         week = st.selectbox("Week or round", sorted(weeks), index=sorted(weeks).index(asked), key="mu_week",
                             format_func=weeks.get)
-    st.query_params["week"] = str(week)
+    ui.keep_address(week=week)
     d = ahead[ahead["week"] == week]
     with top:
         ui.page("Matchups", LEAD, f"<b>{season}</b> season · <b>{weeks[week]}</b> · {len(d)} game{'' if len(d) == 1 else 's'} to come")

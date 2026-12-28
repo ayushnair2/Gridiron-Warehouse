@@ -823,8 +823,9 @@ def parse(question: str, ctx: Context) -> Answer:
         rest = re.sub(r"\b(?:most|fewest|least|leaders?|leading|led|total|career|number of|in an? (?:game|season))\b", " ", _words(question))
         a.readings.append((re.sub(r" +", " ", f"best {rest}").strip(), "the best players at safety"))
     pid = a.links.get("player")
-    if pid and a.links.get("side") != "return" and a.kind in ("player_season", "player_seasons", "specialist", "specialist_seasons"):
-        a.links["returns"] = bool(ctx.who_has("return", [pid], a.links.get("season")))
+    if pid and a.links.get("side") != "return" and a.kind in ("player_season", "player_seasons", "specialist", "specialist_seasons") \
+            and ctx.who_has("return", [pid], a.links.get("season")):
+        a.links["returns"] = True
     # each listed player also gets the question back with the full name in place of the
     # shared one, unless the full name is shared too
     word = a.links.get("word")
@@ -1947,7 +1948,7 @@ def _specialist(pid, side, season, key, series, missing, ctx, notes, kind=None) 
             return _unsupported(f"{name} has no {defence.GROUP_NAMES[kind].removesuffix('ers')}s since {finder.FIRST_SEASON}.", notes)
     stat = defence.STATS[key] if key else None
     what, plays = SIDES[side][:2]
-    links = {"player": pid, "side": side, "group": kind}
+    links = {"player": pid, "side": side} | ({"group": kind} if kind else {})
     known = [g for g in mine["position_group"] if isinstance(g, str)]
     lead = f"{name} {plays}, so there are no {missing} to show. " if missing else ""
     if series or stat and season is None:
@@ -2842,8 +2843,8 @@ def _forecast(text: str, ctx: Context) -> Answer | None:
     """The model's estimate for a game to come: two teams', one team's next, or the next to be played."""
     codes, rest = _take_teams(text, ctx, [])
     _, rest = _take(rest, FILLER | GAME_FILLER | FORECAST_FILLER, ctx)
-    if rest.strip() or len(codes) > 2:
-        return None
+    if rest.strip() or len(codes) > 2 or len(codes) == 2 and not re.search(r"\b(?:win|wins|beat|predict\w*)\b", text):
+        return None  # "bills chiefs next game" asks when it is
     ahead = ctx.load("upcoming_games")
     names = " and ".join(f"the {ctx.teams.at[c, 'team_name']}" for c in codes)
     if ahead is None:

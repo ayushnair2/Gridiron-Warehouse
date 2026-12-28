@@ -138,9 +138,7 @@ if view == "class":
     asked_round = {str(r): r for r in rounds}.get(params.get("round"), 1)
     with boxes[2]:
         round_ = st.selectbox("Round", rounds, index=rounds.index(asked_round), key=f"dr_round_{season}")
-    for k in ("view", "team", "from", "to"):
-        params.pop(k, None)
-    params.update({"season": str(season), "round": str(round_)})
+    ui.keep_address(season=season, round=round_)
     judged = season in judged_years
     never = int(c["never"].sum())
     with top:
@@ -203,9 +201,7 @@ with boxes[2]:
 with boxes[3]:
     last = st.selectbox("To class", years, index=years.index(last_default), key="dr_to")
 first, last = min(first, last), max(first, last)
-for k in ("season", "round", "team"):
-    params.pop(k, None)
-params.update({"view": "teams", "from": str(first), "to": str(last)} | ({"team": team} if team else {}))
+ui.keep_address(view="teams", to=last, team=team, **{"from": first})
 span = str(first) if first == last else f"{first}–{last}"
 early = [y for y in too_early if first <= y <= last]
 early_note = (f"The class{'es' if len(early) > 1 else ''} of {' and '.join(map(str, sorted(early)))} count{'' if len(early) > 1 else 's'} as picks "

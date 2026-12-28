@@ -86,11 +86,8 @@ def leaderboard() -> None:
     chosen = c[0].selectbox("Find a defender", list(picker), index=None, format_func=picker.get, placeholder="type a name",
                             key=f"df_find_{season}")
     if chosen:
-        st.query_params.from_dict({"player": chosen, "season": str(season)})
-        st.rerun()
-    st.query_params.from_dict({k: v for k, v in {
-        "season": str(season), "group": group, "by": sort.key, "team": team,
-        "who": "everyone" if who == "Everyone" else None}.items() if v})
+        ui.go(player=chosen, season=season)
+    ui.keep_address(season=season, group=group, by=sort.key, team=team, who="everyone" if who == "Everyone" else None)
 
     ref = defence.pool(seasons, season, group)
     listed = people if who == "Everyone" else ref
@@ -188,13 +185,12 @@ def player(pid: str) -> None:
     chosen = a.selectbox("Find a defender", list(picker), index=list(picker).index(pid) if pid in picker else None,
                          format_func=picker.get, placeholder=f"type a name from {listing}", key=f"df_pick_{pid}_{listing}")
     if chosen and chosen != pid:
-        st.query_params.from_dict({"player": chosen, "season": str(listing)})
-        st.rerun()
+        ui.go(player=chosen, season=listing)
     if season is None:
         ui.note(f"**{names} has no regular-season defensive stats in {want}.** Seasons with stats: "
                 + " · ".join(f"[{y}]({ui.link('defenders', player=pid, season=y)})" for y in have))
         return
-    st.query_params.from_dict({"player": pid, "season": str(season)})
+    ui.keep_address(player=pid, season=season)
 
     row = mine[mine["season"] == season].iloc[0]
     listed = row["position_group"] if pd.notna(row["position_group"]) else None

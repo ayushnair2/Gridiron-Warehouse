@@ -35,7 +35,7 @@ EXAMPLES = {
     "player": ("One player", "a season, or season by season",
                ["Peyton Manning 2004", "Lamar Jackson EPA by season"]),
     "defence": ("Defence and special teams", "leaders, or one player",
-                ["most sacks 2021", "best kicker 2024", "best punter 2022", "Ed Reed interceptions", "Devin Hester punt returns 2007"]),
+                ["most sacks 2021", "best kicker 2024", "best punter 2022", "Ed Reed interceptions", "most punt return yards 2007"]),
     "season": ("Seasons and awards", "champions, records, winners",
                ["2019 season", "DPOY 2023", "who will win MVP"]),
     "draft": ("Drafts", "how the picks turned out, since 1980",

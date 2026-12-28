@@ -667,7 +667,7 @@ def test_compare_drops_players_from_another_position(run_app):
     at = run_app("views/compare.py", {"pos": "QB", "p": f"{ALLEN}:2026,{WILLIAMS_LAC}:2026,QB1:2026"})
     assert not _errors(at), _errors(at)
     assert any("left out" in w.value for w in at.warning)
-    assert at.query_params["p"] == [f"{ALLEN}:2026,QB1:2026"]
+    assert at.multiselect(key="cmp_sel_QB").value == [f"{ALLEN}:2026", "QB1:2026"]
 
 
 def test_award_races_label_estimates_and_show_factors(run_app):

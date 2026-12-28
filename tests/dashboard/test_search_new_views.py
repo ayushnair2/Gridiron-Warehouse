@@ -308,6 +308,53 @@ def test_punts_and_returns_over_many_games(q, sort, level):
     assert a.kind == "finder" and (a.query.sort_stat.key, a.query.level) == (sort, level) and a.table is not None
 
 
+def test_a_word_that_changes_the_stat_is_never_dropped():
+    assert ask("most punt return touchdowns 2026").links["by"] == "punt_return_tds"
+    assert ask("most kickoff touchdowns 2026").links["by"] == "kickoff_return_tds"
+    for q in ("kicking passing yards 2021", "most kick receiving yards 2021"):
+        assert ask(q).kind in ("unsupported", "unknown_name"), q
+    assert "isn't held" in ask("longest punt return").headline
+
+
+@pytest.fixture
+def forecast(monkeypatch):
+    class Day(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 3, 12, tzinfo=tz)
+    monkeypatch.setattr(search.dt, "datetime", Day)
+    return _context(**LOADERS, game_estimates=lambda: pd.DataFrame({"GAME_ID": ["2026_17_BUF_KC"], "HOME_WIN_PROB": [0.62]}))
+
+
+@pytest.mark.parametrize("q", ["who wins tonight", "will the chiefs win", "bills vs chiefs prediction", "next chiefs game", "will the bills beat the chiefs"])
+def test_who_will_win_is_the_models_estimate_and_said_to_be(forecast, q):
+    a = ask(q, forecast)
+    assert a.kind == "games" and a.links == {"matchup": "2026_17_BUF_KC"} and not a.graphic
+    assert a.headline == "3 January 2027: Bills at Chiefs, Chiefs 62% (model estimate)." and "not a certainty" in interp(a)
+
+
+def test_a_game_that_is_not_coming_has_no_estimate(forecast):
+    a = ask("bills vs rams prediction", forecast)
+    assert a.kind == "unsupported" and "no game left against each other" in a.headline
+    assert ask("mahomes prediction", forecast).kind != "games"
+
+
+def test_defenders_side_by_side_open_in_compare():
+    a = ask("lee corner vs ed reed")
+    reed = D_SEASONS.loc[D_SEASONS["player_id"] == REED, "season"].max()
+    assert a.kind == "compare" and a.links == {"pos": "DB", "p": f"{CORNER}:2026,{REED}:{reed}"}
+    assert ask("boomer legg vs al coffin").links == {"pos": "P", "p": f"{PUNTER}:2026,{OTHER_PUNTER}:2026"}
+    assert ask("lee corner vs boomer legg").kind == "unsupported"  # no group in common
+
+
+def test_a_nickname_is_read_and_said(monkeypatch):
+    assert len(search.NICKNAMES) >= 25 and "megatron" in search.NICKNAMES
+    monkeypatch.setitem(search.NICKNAMES, "the wall", "Josh Allen")
+    a = ask("the wall 2021")
+    assert a.links["player"] == "JA" and "'the wall' read as Josh Allen" in interp(a)
+    assert ask("megatron").kind != "player_season"  # not in this data, so not guessed
+
+
 def test_the_same_name_on_offence_and_defence_is_listed_not_guessed():
     a = ask("justin jefferson 2026")
     assert a.kind == "ambiguous" and [label for _, label in a.options] == ["Justin Jefferson · WR · MIN 2026", "Justin Jefferson · LB · CLE 2026"]

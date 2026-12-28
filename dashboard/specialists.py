@@ -125,10 +125,8 @@ def _leaderboard(k: Kind, seasons: pd.DataFrame) -> None:
                             key=f"{k.page}_find_{season}_{group}")
     grouped = {"group": group} if len(groups) > 1 else {}
     if chosen:
-        st.query_params.from_dict({"player": chosen, "season": str(season), **grouped})
-        st.rerun()
-    st.query_params.from_dict({a: b for a, b in {
-        "season": str(season), **grouped, "by": sort.key, "team": team, "who": "everyone" if who == "Everyone" else None}.items() if b})
+        ui.go(player=chosen, season=season, **grouped)
+    ui.keep_address(season=season, **grouped, by=sort.key, team=team, who="everyone" if who == "Everyone" else None)
 
     ref = defence.pool(seasons, season, group)
     listed = people if who == "Everyone" else ref
@@ -187,8 +185,7 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
     chosen = a.selectbox(f"Find a {k.one}", list(picker), index=list(picker).index(pid) if pid in picker else None,
                          format_func=picker.get, placeholder=f"type a name from {listing}", key=f"{k.page}_pick_{pid}_{listing}")
     if chosen and chosen != pid:
-        st.query_params.from_dict({"player": chosen, "season": str(listing)})
-        st.rerun()
+        ui.go(player=chosen, season=listing)
     if season is None:
         ui.note(f"**{name} has no regular-season {k.what} in {want}.** Seasons with {k.what}: "
                 + " · ".join(f"[{y}]({ui.link(k.page, player=pid, season=y)})" for y in have))
@@ -203,7 +200,7 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
     group = _group(k, c[0] if c else None, [g for g in k.groups if g in rows.index], want if want in rows.index else order[0],
                    f"{k.page}_kind_{pid}_{season}")
     grouped = {"group": group} if len(k.groups) > 1 else {}
-    st.query_params.from_dict({"player": pid, "season": str(season), **grouped})
+    ui.keep_address(player=pid, season=season, **grouped)
 
     row = rows.loc[group]
     info, games = teams_in(season), int(row["games"])

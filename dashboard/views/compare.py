@@ -91,7 +91,7 @@ if pos != default_pos:  # the visitor moved on from the players in the address, 
     requested = []
 side = side_of(pos)
 if side.table.empty:
-    st.query_params.from_dict({"pos": pos})
+    ui.keep_address(pos=pos)
     st.info(f"{POSITIONS[pos]} aren't in the data loaded here yet. They arrive with the next weekly update.")
     st.stop()
 special = pos not in OFFENCE
@@ -128,7 +128,7 @@ def starts() -> tuple[list[list[str]], str]:
     return [p for p in (now, now[:1] + record) if len(p) == 2], f"The best {side.names} in {defence.lower(stat)}, this season and since 1999."
 
 
-st.query_params.update({"pos": pos, "p": ",".join(sel)})
+ui.keep_address(pos=pos, p=",".join(sel))
 if len(sel) < 2:
     st.info(f"Pick 2 to {MAX} {side.names} to compare. The same player in two seasons works too.")
     if not sel:
