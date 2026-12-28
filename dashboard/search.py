@@ -408,7 +408,7 @@ def _name_key(name: str) -> str:
 @dataclass
 class Answer:
     kind: str                       # leaders | player_seasons | player_season | compare |
-                                    # team_rank | team_season | passing_map | split | usage |
+                                    # career | team_rank | team_season | passing_map | split | usage |
                                     # similar | games | award | finder | specialists (a ranking) |
                                     # specialist (one season) | specialist_seasons | season |
                                     # draft | ambiguous | unknown_name | unsupported
@@ -978,7 +978,7 @@ def _parse(question: str, ctx: Context) -> Answer:
             return _unsupported("Stats against one opponent aren't available. Name two players to compare, or two "
                                 "teams to list their games.", notes)
     if len(parts) >= 2:
-        return _players_compared(parts, whole, season, group, stat, ctx, notes)
+        return _players_compared(parts, whole, season, series, group, stat, ctx, notes)
 
     # --- team questions ------------------------------------------------------------
     codes, rest = _take_teams(text, ctx, notes)
@@ -1091,7 +1091,7 @@ def _one_teams_games(code: str, rest: str, season: int | None, ctx: Context, not
     return _last_and_next(code, mine, bool(words & {"next", "schedule", "upcoming", "when"}), ctx, notes)
 
 
-def _players_compared(parts: list[str], whole: str, season: int | None, group: str | None, stat: tuple | None, ctx: Context,
+def _players_compared(parts: list[str], whole: str, season: int | None, series: str | None, group: str | None, stat: tuple | None, ctx: Context,
                       notes: list[str]) -> Answer:
     """ "A vs B". `parts` are the words on each side, `whole` the question before anything was taken out of it."""
     if _find_span(whole, ctx, [])[0]:
@@ -1099,8 +1099,10 @@ def _players_compared(parts: list[str], whole: str, season: int | None, group: s
                             "Compare page.", notes)
     if len(parts) > 4:
         return _unsupported("Compare at most four players at a time.", notes)
+    careers = series == "career" and season is None
     side_by_side = _specialists_compared(parts, season, ctx, notes)
     if side_by_side:
+        _note_unused([series] if series else [], side_by_side.interpretation)
         return side_by_side
     sides, unused = [], []
     for p in parts:
@@ -1118,7 +1120,9 @@ def _players_compared(parts: list[str], whole: str, season: int | None, group: s
             return _unknown_name(mentions[0][0] if mentions else p, ctx, notes)
         sides.append((mentions[0][0], _offence_only(mentions[0][1], ctx), on[0] if on else None))
         unused += [w for w, _ in mentions[1:]] + extra
-    _note_unused(unused, notes)
+    _note_unused(unused + ([series] if series and not careers else []), notes)
+    if careers:
+        return _compare_careers(sides, group, stat, ctx, notes)
     return _compare(sides, season, group, stat, ctx, notes)
 
 
@@ -1136,6 +1140,8 @@ def _player_question(mentions: list[tuple[str, set]], leftover: list[str], team:
         return _unsupported("That names " + " and ".join(f"'{w}'" for w, _ in mentions) + ". To compare players, "
                             "put 'vs' between them.", notes)
     _note_unused(leftover, notes)
+    if series == "career":
+        return _player_career(pid, stat, ctx, notes)
     if series:
         return _player_seasons(pid, stat, ctx, notes)
     _note_other_team(pid, team, season, ctx, notes)
@@ -2431,6 +2437,95 @@ def _player_seasons(pid, stat, ctx, notes) -> Answer:
                            (col, label.capitalize(), fmt)],
                   chart={"kind": "season_bar", "x": "season", "y": col, "title": label},
                   links={"player": pid})
+
+
+def career_totals(rows: pd.DataFrame) -> pd.Series:
+    """One player's seasons added up, with every rate worked out again as a total over a total. The Player page's career
+    row is this too."""
+    d = rows.sort_values("season")
+    total = d[[*metrics.COUNT_COLS, "team_games"]].sum().to_frame().T
+    r = metrics.prepare(total.assign(player_name=d["player_name"].iloc[-1], position=d["position"].iloc[-1])).iloc[0].copy()
+    for col in PER_GAME:
+        r[f"{col}_pg"] = r[col] / r["games"] if r["games"] else float("nan")
+    return r
+
+
+def career_gap(rows: pd.DataFrame, picks: pd.DataFrame | None) -> str:
+    """What is missing when a career began before the data. The year drafted settles it; for an undrafted player whose first
+    season here is the data's first, nothing here can."""
+    pid, name, start = rows["player_id"].iloc[0], rows["player_name"].iloc[-1], finder.FIRST_SEASON
+    drafted = None if picks is None or picks.empty else picks.loc[picks["player_id"] == pid, "season"].min()
+    if drafted is not None and pd.notna(drafted):
+        return f"{name} was drafted in {int(drafted)}, so seasons before {start} are missing." if drafted < start else ""
+    return f"The data starts in {start}, so any earlier seasons are missing." if rows["season"].min() == start else ""
+
+
+# position -> the yards and TDs a career or a season is summed up by
+MAIN = {"QB": ("passing yards", "passing tds"), "RB": ("rushing yards", "rushing tds")}
+
+
+def _career_said(rows: pd.DataFrame, r: pd.Series, stat: tuple | None, ctx: Context) -> str:
+    """ "89,214 passing yards and 649 passing TDs in 335 games, 2000–2022"."""
+    stats = [stat] if stat else [STATS[p] for p in MAIN.get(r["group"], ("receiving yards", "receiving tds"))]
+    said = " and ".join(_qty("–" if pd.isna(r[col]) else format(r[col], fmt), label) for col, label, fmt, _ in stats)
+    return f"{said} in {_qty(str(int(r['games'])), 'games')}, {finder.years(int(rows['season'].min()), int(rows['season'].max()))}{_so_far(rows['season'].max(), ctx)}"
+
+
+def _career_table(totals: dict[str, pd.Series], group: str | None) -> pd.DataFrame:
+    """The totals, then the rates, one column for each player."""
+    counts = {"QB": ("passing yards", "passing tds", "interceptions", "rushing yards"),
+              "RB": ("rushing yards", "rushing tds", "receiving yards", "receptions")}.get(group, ("receiving yards", "receiving tds", "receptions", "targets"))
+    rows = [(STATS[p][1][0].upper() + STATS[p][1][1:], STATS[p][0], lambda v, f=STATS[p][2]: format(v, f)) for p in counts]
+    rows += [(metrics.METRICS[k].label, k, metrics.METRICS[k].fmt_value) for k in metrics.POSITION_METRICS.get(group, ["total_epa", "epa_per_play"])]
+    return pd.DataFrame({"stat": ["Games", *(label for label, _, _ in rows)],
+                         **{pid: [f"{int(r['games'])}", *(say(r[key]) for _, key, say in rows)] for pid, r in totals.items()}})
+
+
+CAREER_NOTE = "regular-season totals, over games with a dropback, carry or target; a rate is a career total over a career total"
+
+
+def _player_career(pid: str, stat: tuple | None, ctx: Context, notes: list[str]) -> Answer:
+    """A career added up. With a stat, its total and then every season of it."""
+    rows = ctx.seasons[ctx.seasons["player_id"] == pid]
+    r, gap = career_totals(rows), career_gap(rows, ctx.load("draft_picks"))
+    head = " ".join(filter(None, [f"{ctx.name(pid)}'s career: {_career_said(rows, r, stat, ctx)}.", gap]))
+    if stat:
+        a = _player_seasons(pid, stat, ctx, notes)
+        a.headline = f"{head} {a.headline}"
+        a.interpretation.insert(1, CAREER_NOTE)
+        return a
+    notes[:0] = [f"Career · {ctx.name(pid)} · since {finder.FIRST_SEASON}", CAREER_NOTE]
+    return Answer("career", interpretation=notes, headline=head, table=_career_table({"value": r}, r["group"]), graphic=False,
+                  columns=[("stat", "Stat", ""), ("value", "Value", "")], links={"player": pid},
+                  readings=[(f"{_name_key(ctx.name(pid))} {MAIN.get(r['group'], ('receiving yards',))[0]} by season", "season by season")])
+
+
+def _compare_careers(sides, group, stat, ctx, notes) -> Answer:
+    """Careers side by side, the most of the stat first."""
+    s, pids = ctx.seasons, []
+    for word, ids, team in sides:
+        ids = _narrow(ids, ctx, None, group, notes, word, team)
+        if len(ids) > 1:
+            return _ambiguous(word, ids, ctx, notes)
+        pids.append(next(iter(ids)))
+    if len(set(pids)) < len(pids):
+        return _unsupported("Both names point to the same player; name different players.", notes)
+    rows = {p: s[s["player_id"] == p] for p in pids}
+    totals = {p: career_totals(rows[p]) for p in pids}
+    groups = {r["group"] for r in totals.values()}
+    notes[:0] = [f"Compare careers · {' vs '.join(ctx.name(p) for p in pids)} · since {finder.FIRST_SEASON}", CAREER_NOTE]
+    links = {"players": pids, "career": True}
+    if len(groups) != 1:
+        return Answer("compare", interpretation=notes, links=links, graphic=False,
+                      headline="These players play different positions, so their careers aren't comparable side by side. Open each player's page instead.")
+    g = groups.pop()
+    col = (stat or STATS[MAIN.get(g, ("receiving yards",))[0]])[0]
+    order = sorted(pids, key=lambda p: totals[p][col], reverse=col not in LOWER_IS_BETTER)
+    picks = ctx.load("draft_picks")
+    said = [f"{ctx.name(p)}: {_career_said(rows[p], totals[p], stat, ctx)}." for p in order]
+    head = " ".join([*said, *dict.fromkeys(gap for p in order if (gap := career_gap(rows[p], picks)))])
+    return Answer("compare", interpretation=notes, headline=head, table=_career_table(totals, g), graphic=False, links={**links, "pos": g},
+                  columns=[("stat", "Stat", ""), *((p, ctx.name(p), "") for p in pids)])
 
 
 def _qty(text: str, label: str) -> str:
