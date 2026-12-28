@@ -80,13 +80,14 @@ by table on the same games:
 
 **What broke, and what each taught:**
 
-- **Integers that were too small.** Exported whole numbers are kept as narrow as their values allow, to
-  save memory. Team games fit in 8 bits, which hold up to 127. The QB page multiplied them by 14, the
-  minimum attempts per game, and 14 × 17 is 238. The page now widens them first, and a test covers it.
+- **Integers that were too small.** To save memory, exported whole numbers were first kept as narrow as
+  their values allowed. Team games fit in 8 bits, which hold up to 127. The QB page multiplies them by
+  14, the minimum attempts per game, and 14 × 17 is 238. They are 32 bits now, the page widens them
+  before multiplying, and a test covers it.
 - **`::float` isn't the same type.** It is 64 bits in Snowflake and 32 in DuckDB, so decimals lost half
   their digits without an error. The SQL says `::double`, which means 64 bits in both.
-- **A reserved word.** nflverse's play text is in a column called `desc`, which DuckDB reads as "descending"
-  unless it is quoted. `stg_pbp` renames it once.
+- **A reserved word.** nflverse's play text is in a column called `desc`, which SQL reads as "descending"
+  unless it is quoted. The ingest's insert now quotes every column name.
 - **Averages that depended on row order.** Adding decimals in another order changes the last digits, so two builds
   of the same data could print a share of exactly 91.5% as 91 or 92. It is now rounded to six
   places, and ties in sorts name where nulls go.
