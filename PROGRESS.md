@@ -1054,4 +1054,10 @@ jobs and can't be cancelled; it is harmless.)
 - **Known gaps:** the longest single return isn't in the data; "will mahomes win mvp" answers with past wins; week 1
   estimates aren't shown before a season's first game; a returner's address can keep the other kind of return; three Detroit
   totals this season are 3 to 9 yards off because one play had several laterals (documented).
-- **Next step:** take in the code review (bugs, and two simplifications as patches), then audit round 3.
+- **Code review:** Back needed two presses on the hosted site, because Community Cloud runs the app in a frame; fixed and
+  checked in an imitation of that page. **Check Back once on the live site after the merge.** Three Search misreadings fixed.
+  `_parse` and `_finder_question` are split into named steps (204 and 179 lines to 126 and 76), with identical answers on
+  3,536 questions before and after.
+- **Next step:** audit round 3 is under way (a fan and a hiring manager on the new version). Then: the owner's decisions
+  (merge feature/next, the Usage rank fix on main, how AI use is described), and simplifying studio/templates.py
+  (`winprob`, `_rows`) and views/defenders.py (`player`), the longest functions left.
