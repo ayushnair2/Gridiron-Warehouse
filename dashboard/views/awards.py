@@ -100,6 +100,8 @@ def player(pid):
 
 
 # --- focal point: the race -----------------------------------------------------------------
+if defence and (beaten := awardnotes.sack_note(hist, award)):  # before the bars: it is the first thing to know about them
+    ui.note(beaten)
 ui.section(AWARD_LABELS[award], f"top {min(RACING, len(r))} of {len(r)} candidates · bars run from 0 to 100%",
            graphic=ui.graphic("awards", award=award))
 ui.race([(c.PLAYER_NAME, f"{c.POSITION} {c.TEAM}", c.PROB, player(c.PLAYER_ID)) for c in r.head(RACING).itertuples()])
@@ -110,8 +112,6 @@ elif award == "MVP":
 elif award == "OPOY" and not old_model and not hist.empty and (caution := awardnotes.opoy_note(hist)):
     ui.note(caution)
 elif defence:
-    if beaten := awardnotes.sack_note(hist, award):
-        ui.note(beaten)
     ui.note(awardnotes.CORNERBACKS)
 
 left, right = st.columns([70, 30])

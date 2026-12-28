@@ -143,7 +143,9 @@ if view == "class":
     never = int(c["never"].sum())
     with top:
         ui.page("Draft", LEAD, f"class of <b>{season}</b> · {len(c)} picks in {len(rounds)} rounds"
-                + ("" if judged else " · <b>too early</b> to judge against expectation"))
+                + ("" if judged else " · <b>too early</b> to judge against expectation")
+                + (" · the newest class old enough to judge" if season == max(judged_years) else "")
+                + " · choose <b>By team</b> for one team's drafts")
 
     studio = ui.graphic("draft", season=season)
     if judged:

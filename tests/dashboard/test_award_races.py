@@ -41,7 +41,8 @@ def test_the_race_the_reasons_and_the_paced_stats(run_app, with_defence):
     assert not _errors(at) and at.segmented_control(key="award").value == "DPOY"
     race = _pane(at, "Defensive Player of the Year")
     assert "Rusher DE BUF 50.0%" in race and "none of those five winners was in its top 10" in race
-    assert "Ranking by sacks picked more past winners than this model: 5 of 12 against 2." in race
+    page = _words(at)  # the warning comes before the bars it is about
+    assert page.index("Ranking by sacks picked more past winners than this model: 5 of 12 against 2.") < page.index("Rusher")
     intro = next(m.value for m in at.markdown if "Who is likely to win" in m.value)
     assert "keep up their pace so far" in intro and "as projected" not in intro
     why = _pane(at, "Why")

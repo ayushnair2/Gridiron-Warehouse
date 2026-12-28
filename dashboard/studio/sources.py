@@ -727,7 +727,7 @@ def _game(a: dict, w, t: str) -> Built:
         scope = f"{sub} · offence, scrimmage plays only"
         notes = ["Passing yards are before sacks, total yards after. Returns, kneel-downs and two-point tries aren't counted, so this can "
                  "differ from the official box score.", EPA_NOTE]
-    c = Content(title, sub, scope, _updated(w), tuple(notes), versus=versus, lower_better=frozenset({"Turnovers"}), game=game,
+    c = Content(title, sub, scope, _updated(w), tuple(notes), versus=versus, lower_better=frozenset({"Offence's turnovers"}), game=game,
                 file=_file(season, round_, nick[away], nick[home]))
     return Built(c, link("games", game=g["game_id"]), "the game's page")
 

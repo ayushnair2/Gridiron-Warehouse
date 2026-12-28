@@ -1058,6 +1058,13 @@ jobs and can't be cancelled; it is harmless.)
   checked in an imitation of that page. **Check Back once on the live site after the merge.** Three Search misreadings fixed.
   `_parse` and `_finder_question` are split into named steps (204 and 179 lines to 126 and 76), with identical answers on
   3,536 questions before and after.
-- **Next step:** audit round 3 is under way (a fan and a hiring manager on the new version). Then: the owner's decisions
-  (merge feature/next, the Usage rank fix on main, how AI use is described), and simplifying studio/templates.py
-  (`winprob`, `_rows`) and views/defenders.py (`player`), the longest functions left.
+- **Audit round 3:** nothing got worse, and nine of the fan's first fifteen findings are gone.
+  - From the hiring manager, all fixed with tests: a second run in the same week no longer deletes forecasts of games played in between; columns are
+    checked on an empty warehouse (ingest/columns.json); a missing or shorter prediction history stops the run; CI tests the
+    package versions production installs; overclaims corrected ("compiles" for Snowflake, the time comparison).
+  - From the fan: clearer words on Draft, Season, Home, game pages and the defensive awards. **Under way on next-search2:** team
+    results ("did the lions win"), careers, typos, counts without a minimum, naming the award favourite.
+- **Owner's decisions waiting:** merge feature/next; the Usage rank fix on main; how AI use is described; whether the
+  weekly graphics should drop anything matched in more than half of weeks (two reviewers say yes, the brief said five).
+- **Next steps:** merge next-search2; a playoff picture on Season (seeds if the season ended today); then simplify studio/templates.py
+  (`winprob`, `_rows`), views/defenders.py (`player`) and search.py's `_specialist_question`.

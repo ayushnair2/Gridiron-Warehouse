@@ -11,7 +11,7 @@ from components import Col
 from warehouse import (ONE_AT_A_TIME, all_games, award_winners, data_version, games, ids_by_page, team_seasons, team_then,
                        teams_in, upcoming_games)
 
-LEAD = "How a season went: who won it, how far each team got, where every team finished and who led the league."
+LEAD = "How a season went, or is going: where every team stands, how far each one got and who led the league."
 records = team_seasons()
 if records.empty:
     ui.page("Season", LEAD)

@@ -153,7 +153,7 @@ if t.empty:
 else:
     box = gp.team_box(t, away, home).set_index("measure").T
     box["team"] = [names[away], names[home]]
-    first = ("Total yards", "Turnovers", "EPA per play")  # on a phone
+    first = ("Total yards", "Offence's turnovers", "EPA per play")  # on a phone
     ui.table(box, [Col("team", "Team", left=True, phone=True)] + [Col(m, m, phone=m in first) for m in box.columns[:-1]],
              swatches=pd.Series({"away": swatches[away], "home": swatches[home]}))
     ui.note("Passing yards are before sack yardage is taken off; total yards are after. Returns, kneel-downs, spikes and "
