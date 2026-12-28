@@ -166,6 +166,12 @@ COMING = {"next", "next game", "upcoming", "preview", "matchup preview", "due"}
 FORECAST = re.compile(r"\bwill (?:\w+ ){0,4}(?:win|beat)\b|\bwho (?:wins|is going to win)\b|\bpredict(?:ions?|ed)?\b|\btonights?\b|\bnext (?:\w+ ){0,3}game\b")
 FORECAST_FILLER = {"will", "wins", "tonight", "tonights", "today", "prediction", "predictions", "predicted", "predict", "next", "going", "game", "games",
                    "football", "outcome", "week", "chances", "chance"}
+# one team's games: a word that asks about them, and the words that can stand beside it
+TEAM_GAME_WORDS = {"won", "win", "wins", "lost", "lose", "loss", "score", "scores", "result", "results", "game", "games", "next", "schedule", "play",
+                   "playing", "played", "beat"}
+TEAM_GAME_FILLER = {"latest", "recent", "final", "week", "yesterday", "today", "day", "date", "monday", "thursday", "friday", "saturday", "sunday",
+                    "night", "after", "upcoming", "last", "nfl", "football", "win", "wins", "lost", "lose", "loss", "schedule", "playing"}
+RECORD_WORDS = {"record", "won", "win", "wins", "lost", "loss", "losses"}
 GAME_STAGES = {"WC": "Wild card", "DIV": "Divisional round", "CON": "Conference championship",
                "SB": "Super Bowl"}
 
@@ -989,8 +995,8 @@ def _parse(question: str, ctx: Context) -> Answer:
     if team and not mentions:
         if stat and stat[0] not in ("total_epa", "epa_per_play"):
             leftover = [stat_word, *leftover]
-        won = "record" in leftover and ctx.load("team_records") is not None
-        _note_unused([w for w in leftover if not won or w != "record"], notes)
+        won = bool(RECORD_WORDS & set(leftover)) and ctx.load("team_records") is not None
+        _note_unused([w for w in leftover if not won or w not in RECORD_WORDS], notes)
         a = _team_season(team, season, ctx, notes)
         return _with_record(a, ctx) if won else a
 
@@ -1057,7 +1063,32 @@ def _games_question(text: str, dated: str, season: int | None, err: str | None, 
                                 "'bills vs chiefs 2021'. Stats against one opponent aren't available"
                                 + (f"; I couldn't use '{extra}'." if extra else "."), notes)
         return _team_games(codes, season, bool(out), ctx, notes + team_notes, bool(coming))
+    if len(codes) == 1 and not out and not err:
+        return _one_teams_games(codes[0], rest, season, ctx, notes + team_notes)
     return None
+
+
+def _one_teams_games(code: str, rest: str, season: int | None, ctx: Context, notes: list[str]) -> Answer | None:
+    """ "did the lions win", "bills schedule", "bills week 3 score": the last result and the next game, one week's game, or a
+    past season's results. `rest` is the text without the team; None when a word in it asks for something else."""
+    rest = re.sub(r"\bmost recent\b", "recent", rest)
+    words = set(rest.split())
+    week = re.search(r"\bweek (\d\d?)\b", rest)
+    if not (words & TEAM_GAME_WORDS or week) or words & (UP | DOWN) or re.search(r"\bhow many\b", rest):
+        return None
+    if week:
+        rest = f"{rest[:week.start()]} {rest[week.end():]}"
+    if _take(rest, FILLER | GAME_FILLER | COMING | TEAM_GAME_FILLER, ctx)[1].strip():
+        return None
+    g = ctx.load("games")
+    if g is None:
+        return None
+    mine = g[(g["home_team"] == code) | (g["away_team"] == code)].sort_values(["gameday", "game_id"])
+    if week:
+        return _team_week(code, season or ctx.current_season, int(week[1]), mine, ctx, notes)
+    if season is not None and season != ctx.current_season:
+        return _team_results(code, season, mine[mine["season"] == season], ctx, notes)
+    return _last_and_next(code, mine, bool(words & {"next", "schedule", "upcoming", "when"}), ctx, notes)
 
 
 def _players_compared(parts: list[str], whole: str, season: int | None, group: str | None, stat: tuple | None, ctx: Context,
@@ -2944,37 +2975,126 @@ def _forecast(text: str, ctx: Context) -> Answer | None:
     _, rest = _take(rest, FILLER | GAME_FILLER | FORECAST_FILLER, ctx)
     if rest.strip() or len(codes) > 2 or len(codes) == 2 and not re.search(r"\b(?:win|wins|beat|predict\w*)\b", text):
         return None  # "bills chiefs next game" asks when it is
-    ahead = ctx.load("upcoming_games")
     names = " and ".join(f"the {ctx.teams.at[c, 'team_name']}" for c in codes)
+    ahead = _to_come(codes, ctx)
     if ahead is None:
         return _unsupported("No games to come are in the data loaded here.")
-    today = dt.datetime.now(ZoneInfo("America/New_York")).date()
-    days = pd.to_datetime(ahead["gameday"]).dt.date
-    ahead = ahead[days >= today] if (days >= today).any() else ahead  # an old copy still has a next game
-    for c in codes:
-        ahead = ahead[(ahead["home_team"] == c) | (ahead["away_team"] == c)]
     if ahead.empty:
         return _unsupported(f"{names[0].upper() + names[1:]} have no game left {'against each other ' if len(codes) == 2 else ''}on the schedule loaded, "
                             "so there is nothing to estimate.",
                             readings=[(" vs ".join(ctx.teams.at[c, "team_nick"].lower() for c in codes), "games already played")] if len(codes) == 2 else [])
-    ahead = ahead.sort_values(["gameday", "gametime", "game_id"], kind="stable")
     ahead = ahead.head(1) if codes else ahead[ahead["gameday"] == ahead["gameday"].iloc[0]]
-    estimates = ctx.load("game_estimates")
-    chance = {} if estimates is None else dict(zip(estimates["GAME_ID"], estimates["HOME_WIN_PROB"]))
+    chance = _chances(ctx)
     day = pd.Timestamp(ahead["gameday"].iloc[0])
-
-    def said(g):
-        away, home = (ctx.teams.at[c, "team_nick"] for c in (g.away_team, g.home_team))
-        p = chance.get(g.game_id)
-        return f"{away} at {home}, " + ("no estimate yet" if p is None else "even" if hub.percent(p)[0] == 50 else hub.estimate_words(p, away, home))
     known = [g for g in ahead["game_id"] if g in chance]
-    shown = " · ".join(said(g) for g in ahead.head(4).itertuples()) + (f" · and {len(ahead) - 4} more" if len(ahead) > 4 else "")
+    shown = " · ".join(_estimated(g, chance, ctx) for g in ahead.head(4).itertuples()) + (f" · and {len(ahead) - 4} more" if len(ahead) > 4 else "")
     shown += f" (model estimate{'' if len(ahead) == 1 else 's'})" if known else ""
-    lead = "No game is on today. " if re.search(r"\bto(?:night|day)", text) and day.date() != today else ""
+    lead = "No game is on today. " if re.search(r"\bto(?:night|day)", text) and day.date() != _today() else ""
     links = {"matchup": ahead["game_id"].iloc[0]} if len(ahead) == 1 else {"week": int(ahead["week"].iloc[0])}
     return Answer("games", links=links, graphic=False, headline=f"{lead}{day:%-d %B %Y}: {shown}.",
-                  interpretation=[f"Next game{'' if len(ahead) == 1 else 's'}{' · ' + names if names else ''}",
-                                  "the percentage is a model estimate of that team's chance of winning, not a certainty"])
+                  interpretation=[f"Next game{'' if len(ahead) == 1 else 's'}{' · ' + names if names else ''}", ESTIMATE_NOTE])
+
+
+ESTIMATE_NOTE = "the percentage is a model estimate of that team's chance of winning, not a certainty"
+
+
+def _today() -> dt.date:
+    return dt.datetime.now(ZoneInfo("America/New_York")).date()
+
+
+def _to_come(codes: list[str], ctx: Context) -> pd.DataFrame | None:
+    """The games to come that all these teams are in, the first one first. None without a schedule."""
+    ahead = ctx.load("upcoming_games")
+    if ahead is None:
+        return None
+    days = pd.to_datetime(ahead["gameday"]).dt.date
+    ahead = ahead[days >= _today()] if (days >= _today()).any() else ahead  # an old copy still has a next game
+    for c in codes:
+        ahead = ahead[(ahead["home_team"] == c) | (ahead["away_team"] == c)]
+    return ahead.sort_values(["gameday", "gametime", "game_id"], kind="stable")
+
+
+def _chances(ctx: Context) -> dict[str, float]:
+    """game_id -> the model's estimate that the home team wins."""
+    estimates = ctx.load("game_estimates")
+    return {} if estimates is None else dict(zip(estimates["GAME_ID"], estimates["HOME_WIN_PROB"]))
+
+
+def _estimated(g, chance: dict[str, float], ctx: Context, when: str = "") -> str:
+    """ "Giants at Lions, Lions 76%"; with `when`, "Giants at Lions (week 16), Lions 76%"."""
+    away, home = (ctx.teams.at[c, "team_nick"] for c in (g.away_team, g.home_team))
+    p = chance.get(g.game_id)
+    return f"{away} at {home}{when and f' ({when})'}, " + ("no estimate yet" if p is None else "even" if hub.percent(p)[0] == 50 else hub.estimate_words(p, away, home))
+
+
+def _when(g) -> str:
+    return f"{GAME_STAGES.get(g.game_type, f'week {int(g.week)}').lower()}, {pd.Timestamp(g.gameday):%-d %B %Y}"
+
+
+def _result_said(code: str, r, ctx: Context) -> str:
+    """ "The Detroit Lions beat the Chicago Bears 31–20 (week 15, 20 December 2026)", the winner's score first."""
+    mine, theirs, other = (r.home_score, r.away_score, r.away_team) if r.home_team == code else (r.away_score, r.home_score, r.home_team)
+    verb = "beat" if mine > theirs else "lost to" if mine < theirs else "tied with"
+    return (f"The {ctx.teams.at[code, 'team_name']} {verb} the {ctx.teams.at[other, 'team_name']} {int(max(mine, theirs))}–{int(min(mine, theirs))}"
+            f"{' after overtime' if r.overtime else ''} ({_when(r)})")
+
+
+def _next_said(g, ctx: Context, notes: list[str]) -> str:
+    chance = _chances(ctx)
+    if g.game_id in chance:
+        notes.append(ESTIMATE_NOTE)
+    return f"Next: {_estimated(g, chance, ctx, _when(g))}{' (model estimate)' if g.game_id in chance else ''}."
+
+
+def _last_and_next(code: str, mine: pd.DataFrame, coming: bool, ctx: Context, notes: list[str]) -> Answer:
+    """A team's last result and its next game; the next one first when the question asks for it."""
+    notes.insert(0, f"Last result and next game · {ctx.teams.at[code, 'team_name']}")
+    links: dict = {"teams": [code]}
+    ahead, parts, table = _to_come([code], ctx), [], None
+    if len(mine):
+        last = mine.iloc[-1]
+        links |= {"season": int(last["season"]), "game": last["game_id"]}
+        parts.append(f"{_result_said(code, last, ctx)}.")
+        table = _game_table(mine[mine["season"] == last["season"]].iloc[::-1], ctx)
+    if ahead is not None and len(ahead):
+        nxt = next(ahead.head(1).itertuples())
+        links["matchup"] = nxt.game_id
+        parts.insert(0 if coming else len(parts), _next_said(nxt, ctx, notes))
+    else:
+        parts.append("No game to come is on the schedule loaded.")
+    return Answer("games", interpretation=notes, headline=" ".join(parts), table=table, columns=GAME_COLUMNS, links=links)
+
+
+def _team_week(code: str, season: int, week: int, mine: pd.DataFrame, ctx: Context, notes: list[str]) -> Answer:
+    """A team's game in one week of a season, played or to come."""
+    name = ctx.teams.at[code, "team_name"]
+    notes.insert(0, f"One game · {name} · week {week} of {season}")
+    links = {"teams": [code], "season": season}
+    g = mine[(mine["season"] == season) & (mine["week"] == week)]
+    if len(g):
+        return Answer("games", interpretation=notes, headline=f"{_result_said(code, g.iloc[0], ctx)}.", table=_game_table(g, ctx), columns=GAME_COLUMNS,
+                      links={**links, "game": g["game_id"].iloc[0]})
+    ahead = _to_come([code], ctx)
+    ahead = ahead[(ahead["season"] == season) & (ahead["week"] == week)] if ahead is not None else mine.iloc[:0]
+    if len(ahead):
+        nxt = next(ahead.itertuples())
+        return Answer("games", interpretation=notes, headline=_next_said(nxt, ctx, notes).removeprefix("Next: "), links={**links, "matchup": nxt.game_id})
+    return Answer("games", interpretation=notes, headline=f"The {name} have no game in week {week} of {season}.", links=links)
+
+
+def _team_results(code: str, season: int, g: pd.DataFrame, ctx: Context, notes: list[str]) -> Answer:
+    """A past season's results, counted from the games themselves."""
+    name = _name_then(code, season) or ctx.teams.at[code, "team_name"]
+    notes.insert(0, f"Results · {name} · {season} season, playoffs included")
+    if g.empty:
+        return Answer("games", interpretation=notes, headline=f"No games for the {name} in {season}.", links={"teams": [code], "season": season})
+    margin = (g["home_score"] - g["away_score"]).where(g["home_team"] == code, g["away_score"] - g["home_score"])
+
+    def record(rows):
+        return hub.record((rows > 0).sum(), (rows < 0).sum(), (rows == 0).sum())
+    post = g["season_type"] == "POST"
+    return Answer("games", interpretation=notes, table=_game_table(g, ctx), columns=GAME_COLUMNS, links={"teams": [code], "season": season}, headline=(
+        f"The {name} went {record(margin[~post])} in the {season} regular season" + (f" and {record(margin[post])} in the playoffs" if post.any() else "") + "."))
 
 
 def _super_bowl(season, ctx, notes) -> Answer:
