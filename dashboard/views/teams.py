@@ -151,7 +151,6 @@ if req_season and season_default not in t_years:
     st.info(f"No {info.at[team, 'team_name']} games in {season_default}: this team's first season here is {t_years[-1]}.")
 info = teams_in(season)
 name = info.at[team, "team_name"]
-st.query_params.update({"team": team, "season": str(season)})
 row = mine[mine["season"] == season].iloc[0]
 played = all_games()
 if len(played):
@@ -268,10 +267,7 @@ def game_list():
 ui.section(f"Inside the {season} season")
 view = st.segmented_control("Show", ["Games", "Situations"], required=True, key=f"tm_view_{team}",
                             default="Situations" if st.query_params.get("view") == "situations" else "Games")
-if view == "Games":
-    st.query_params.pop("view", None)
-else:
-    st.query_params["view"] = "situations"
+ui.keep_address(team=team, season=season, view=None if view == "Games" else "situations")
 if view == "Games":
     game_list()
 else:

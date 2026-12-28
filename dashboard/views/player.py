@@ -55,6 +55,7 @@ if pid is None:
     ui.table(best, [Col("player_name", "Player", left=True), Col("position", "Position", left=True), Col("teams_then", "Team", left=True),
                     Col("total_epa", "Total EPA", ".1f")],
              links=pd.Series({p: ui.link("player", player=p, season=y) for p, y in best["season"].items()}))
+    ui.keep_address()  # nobody chosen yet, so choosing somebody is a change
     st.stop()
 
 mine = seasons[seasons["player_id"] == pid].sort_values("season", ascending=False)
@@ -62,7 +63,6 @@ years = mine["season"].tolist()
 default_year = {str(y): y for y in years}.get(st.query_params.get("season"), years[0])
 with season_box:
     season = st.selectbox("Season", years, index=years.index(default_year), key=f"season_{pid}")
-st.query_params.update({"player": pid, "season": str(season)})
 
 row = mine[mine["season"] == season].iloc[0]
 team_info = teams_in(season)
@@ -321,7 +321,7 @@ if group:
     views = {**views, **rest, "Similar": similar, **mapped} if season < passingmap.FIRST_SEASON else \
         {**mapped, **views, **rest, "Similar": similar}
 ui.section(f"Inside the {season} season", "regular season")
-view, slot = "Situations", st
+view, slot, slug = "Situations", st, None
 if len(views) > 1:
     first = next(iter(views))
     # the URL names the view unless it is the one the page opens on: ?view=usage, or map
@@ -331,10 +331,8 @@ if len(views) > 1:
         choose, slot = st.columns([1, 1])
     with choose:
         view = st.segmented_control("Show", list(views), required=True, key=f"pl_view_{pid}", default=asked)
-    if view == first:
-        st.query_params.pop("view", None)
-    else:
-        st.query_params["view"] = next(slug for slug, v in by_slug.items() if v == view)
+    slug = None if view == first else next(s for s, v in by_slug.items() if v == view)
+ui.keep_address(player=pid, season=season, view=slug)
 views[view](slot)
 
 # --- games, career, projection ------------------------------------------------------------

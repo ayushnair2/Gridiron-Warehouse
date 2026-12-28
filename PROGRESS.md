@@ -1042,7 +1042,13 @@ jobs and can't be cancelled; it is harmless.)
   round halves up as the NFL does, the page says which games count, the game-winner definition is honest.
 - README is 255 lines (from 768), with the detail in docs/engineering.md and docs/dashboard.md; the walkthrough is corrected
   and covers the move to DuckDB.
-- **Still open from round 1:** next-punters (search for punters and returners, the Back button on nine pages, Compare,
-  nicknames); offence leader lists give tied players separate places; "in a playoff game" is read as career totals.
-- **Next steps:** merge next-punters, run the pipeline job on GitHub's runner without publishing (the image is new),
-  then audit round 2.
+- **Audit round 1, the fan's findings:** fixed and checked in a real browser. Back works on every page (settings enter the
+  address on the first change; a small script reloads on Back). Search knows punters, returners, nicknames, tonight's game and
+  "will the chiefs win", compares defenders, and refuses rather than answer about another stat.
+- **The whole branch on GitHub's free runner, without publishing** (run 52381513196): 177 of 177 dbt steps, all models, five
+  graphics, 148 files, 7 min 43 s, 6.0 GB.
+- **Known gaps:** offence leader lists give tied players separate places; "in a playoff game" is read as career totals; the
+  longest single return isn't in the data; "will mahomes win mvp" answers with past wins; week 1 estimates aren't shown before
+  a season's first game.
+- **Next steps:** audit round 2 is under way: a new random sample and what round 1 skipped (awards, projections, game
+  estimates, Studio graphics), and a code review for simplicity.

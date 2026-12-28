@@ -150,9 +150,9 @@ def test_the_game_log_shows_every_kind_of_play_the_player_had(run_app, monkeypat
 @pytest.mark.parametrize("season", ["²", "9" * 5000, "x", "1901"])
 def test_a_season_that_is_not_one_falls_back_to_the_latest(run_app, season):
     at = run_app("views/player.py", {"player": ALLEN, "season": season})
-    assert not _errors(at) and at.query_params["season"] == ["2026"]
+    assert not _errors(at) and next(b for b in at.selectbox if b.label == "Season").value == 2026
     at = run_app("views/teams.py", {"team": "KC", "season": season})
-    assert not _errors(at) and at.query_params["season"] == ["2026"]
+    assert not _errors(at) and next(b for b in at.selectbox if b.label == "Season").value == 2026
     assert not _errors(run_app("views/teams.py", {"season": season}))
 
 
