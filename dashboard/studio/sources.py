@@ -1171,7 +1171,7 @@ def search_context(version: str, _w) -> search.Context:
                                          defender_seasons=_w.defender_seasons, kicker_seasons=_w.kicker_seasons,
                                          punter_seasons=_w.punter_seasons, returner_seasons=_w.returner_seasons,
                                          award_winners=_w.award_winners, award_races=lambda: _w.latest_snapshot("AWARD_PROBABILITIES"), team_records=_w.team_seasons,
-                                         upcoming_games=_w.upcoming_games, draft_picks=_w.draft_picks,
+                                         upcoming_games=_w.upcoming_games, game_estimates=lambda: _w.latest_snapshot("GAME_PREDICTIONS"), draft_picks=_w.draft_picks,
                                          find=lambda q: None if _w.all_games(q.subject.table).empty else fu.answer(q).result,
                                          team_then=_w.team_then, teams_then=_w.teams_then))
 

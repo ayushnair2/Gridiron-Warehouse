@@ -109,7 +109,7 @@ if len(valid) < len(requested):
     st.warning(f"Some players in the link aren't {side.names} with games that season, "
                "so they were left out. A comparison stays within one position.")
 with sel_box:
-    sel = st.multiselect("Player-seasons", pool.index.tolist(), default=valid[:MAX], max_selections=MAX,
+    sel = st.multiselect("Player-seasons", pool.index.tolist(), default=valid[:MAX], max_selections=MAX, select_all=False,
                          format_func=labels.get, key=f"cmp_sel_{pos}", wrap=True,
                          placeholder="Add 2 to 4: type a name, then pick the season")
 

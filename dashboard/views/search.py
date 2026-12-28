@@ -44,8 +44,8 @@ EXAMPLES = {
                 ["Allen vs Mahomes 2025", "Marshall Faulk vs Priest Holmes 2002"]),
     "teams": ("Teams", "offence, defence or both",
               ["best offense 2001", "Eagles 2024"]),
-    "games": ("Games", "results, playoffs included",
-              ["Bills vs Chiefs 2021", "super bowl 2016"]),
+    "games": ("Games", "results, and who the model expects to win",
+              ["Bills vs Chiefs 2021", "super bowl 2016", "who wins tonight"]),
     "throws": ("Throws and targets", "where the ball went, and to whom",
                ["Mahomes deep passing 2023", "top target share 2024"]),
     "situations": ("Situations", "down, distance, red zone, quarter, score",
@@ -201,11 +201,13 @@ def page_links() -> list[str]:
     if a.kind == "draft":
         return [anchor(ui.link("draft", **a.links), "Open the Draft page")]
     if a.links.get("matchup"):
-        out.append(anchor(ui.link("matchups", game=a.links["matchup"]), "Preview their next game"))
+        out.append(anchor(ui.link("matchups", game=a.links["matchup"]), "Open the game's preview"))
+    if a.links.get("week"):
+        out.append(anchor(ui.link("matchups", week=a.links["week"]), "Every game that week"))
     if a.links.get("player"):
         out += [anchor(ui.link("player", player=a.links["player"], season=season), "Open the player page"), *returns()]
     if a.kind == "compare" and a.links.get("pos"):
-        p = ",".join(f"{pid}:{season}" for pid in a.links["players"])
+        p = a.links.get("p") or ",".join(f"{pid}:{season}" for pid in a.links["players"])
         out.append(anchor(ui.link("compare", pos=a.links["pos"], p=p), "Open in Compare"))
     if a.kind == "similar" and a.links.get("closest"):
         p = f'{a.links["player"]}:{season},{a.links["closest"]}'
@@ -214,7 +216,7 @@ def page_links() -> list[str]:
         out.append(anchor(ui.link("teams", team=a.links["team"], season=season), "Open the team page"))
     if a.links.get("game"):
         out.append(anchor(ui.link("games", game=a.links["game"]), "Open the game page"))
-    if a.kind == "games":
+    if a.kind == "games" and a.links.get("teams"):
         info = teams()
         out += [anchor(ui.link("teams", team=c, season=season), f"{info.at[c, 'team_nick']} {season}")
                 for c in a.links.get("teams", [])]

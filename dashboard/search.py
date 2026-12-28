@@ -19,11 +19,13 @@ quarterbacks. The position, the player or the wording decides; without any, the 
 reading is taken, said, and the other one offered (Answer.readings).
 """
 
+import datetime as dt
 import difflib
 import re
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -104,6 +106,18 @@ TEAM_SIDES = {"offense": "off", "offence": "off", "offenses": "off", "offences":
 VS = re.compile(r"\s+(?:vs\.?|versus|v\.?)\s+")
 OUT_OF_SCOPE = {"super bowl", "odds", "bet", "betting", "salary", "contract", "injury",
                 "injured", "fantasy", "playoff", "playoffs", "postseason", "weather", "coach", "coaches"}
+# if one of these can't be used, the answer would be about another stat, so there is none
+KICKING_WORDS = {"punt", "punts", "punting", "kick", "kicks", "kicking", "kickoff", "kickoffs", "return", "returns", "returned", "returning"}
+# well-known nicknames that can only mean one player
+NICKNAMES = {
+    "megatron": "Calvin Johnson", "gronk": "Rob Gronkowski", "cmc": "Christian McCaffrey", "beast mode": "Marshawn Lynch",
+    "jsn": "Jaxon Smith Njigba", "ochocinco": "Chad Johnson", "ocho cinco": "Chad Johnson", "tb12": "Tom Brady", "big ben": "Ben Roethlisberger",
+    "matty ice": "Matt Ryan", "honey badger": "Tyrann Mathieu", "king henry": "Derrick Henry", "obj": "Odell Beckham",
+    "revis island": "Darrelle Revis", "fitzmagic": "Ryan Fitzpatrick", "zeke": "Ezekiel Elliott",
+    "tua": "Tua Tagovailoa", "arsb": "Amon Ra St Brown", "mvs": "Marquez Valdes Scantling", "pacman jones": "Adam Jones",
+    "peanut tillman": "Charles Tillman", "hollywood brown": "Marquise Brown", "scary terry": "Terry McLaurin", "legatron": "Greg Zuerlein",
+    "seabass": "Sebastian Janikowski", "muscle hamster": "Doug Martin", "snacks harrison": "Damon Harrison", "dangeruss": "Russell Wilson",
+    "the sheriff": "Peyton Manning", "deebo": "Deebo Samuel", "saquon": "Saquon Barkley", "bijan": "Bijan Robinson"}
 # words never read as a last name, whatever the roster says
 FILLER = {"who", "what", "the", "in", "of", "a", "an", "for", "with", "and", "had", "has", "have",
           "show", "me", "stats", "stat", "season", "seasons", "year", "nfl", "league", "is", "was",
@@ -148,6 +162,10 @@ GAME_FILLER = {"play", "played", "meet", "met", "beat", "won", "win", "winner", 
                "result", "results", "matchup", "matchups", "against", "between", "vs", "versus", "v",
                "or", "at"}
 COMING = {"next", "next game", "upcoming", "preview", "matchup preview", "due"}
+# a question about a game to come: who will win it
+FORECAST = re.compile(r"\bwill (?:\w+ ){0,4}(?:win|beat)\b|\bwho (?:wins|is going to win)\b|\bpredict(?:ions?|ed)?\b|\btonights?\b|\bnext (?:\w+ ){0,3}game\b")
+FORECAST_FILLER = {"will", "wins", "tonight", "tonights", "today", "prediction", "predictions", "predicted", "predict", "next", "going", "game", "games",
+                   "football", "outcome", "week", "chances", "chance"}
 GAME_STAGES = {"WC": "Wild card", "DIV": "Divisional round", "CON": "Conference championship",
                "SB": "Super Bowl"}
 
@@ -268,7 +286,7 @@ SPECIALIST_STATS = {p: (side, key) for side, stats in {
         "pat_made": ("extra points made", "extra points", "extra point"), "pat_pct": ("extra point percentage", "extra point %"),
         "winning_fg_made": ("game winning field goals", "game winning kicks"), "points": ("points", "kicking points")},
     "punting": {
-        "punts": ("punts", "punt"), "punt_yards": ("punt yards", "punting yards"),
+        "punts": ("punts", "punt", "punted"), "fair_catches": ("fair catches forced", "fair catches"), "punt_yards": ("punt yards", "punting yards"),
         "punt_avg": ("punt average", "punting average", "yards per punt", "gross punting average", "gross average"),
         "net_avg": ("net punting average", "net punt average", "net average", "net punting", "net yards per punt"),
         "inside_20": ("punts inside the 20", "punts inside 20", "inside the 20 punts"), "punt_long": ("longest punt", "longest punts"),
@@ -277,7 +295,7 @@ SPECIALIST_STATS = {p: (side, key) for side, stats in {
                for kind, words in (("punt", ("punt",)), ("kickoff", ("kickoff", "kick"))) for key, phrases in {
         "returns": ("returns", "return"), "return_yards": ("return yards",),
         "return_avg": ("return average", "return avg", "yards per return"),
-        "return_tds": ("return tds", "return touchdowns", "return td", "return touchdown", "returns for a touchdown", "returns for touchdowns")}.items()},
+        "return_tds": ("return tds", "return touchdowns", "return td", "return touchdown", "returns for a touchdown", "returns for touchdowns", "tds", "touchdowns", "td", "touchdown")}.items()},
 }.items() for key, phrases in stats.items() for p in phrases}
 # position word -> group; the Defenders page has no finer groups than these
 SPECIALISTS = {p: group for group, phrases in {
@@ -434,6 +452,7 @@ class Loaders:
     team_records: Callable[[], pd.DataFrame] | None = None
     upcoming_games: Callable[[], pd.DataFrame] | None = None
     draft_picks: Callable[[], pd.DataFrame] | None = None
+    game_estimates: Callable[[], pd.DataFrame] | None = None
     # a finder.Query answered over every player-game, or None without that data
     find: Callable[[finder.Query], finder.Result | None] | None = None
     team_then: Callable[[str, int], str] = lambda codes, season: codes  # the codes of that season
@@ -780,9 +799,25 @@ def _unsupported(reason: str, notes: list[str] | None = None, readings: list[tup
     return Answer("unsupported", interpretation=notes or [], headline=reason, readings=readings or [])
 
 
+def _nickname(question: str, ctx: Context) -> tuple[str, str]:
+    """The question with a nickname replaced by the player's name, and a note that says so."""
+    text = _words(question)
+    for nick, name in NICKNAMES.items():
+        if re.search(rf"\b{nick}\b", text) and _name_key(name) not in text and _name_key(name) in ctx.everyone.full:
+            return re.sub(rf"\b{nick}\b", _name_key(name), text, count=1), f"'{nick}' read as {name}"
+    return question, ""
+
+
 def parse(question: str, ctx: Context) -> Answer:
+    question, nick = _nickname(question, ctx) if question and len(question) <= MAX_LEN else (question, "")
     scored = _safeties(question, ctx)
     a = _parse(scored or question, ctx)
+    if nick:
+        a.interpretation.append(nick)
+    dropped = {w for note in a.interpretation if note.startswith("not used: ") for w in re.findall(r"'([^']+)'", note)}
+    if meant := sorted(dropped & KICKING_WORDS):
+        return _unsupported(f"I couldn't use {' and '.join(repr(w) for w in meant)}, and without it this would be about another stat. Try "
+                            "'most punt return tds 2024', 'kickoff return average 2024' or 'most punts 2024'.")
     if scored and a.kind != "unsupported":
         a.interpretation.append("safeties read as the two-point score, not the position")
         rest = re.sub(r"\b(?:most|fewest|least|leaders?|leading|led|total|career|number of|in an? (?:game|season))\b", " ", _words(question))
@@ -871,6 +906,13 @@ def _parse(question: str, ctx: Context) -> Answer:
         _draft(text, ctx) if not out else None) or (_season(text, ctx) if set(out) <= PLAYOFFS | {"super bowl"} else None)
     if answer:
         return answer
+    if re.search(r"\blongest (?:punt|kick|kickoff) returns?\b", text):
+        return _unsupported("How far a single return went isn't held here: returns, yards, averages and TDs are.",
+                            readings=[("most punt return tds since 1999", "most punt return TDs"), ("best kick returner ever", "best kickoff return average")])
+    if not out and FORECAST.search(text):
+        answer = _forecast(text, ctx)
+        if answer:
+            return answer
     if set(out) <= PLAYOFFS:
         answer = _finder_question(text, ctx)
         if answer:
@@ -968,6 +1010,9 @@ def _parse(question: str, ctx: Context) -> Answer:
                                 "Compare page.", notes)
         if len(parts) > 4:
             return _unsupported("Compare at most four players at a time.", notes)
+        side_by_side = _specialists_compared(parts, season, ctx, notes)
+        if side_by_side:
+            return side_by_side
         sides, unused = [], []
         for p in parts:
             on, p = _take_teams(p, ctx, notes)
@@ -1525,7 +1570,7 @@ def _finder_question(text: str, ctx: Context) -> Answer | None:
     if not up and not stat.is_rate and not limits:
         return _unsupported(f"The fewest {_say(stat)} over many games is 0, shared by everyone who hardly played. Ask for a single "
                             "season, or for a rate.", notes)
-    q = finder.Query(who=who, level=level, first=span[0], last=9999 if span[1] >= ctx.current_season else span[1],
+    q = finder.Query(who=who, level=level, first=span[0], last=9999 if span[0] != span[1] and span[1] >= ctx.current_season else span[1],
                      season_type="POST" if playoffs else "REG", filters=tuple((k, op, v) for k, (_, op, v) in zip(keys[len(stats):], limits)),
                      sort=sort, descending=up or bool(limits and not words & DOWN), team=codes[0] if codes and not pid else "", opponent=opponent, player=pid)
     return _finder_answer(q, n, bool(total), ctx, notes, readings)
@@ -1720,6 +1765,28 @@ def _specialist_question(text, season, series, n, ctx, notes) -> Answer | None:
     low = True if toks & (DOWN - {"worst"}) else defence.STATS[key].better >= 0 if "worst" in toks else \
         False if toks & {"most", "highest", "more", "max"} else defence.STATS[key].better < 0
     return _specialist_leaders(side, key, group, season, n, low, team, ctx, quiet, readings)
+
+
+def _specialists_compared(parts: list[str], season: int | None, ctx: Context, notes: list[str]) -> Answer | None:
+    """Defenders, kickers or punters side by side: a link to Compare with each one's season filled in. None when
+    a name is missing, shared or plays offence, or when the two aren't ranked in one group."""
+    rows = []
+    for p in parts:
+        mentions, extra = _player_mentions(p, ctx.everyone)
+        if len(mentions) != 1 or len(mentions[0][1]) != 1 or extra:
+            return None
+        r = ctx.rows(mentions[0][1])
+        r = r[(r["side"] != "offence") & r["group"].notna()]
+        rows.append(r if season is None else r[r["season"] == season])
+    groups = set.intersection(*(set(r["group"]) for r in rows))
+    if not groups:
+        return None
+    # the group each was in most recently, where they share one
+    group = max(groups, key=lambda g: min(int(r.loc[r["group"] == g, "season"].max()) for r in rows))
+    last = [r[r["group"] == group].sort_values("season").iloc[-1] for r in rows]
+    return Answer("compare", interpretation=[f"Compare · {defence.GROUP_NAMES[group]}", *([] if season else ["no season given: each one's latest"]), *notes],
+                  headline=" and ".join(f"{x['player_name']} {x['season']}" for x in last) + " are side by side on the Compare page.",
+                  links={"pos": group, "p": ",".join(f"{x['player_id']}:{x['season']}" for x in last)})
 
 
 def _kind(key: str) -> str:
@@ -2155,15 +2222,17 @@ def _ambiguous(word: str, ids: set, ctx: Context, notes: list[str], season: int 
         s = s[s["season"] == season].drop_duplicates("player_id", keep="last")
         if set(s["player_id"]) == ids:
             rows = s.set_index("player_id", drop=False)
-    # offence first within a season: its plays and a defender's tackles aren't the same count
-    rows = rows.assign(pid=rows.index, off=rows["side"] == "offence").sort_values(
-        ["season", "off", "plays", "pid"], ascending=[False, False, False, True])
+    # most played first. offence before the rest within a season: its plays and a defender's tackles aren't one count
+    rows = rows.assign(pid=rows.index, off=rows["side"] == "offence")
+    if season is None:
+        rows["plays"] = ctx.rows(ids).groupby("player_id")["plays"].sum().reindex(rows.index)
+    rows = rows.sort_values((["season", "off"] if season else []) + ["plays", "pid"], ascending=([False, False] if season else []) + [False, True])
     opts = [(pid, _label(r, ctx)) for pid, r in rows.iterrows()]
     notes.insert(0, f"Player lookup · '{word}' · more than one player fits")
     more = len(opts) - MAX_OPTIONS
     return Answer("ambiguous", interpretation=notes,
                   headline=f"'{word}' matches {len(opts)} players. Which one?"
-                  + (f" The {MAX_OPTIONS} {'with the most plays' if season else 'most recent'} are listed; {more} more "
+                  + (f" The {MAX_OPTIONS} with the most plays are listed; {more} more "
                      f"match, so add a first name, team{'' if season else ', season'} or position." if more > 0 else ""),
                   options=opts[:MAX_OPTIONS], links={"word": word})
 
@@ -2767,6 +2836,45 @@ def _team_games(codes, season, playoffs, ctx, notes, coming=False) -> Answer:
             + f": {nicks[0]} won {int((margin > 0).sum())}, {nicks[1]} won {int((margin < 0).sum())}"
             + (f", {ties} tied" if ties else "") + ".")
     return Answer("games", interpretation=notes, headline=head, table=table, columns=GAME_COLUMNS, links=links)
+
+
+def _forecast(text: str, ctx: Context) -> Answer | None:
+    """The model's estimate for a game to come: two teams', one team's next, or the next to be played."""
+    codes, rest = _take_teams(text, ctx, [])
+    _, rest = _take(rest, FILLER | GAME_FILLER | FORECAST_FILLER, ctx)
+    if rest.strip() or len(codes) > 2:
+        return None
+    ahead = ctx.load("upcoming_games")
+    names = " and ".join(f"the {ctx.teams.at[c, 'team_name']}" for c in codes)
+    if ahead is None:
+        return _unsupported("No games to come are in the data loaded here.")
+    today = dt.datetime.now(ZoneInfo("America/New_York")).date()
+    days = pd.to_datetime(ahead["gameday"]).dt.date
+    ahead = ahead[days >= today] if (days >= today).any() else ahead  # an old copy still has a next game
+    for c in codes:
+        ahead = ahead[(ahead["home_team"] == c) | (ahead["away_team"] == c)]
+    if ahead.empty:
+        return _unsupported(f"{names[0].upper() + names[1:]} have no game left {'against each other ' if len(codes) == 2 else ''}on the schedule loaded, "
+                            "so there is nothing to estimate.",
+                            readings=[(" vs ".join(ctx.teams.at[c, "team_nick"].lower() for c in codes), "games already played")] if len(codes) == 2 else [])
+    ahead = ahead.sort_values(["gameday", "gametime", "game_id"], kind="stable")
+    ahead = ahead.head(1) if codes else ahead[ahead["gameday"] == ahead["gameday"].iloc[0]]
+    estimates = ctx.load("game_estimates")
+    chance = {} if estimates is None else dict(zip(estimates["GAME_ID"], estimates["HOME_WIN_PROB"]))
+    day = pd.Timestamp(ahead["gameday"].iloc[0])
+
+    def said(g):
+        away, home = (ctx.teams.at[c, "team_nick"] for c in (g.away_team, g.home_team))
+        p = chance.get(g.game_id)
+        return f"{away} at {home}, " + ("no estimate yet" if p is None else "even" if hub.percent(p)[0] == 50 else hub.estimate_words(p, away, home))
+    known = [g for g in ahead["game_id"] if g in chance]
+    shown = " · ".join(said(g) for g in ahead.head(4).itertuples()) + (f" · and {len(ahead) - 4} more" if len(ahead) > 4 else "")
+    shown += f" (model estimate{'' if len(ahead) == 1 else 's'})" if known else ""
+    lead = "No game is on today. " if re.search(r"\bto(?:night|day)", text) and day.date() != today else ""
+    links = {"matchup": ahead["game_id"].iloc[0]} if len(ahead) == 1 else {"week": int(ahead["week"].iloc[0])}
+    return Answer("games", links=links, graphic=False, headline=f"{lead}{day:%-d %B %Y}: {shown}.",
+                  interpretation=[f"Next game{'' if len(ahead) == 1 else 's'}{' · ' + names if names else ''}",
+                                  "the percentage is a model estimate of that team's chance of winning, not a certainty"])
 
 
 def _super_bowl(season, ctx, notes) -> Answer:
