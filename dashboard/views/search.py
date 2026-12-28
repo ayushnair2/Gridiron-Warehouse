@@ -15,6 +15,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import awardnotes
 import components as ui
 import defence
 import finder
@@ -33,7 +34,7 @@ EXAMPLES = {
     "finder": ("Any span of games", "single games, seasons and careers since 1999",
                ["QB games with 300+ yards and 3+ TDs since 2010", "most rushing yards since 2015", "20 sack seasons"]),
     "player": ("One player", "a season, or season by season",
-               ["Peyton Manning 2004", "Lamar Jackson EPA by season"]),
+               ["Peyton Manning 2004", "Lamar Jackson EPA by season", "Tom Brady career stats"]),
     "defence": ("Defence and special teams", "leaders, or one player",
                 ["most sacks 2021", "best kicker 2024", "best punter 2022", "Ed Reed interceptions", "most punt return yards 2007"]),
     "season": ("Seasons and awards", "champions, records, winners",
@@ -45,7 +46,7 @@ EXAMPLES = {
     "teams": ("Teams", "offence, defence or both",
               ["best offense 2001", "Eagles 2024"]),
     "games": ("Games", "results, and who the model expects to win",
-              ["Bills vs Chiefs 2021", "super bowl 2016", "who wins tonight"]),
+              ["when do the Bills play next", "Bills vs Chiefs 2021", "super bowl 2016", "who wins tonight"]),
     "throws": ("Throws and targets", "where the ball went, and to whom",
                ["Mahomes deep passing 2023", "top target share 2024"]),
     "situations": ("Situations", "down, distance, red zone, quarter, score",
@@ -53,7 +54,7 @@ EXAMPLES = {
     "similar": ("Similar seasons", "whose year looked like this one",
                 ["seasons like Randy Moss 2003", "seasons like Peyton Manning 2004"]),
 }
-KIND = {"player_season": "player", "player_seasons": "player", "team_rank": "teams", "team_season": "teams",
+KIND = {"player_season": "player", "player_seasons": "player", "career": "player", "team_rank": "teams", "team_season": "teams",
         "passing_map": "throws", "usage": "throws", "split": "situations", "award": "season", "specialists": "defence",
         "specialist": "defence", "specialist_seasons": "defence"}
 
@@ -127,6 +128,9 @@ else:
 headline = re.sub(r"(?<=\d)–(?=\d)", "\u2060–\u2060", a.headline)
 st.markdown(f'<div class="gw-kicker">{read}</div><div class="gw-answer">{escape(headline)}</div>', unsafe_allow_html=True)
 
+if a.links.get("award") in awardnotes.DEFENCE_NAMES and (beaten := awardnotes.sack_note(warehouse.latest_snapshot("AWARD_BACKTEST"), a.links["award"])):
+    ui.note(beaten)
+
 if drawable(a):
     ui.graphic_link(ui.graphic("search", q=q))
 
@@ -192,7 +196,7 @@ def page_links() -> list[str]:
         who = finder.WHO[defence.FINDER_WHO[group]]
         if by in who.stats and not a.links["team_code"]:
             q_ = finder.Query(who=who.key, level="season", first=season, last=season, sort=by)
-            out.append(anchor(ui.link("stat-finder", **q_.params()), "Every player, no minimum, in the Stat Finder"))
+            out.append(anchor(ui.link("stat-finder", **q_.params()), "Every player, no minimum, in the Stat Finder" if who.stats[by].is_rate else "The whole ranking in the Stat Finder"))
         return out
     if a.kind == "season" or a.kind == "award" and season:
         return [*[anchor(ui.link(a.pages[pid], player=pid, season=season), name) for pid, name in a.options if pid in a.pages],
@@ -206,6 +210,8 @@ def page_links() -> list[str]:
         out.append(anchor(ui.link("matchups", week=a.links["week"]), "Every game that week"))
     if a.links.get("player"):
         out += [anchor(ui.link("player", player=a.links["player"], season=season), "Open the player page"), *returns()]
+    if a.links.get("career"):
+        return [anchor(ui.link("player", player=p), f"{ctx.name(p)}, every season") for p in a.links["players"]]
     if a.kind == "compare" and a.links.get("pos"):
         p = a.links.get("p") or ",".join(f"{pid}:{season}" for pid in a.links["players"])
         out.append(anchor(ui.link("compare", pos=a.links["pos"], p=p), "Open in Compare"))
@@ -251,7 +257,7 @@ if t is None or t.empty:
     where_next()
     st.stop()
 
-if a.kind in ("player_season", "team_season", "specialist"):
+if a.kind in ("player_season", "career", "team_season", "specialist"):
     ui.stat_tiles([(r["stat"], r["value"], r.get("note", "")) for _, r in t.iterrows()])
     where_next()
     st.stop()

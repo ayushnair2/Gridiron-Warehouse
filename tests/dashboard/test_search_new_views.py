@@ -198,12 +198,12 @@ def test_a_missing_dataset_is_said(q):
 
 def test_sack_leaders_are_the_defenders_pages_rows():
     a = ask("most sacks 2021")
-    assert a.kind == "specialists" and a.headline == "T.J. Watt had the most sacks among 3 qualified defenders in 2021: 22.5."
-    ref = defence.ranked(defence.pool(defence.prepare(D_SEASONS), 2021, "ALL"), defence.STATS["sacks"])
+    assert a.kind == "specialists" and a.headline == "Bench Backer had the most sacks among all 4 defenders in 2021: 27.0."
+    ref = defence.ranked(defence.everyone(defence.prepare(D_SEASONS), 2021, "ALL"), defence.STATS["sacks"])
     rows, column, low = a.ranked
+    ref = ref[ref["sacks"] > 0]
     assert rows["player_name"].tolist() == ref["player_name"].tolist() and rows["rank"].tolist() == ref["rank"].tolist() and not low
-    assert "Bench Backer" not in set(a.table["player_name"])  # 27 sacks in three games, under the qualifier
-    assert "60% of the team's games" in interp(a) and a.readings[0][0] == "most sacks taken 2021"
+    assert "no minimum: only rates need one" in interp(a) and a.readings[0][0] == "most sacks taken 2021"
     assert ask(a.readings[0][0]).table.iloc[0]["sacks"] > 0
 
 
@@ -275,14 +275,19 @@ def test_one_kicker():
 # --- names on both sides -----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("q, side, by, first", [
-    ("most punts 2026", "punting", "punts", "Boomer Legg had the most punts among 2 qualified punters in 2026 (through week 15): 70."),
+    ("most punts 2026", "punting", "punts", "Boomer Legg had the most punts among all 2 punters in 2026 (through week 15): 70."),
     ("best punter 2026", "punting", "net_avg", "Al Coffin had the highest net punt average among 2 qualified punters in 2026 (through week 15): 42.0 on 56 punts."),
     ("punt return average 2026", "return", "punt_return_avg", "Zip Dash had the highest punt return average among 1 qualified punt returners in 2026 (through week 15): 12.5 on 28 punt returns."),
     ("best returner 2026", "return", "punt_return_avg", "Zip Dash had the highest punt return average")])
 def test_punters_and_returners_are_ranked(q, side, by, first):
     a = ask(q)
     assert a.kind == "specialists" and (a.links["side"], a.links["by"]) == (side, by) and a.headline.startswith(first)
-    assert defence.RULES[side] in a.interpretation[0]
+    assert (defence.RULES[side] if "qualified" in first or q.startswith("best") else "no minimum") in a.interpretation[0]
+
+
+def test_fewest_and_rates_keep_the_minimum():
+    a = ask("fewest sacks 2021")
+    assert "qualified" in a.headline and "Bench Backer" not in set(a.ranked[0]["player_name"])
 
 
 def test_a_kind_of_return_nobody_qualified_on_says_the_minimum():
@@ -513,15 +518,17 @@ def test_past_award_winners():
     assert ask("dpoy winners").table["season"].tolist() == [2025, 2023, 2021]
 
 
-def test_this_seasons_awards_point_to_the_race_and_quote_nothing():
+def test_this_seasons_awards_without_the_race_quote_nothing():
     for q in ("mvp", "who will win mvp", "mvp 2026"):
         a = ask(q)
         assert a.links == {"award": "MVP"} and not re.search(r"\d%", a.headline) and "award_winners" not in q
-    races = pd.DataFrame({"AWARD": ["MVP", "DPOY", "DROY"]})
+    races = pd.DataFrame({"AWARD": ["MVP", "DPOY", "DROY", "DPOY"], "PLAYER_ID": [PM, JEFF_LB, JEFF_LB, WATT], "PLAYER_NAME": ["P", "J", "J", "W"],
+                          "PROB": [0.44, 0.286, 0.2, 0.1], "SEASON": 2026, "AS_OF_WEEK": 15})
     now, older = (_context(**LOADERS, award_races=lambda d=d: d) for d in (races, races.head(1)))
     for q, award in (("dpoy", "DPOY"), ("who will win defensive rookie of the year", "DROY")):
         a = ask(q, now)
-        assert a.kind == "award" and a.links == {"award": award} and "Award Races has a model's estimate" in a.headline
+        assert a.kind == "award" and a.links == {"award": award} and "Justin Jefferson, at 2" in a.headline and "(model estimate)" in a.headline
+        assert ("Most sacks so far: T.J. Watt, 7.0." if award == "DPOY" else "Most sacks by a rookie so far") in a.headline or award == "DROY"
         a = ask(q, older)  # data from before the defensive races: true, and past winners are still offered
         assert a.kind == "unsupported" and "race isn't in the data loaded here yet" in a.headline
         assert award != "DPOY" or ask(a.readings[0][0]).kind == "award"  # this data holds past DPOY winners only
@@ -810,3 +817,40 @@ def test_the_length_of_one_return_is_refused_not_read_as_a_season_total():
         a = ask(q)
         assert a.kind == "unsupported" and "How far a single return went" in a.headline
     assert ask("punt return yards 2026").kind == "specialists"
+
+
+# --- one team's games ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("q", ["did the chiefs win", "who won the chiefs game", "chiefs score", "chiefs game", "chifes result"])
+def test_a_teams_last_result_and_next_game(forecast, q):
+    a = ask(q, forecast)
+    assert a.kind == "games" and a.links == {"teams": ["KC"], "season": 2021, "game": "2021_05_BUF_KC", "matchup": "2026_17_BUF_KC"}
+    assert a.headline == ("The Kansas City Chiefs lost to the Buffalo Bills 38–20 (week 5, 10 October 2021). "
+                          "Next: Bills at Chiefs (week 17, 3 January 2027), Chiefs 62% (model estimate).")
+
+
+@pytest.mark.parametrize("q", ["when do the chiefs play next", "chiefs schedule"])
+def test_the_next_game_comes_first_when_it_is_asked_for(forecast, q):
+    assert ask(q, forecast).headline.startswith("Next: Bills at Chiefs")
+
+
+def test_one_week_and_a_past_season_of_a_team(forecast):
+    assert ask("bills week 5 score 2021", forecast).links["game"] == "2021_05_BUF_KC"
+    assert ask("chiefs week 17 game", forecast).links["matchup"] == "2026_17_BUF_KC"
+    assert ask("chiefs week 9 result", forecast).headline == "The Kansas City Chiefs have no game in week 9 of 2026."
+    a = ask("bills results 2021", forecast)
+    assert a.headline == "The Buffalo Bills went 1–0 in the 2021 regular season and 0–1 in the playoffs." and len(a.table) == 2
+
+
+def test_a_team_question_about_something_else_is_not_its_last_result(forecast):
+    assert ask("bills highest score", forecast).kind == "team_season" and ask("bills 2021", forecast).kind == "team_season"
+    assert "Record: 12–5" in ask("how many games did the bills win 2021", forecast).headline
+    assert ask("rams game", _context(**{k: v for k, v in LOADERS.items() if k != "upcoming_games"})).headline.endswith("No game to come is on the schedule loaded.")
+
+
+def test_the_page_draws_the_new_answers(run_app):  # noqa: F811
+    html = _html(run_app("views/search.py", {"q": "opoy 2026"}))
+    assert "model estimate" in html and "awards?award=OPOY" in html
+    for q, says in (("buffalo bills game", "matchups?game="), ("josh allen career", "player?player="), ("best defense last 2 years", "together")):
+        at = run_app("views/search.py", {"q": q})
+        assert not _errors(at) and says in _html(at), q

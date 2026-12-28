@@ -1,5 +1,6 @@
 """Plain-question search: parsing, name resolution and refusals, on a small synthetic league."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -135,13 +136,13 @@ def test_rate_leaders_are_qualified_only():
     assert a.table["qualified"].all() and "Kyle Allen" not in a.table["player_name"].tolist()
 
 
-@pytest.mark.parametrize("q, fixed", [("pasing yards 2024", "pasing yards"),
-                                      ("most recieving yards 2024", "recieving yards"),
+@pytest.mark.parametrize("q, fixed", [("pasing yards 2024", "'pasing' read as passing"),
+                                      ("most recieving yards 2024", "'recieving' read as receiving"),
                                       ("rushing yrds 2024", None)])
 def test_stat_typos_are_corrected_and_shown_or_refused(q, fixed):
     a = ask(q)
     if fixed:
-        assert a.kind == "leaders" and f"read '{fixed}'" in interp(a)
+        assert a.kind == "leaders" and fixed in interp(a)
     else:
         assert a.kind != "leaders" or "read" in interp(a)
 
@@ -174,8 +175,81 @@ def test_player_stat_by_season():
     assert a.kind == "player_seasons" and "rushing yards" in a.headline and "2,005" in a.headline
 
 
-def test_career_means_by_season():
-    assert ask("Travis Kelce career").kind == "player_seasons"
+def test_a_career_is_added_up_with_rates_as_totals_over_totals():
+    a = ask("Travis Kelce career")
+    values = a.table.set_index("stat")["value"]
+    assert a.kind == "career" and a.links == {"player": "TK"} and "1,807 receiving yards and 12 receiving TDs in 32 games, 2023–2024" in a.headline
+    assert values["Yards / target"] == format(1807 / 240, ".2f") and values["Catch %"] == format(100 * 160 / 240, ".1f")
+    a = ask("lamar jackson career passing yards")  # a stat keeps its seasons, after the total
+    assert a.kind == "player_seasons" and a.headline.startswith("Lamar Jackson's career: 7,850 passing yards in 32 games") and len(a.table) == 2
+
+
+def test_careers_are_compared_as_totals():
+    a = ask("lamar jackson vs patrick mahomes career")
+    assert a.kind == "compare" and a.links == {"players": ["LJ", "PM"], "career": True, "pos": "QB"} and not a.graphic
+    assert a.headline.startswith("Lamar Jackson: 7,850 passing yards and 65 passing TDs") and "Patrick Mahomes: 7,515 passing yards" in a.headline
+    assert a.table.set_index("stat").loc["Games"].tolist() == ["32", "32"]
+    assert "different positions" in ask("lamar jackson vs travis kelce career").headline
+
+
+def test_a_career_that_began_before_the_data_says_so():
+    rows, picks = SEASONS[SEASONS["player_id"] == "LJ"], pd.DataFrame({"player_id": ["LJ"], "season": [1998]})
+    assert search.career_gap(rows, picks) == "Lamar Jackson was drafted in 1998, so seasons before 1999 are missing."
+    assert search.career_gap(rows, picks.assign(season=2018)) == search.career_gap(rows, None) == ""
+    assert "any earlier seasons are missing" in search.career_gap(rows.assign(season=1999), picks.head(0))  # undrafted
+    assert search.career_gap(rows.assign(season=1999), picks.assign(season=1999)) == ""
+
+
+def test_plain_yards_are_the_players_main_ones():
+    a = ask("saquon barkley yards by season")
+    assert "rushing yards by season: best was 2024 with 2,005" in a.headline and "'yards' read as rushing yards" in interp(a)
+    assert "4,172 passing yards" in ask("lamar jackson yards 2024").headline
+    assert ask("barkley vs derrick henry yards 2024").headline.startswith("Saquon Barkley leads in rushing yards")
+    a = ask("most yards 2024")
+    assert a.kind == "ambiguous" and all(ask(q).kind == "leaders" for q, _ in a.readings)
+    assert ask("most rb yards 2024").table.iloc[0]["player_name"] == "Saquon Barkley"
+
+
+@pytest.mark.parametrize("q, used", [("best defense last 2 years", "over 2024–2025 together"), ("worst offense from 2023 to 2024", "over 2023–2024 together"),
+                                     ("best team since 2023", "over 2023–2025 together")])
+def test_teams_are_ranked_over_several_seasons_together(q, used):
+    a = ask(q)
+    assert a.kind == "team_rank" and used in a.headline and len(a.table) == 10 and not a.graphic
+    t = teamstats.team_seasons(GAMES)
+    code, years = a.table.index[0], [int(y) for y in re.findall(r"\d{4}", used)]
+    mine = t[(t["team"] == code) & t["season"].between(*years)]
+    assert a.table["off_epa_play"].iloc[0] == pytest.approx(mine["epa"].sum() / mine["plays"].sum())
+
+
+@pytest.mark.parametrize("q, said", [("lamar jackson epa by season since 2024", "I couldn't use 'since 2024'"), ("bills last 3 years", "I couldn't use 'last 3 years'"),
+                                     ("josh allen vs patrick mahomes by season", "I couldn't use 'by season'")])
+def test_a_span_that_cannot_be_used_opens_the_headline(q, said):
+    assert ask(q).headline.startswith(said)
+
+
+def test_leading_rusher_is_the_most_rushing_yards():
+    a = ask("leeding rusher 2024")
+    assert a.kind == "leaders" and a.table.iloc[0]["player_name"] == "Saquon Barkley" and "'leeding' read as leading" in interp(a)
+
+
+@pytest.mark.parametrize("typed, right", [("tackels", "tackles"), ("quater", "quarter"), ("recrod", "record"), ("chifes", "chiefs"), ("touchdwons", "touchdowns")])
+def test_a_misspelled_word_is_put_right_and_said(typed, right):
+    assert search._respelt(typed, CTX) == (right, [f"'{typed}' read as {right}"])
+
+
+@pytest.mark.parametrize("word", ["mahomse", "jefferso", "tackles", "burrow", "flurbs", "tds", "yard", "herbret"])
+def test_names_known_words_and_far_ones_are_left_alone(word):
+    assert search._respelt(word, CTX) == (word, [])
+
+
+@pytest.mark.parametrize("q", ["most rushes flurbs 2024", "who leads in snorfing", "best wizardry"])
+def test_a_ranking_offers_no_players_for_a_word_unlike_a_name(q):
+    a = ask(q)
+    assert a.kind == "unsupported" and not a.options and "couldn't" in a.headline
+
+
+def test_a_ranking_still_offers_players_for_a_misspelled_name():
+    assert ask("who is patrick mahomse").kind == "unknown_name"
 
 
 def test_player_season_summary():
@@ -356,7 +430,7 @@ def test_injection_attempts_are_just_text(q):
     # the parser never produces SQL; at most it finds a real name in the noise
     assert a.kind in {"unsupported", "unknown_name", "player_season"}
     if a.kind == "player_season":
-        assert a.headline.startswith("Lamar Jackson in 2024")
+        assert "Lamar Jackson in 2024" in a.headline and "couldn't use 'delete'" in a.headline
 
 
 # --- per game ---------------------------------------------------------------------------

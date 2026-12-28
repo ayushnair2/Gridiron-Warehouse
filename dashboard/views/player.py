@@ -14,11 +14,12 @@ import components as ui
 import finder
 import metrics
 import passingmap
+import search as question
 import situations
 import teamstats
 from components import Col
-from warehouse import (game_log, latest_snapshot, passing_zones, player_index, player_weeks, receiver_usage, season_table, similar_seasons,
-                       snapshot_caption, splits, team_then, teams_in)
+from warehouse import (draft_picks, game_log, latest_snapshot, passing_zones, player_index, player_weeks, receiver_usage, season_table, similar_seasons,
+                       snapshot_caption, splits, team_games, team_then, teams_in)
 
 ROLLING = 4
 
@@ -358,7 +359,10 @@ def projection_and_career():
             ui.stat_tiles([proj_tile("Yards", "YARDS", ",.0f"), proj_tile("TDs", "TDS", ".1f"),
                            proj_tile("EPA", "EPA", ".1f")])
             named = {"QB": "quarterbacks", "RB": "running backs", "WRTE": "receivers and tight ends"}[p["POSITION_GROUP"]]
-            so_far = (f"So far: {p['TOTAL_YARDS']:,.0f} yards, {p['TOTAL_TDS']:.0f} TDs, {p['TOTAL_EPA']:.1f} EPA, with "
+            # projections stop at the last complete week; the header above counts every game loaded
+            week, loaded = int(p["AS_OF_WEEK"]), teamstats.current_week(team_games())
+            until = f"Through week {week}, before this week's games" if loaded[0] == season and loaded[1] > week else "So far"
+            so_far = (f"{until}: {p['TOTAL_YARDS']:,.0f} yards, {p['TOTAL_TDS']:.0f} TDs, {p['TOTAL_EPA']:.1f} EPA, with "
                       f"{int(p['TEAM_GAMES_REMAINING'])} team games left. ")
             words = {"yards": "yards", "tds": "TDs", "epa": "EPA"}
             rates = ", ".join(f"{held[t]:.0%} for {w}" for t, w in words.items() if t in held)
@@ -379,11 +383,17 @@ def projection_and_career():
     ui.section("Career", "regular season · rates are season totals over season totals",
                graphic=ui.graphic("career", player=pid, by="total_epa"))
     career = mine.sort_values("season", ascending=False).set_index("season", drop=False)
-    ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
+    links = pd.Series({y: ui.link("player", player=pid, season=y) for y in career.index})
+    chosen = pd.Series(career.index == season, index=career.index)
+    if len(mine) > 1:  # the same sums as the Stat Finder's careers
+        total = question.career_totals(mine)
+        career = pd.concat([career.astype({"season": object}), total.to_frame().T.assign(season="Career", teams_then="").set_index("season", drop=False)])
+    ui.table(career, [Col("season", "Season", str, left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
                       Col("games", "G", ".0f", kind="dim", phone=True)] + CAREER_COLS[career_grp]
              + [Col("total_epa", "EPA", ".1f", phone=True), Col("epa_per_play", "EPA/play", "+.3f")],
-             links=pd.Series({y: ui.link("player", player=pid, season=y) for y in career.index}),
-             highlight=pd.Series(career.index == season, index=career.index))
+             links=links, highlight=chosen)
+    if gap := question.career_gap(mine.sort_values("season"), draft_picks()):
+        ui.note(gap)
 
 
 if group is None:  # the game log is already above
