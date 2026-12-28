@@ -1,0 +1,62 @@
+name: Pipeline trial (no publish)
+
+# temporary: the weekly pipeline job on this branch, without the job that publishes
+on:
+  push:
+    paths: [.github/workflows/trial.yml]
+
+# read-only by default; only the publish job below may write (to the release)
+permissions:
+  contents: read
+
+# one run at a time: two would race to publish the release
+concurrency:
+  group: trial
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Folders for the warehouse and the export
+        run: mkdir -p "$RUNNER_TEMP/data" "$RUNNER_TEMP/export"
+
+      - name: Build image
+        run: docker build -t gridiron-airflow .
+
+      # the warehouse is a DuckDB file, built from nflverse here and thrown away with the runner.
+      # it needs no account and no secret. runs as the runner's uid so it owns the checkout (dbt
+      # writes target/, logs/, dbt_packages/); group 0 keeps AIRFLOW_HOME writable.
+      # airflow dags test exits 1 when the DagRun fails, which fails this step.
+      - name: Run DAG
+        run: |
+          docker run --rm --user "$(id -u):0" -e HOME=/tmp -e USER=astro \
+            -v "$GITHUB_WORKSPACE/ingest:/usr/local/airflow/ingest" \
+            -v "$GITHUB_WORKSPACE/dbt/gridiron:/usr/local/airflow/dbt_project" \
+            -v "$GITHUB_WORKSPACE/projections:/usr/local/airflow/projections" \
+            -v "$GITHUB_WORKSPACE/dashboard:/usr/local/airflow/dashboard:ro" \
+            -v "$GITHUB_WORKSPACE/snapshot:/usr/local/airflow/snapshot:ro" \
+            -v "$RUNNER_TEMP/data:/usr/local/airflow/data" \
+            -v "$RUNNER_TEMP/export:/usr/local/airflow/export" \
+            --entrypoint bash gridiron-airflow \
+            -c 'airflow db migrate && airflow dags test gridiron_pipeline; status=$?
+                echo "peak memory: $(($(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576)) MB"; exit $status'
+
+      - name: Warn if the graphics of the week are missing
+        run: |
+          grep -q '"weekly_graphics"' "$RUNNER_TEMP/export/manifest.json" \
+            || echo "::warning::No graphics of the week in this export; see the export task's log"
+
+      # the export task only runs if every earlier task succeeded, and this step only
+      # runs if the DAG did; publish.py then refuses an export whose manifest is
+      # missing or doesn't match its files
+      - name: Keep the export for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot
+          path: ${{ runner.temp }}/export
+          if-no-files-found: error
+          retention-days: 7
