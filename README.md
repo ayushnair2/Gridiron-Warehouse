@@ -6,6 +6,11 @@
 Every NFL play since 1999, turned into tested tables, predictions and a public website, and
 refreshed by an automatic weekly job.
 
+**The warehouse was built and run on Snowflake.** Since December 28, 2026 the scheduled pipeline runs
+on DuckDB, inside the GitHub Actions runner, so it costs nothing and needs no account. One set of dbt
+models, tests and queries serves both. The Snowflake target can no longer be tested, because the
+account is closed; see [Two databases](#two-databases).
+
 | Home | Player | Teams |
 |---|---|---|
 | [![Home: the MVP race, leaders and the team board](docs/images/home.jpg)](docs/images/home.jpg) | [![Player page: ranked tiles, percentiles, running EPA and the passing map](docs/images/player.jpg)](docs/images/player.jpg) | [![Teams: offence against defence for the 31 teams of 1999](docs/images/teams.jpg)](docs/images/teams.jpg) |
@@ -15,8 +20,9 @@ refreshed by an automatic weekly job.
 **What it uses, and for what:**
 
 - **Python** loads nine public [nflverse](https://github.com/nflverse) datasets, about 2.5 million
-  rows, into **Snowflake**, in one all-or-nothing transaction.
-- **dbt** builds 32 models in two layers and runs 135 tests, some against official statistics and
+  rows, in one all-or-nothing transaction. The warehouse is **DuckDB** now and was **Snowflake** until
+  December 2026.
+- **dbt** builds 32 models in two layers and runs 139 tests, some against official statistics and
   final scores.
 - **Airflow** defines the pipeline and **GitHub Actions** runs it weekly. A second workflow tests
   every push.
@@ -39,12 +45,12 @@ flowchart LR
         T1[ingest] --> T2[dbt_build] --> T3[project] --> T4[export]
     end
     NV[nflverse<br/>via nflreadpy] --> T1
-    T1 --> RAW[(Snowflake RAW<br/>9 source tables)]
+    T1 --> RAW[(RAW<br/>9 source tables)]
     RAW --> T2
-    T2 --> MARTS[(Snowflake ANALYTICS<br/>staging views, facts,<br/>dims, seeds)]
+    T2 --> MARTS[(ANALYTICS<br/>staging views, facts,<br/>dims, seeds)]
     MARTS --> T3
-    T3 --> PRED[(Snowflake PREDICTIONS<br/>projections, award and<br/>game odds, backtests)]
-    MARTS --> APP[Streamlit dashboard<br/>snowflake mode]
+    T3 --> PRED[(PREDICTIONS<br/>projections, award and<br/>game odds, backtests)]
+    MARTS --> APP[Streamlit dashboard<br/>local, from the warehouse]
     PRED --> APP
     MARTS --> T4
     PRED --> T4
@@ -54,15 +60,44 @@ flowchart LR
 
 - **Each layer has its own schema.** Raw data lands in `RAW`, dbt builds into `ANALYTICS` and the
   models write to `PREDICTIONS`, so no step writes where another reads.
-- **A weekly run replaces this season and last**, plus any season a table is missing. Rows are
-  checked in staging tables, then swapped in by one transaction. A failure leaves last week's data.
-- **A failed test stops the run.** `project` starts only if every dbt test passed, so the models
-  never train on tables that failed one.
-- **The public site reads files, not Snowflake.** `export` saves the dashboard's own queries as
+- **Each weekly run builds the whole warehouse from nflverse** and throws it away. Rows are checked in
+  staging tables, then moved in by one transaction.
+- **A failed test stops the run.** `project` starts only if every dbt test passed, so the models never
+  train on tables that failed one, and the site keeps last week's files.
+- **Past predictions are carried forward.** They are the one thing nflverse can't give back, so each
+  export publishes all of them and the next run loads them first
+  ([snapshot/history.py](snapshot/history.py)).
+- **The public site reads files, not a database.** `export` saves the dashboard's own queries as
   parquet, and a separate job publishes them to a GitHub Release, the list of files last. A visitor
   gets all of last week's data or all of this week's, never a mix.
 
-Load times, the publishing steps and the problems met on the way are in
+| Step, on GitHub's free runner (4 CPUs, 16 GB) | Time |
+|---|---|
+| Load nine datasets, 1999 to now | 1 min 56 s |
+| Build and test the dbt project | 18 s |
+| Retrain and backtest the models | 1 min 42 s |
+| Export | 4 s |
+| **Whole job, image build included** | **4 min 47 s** |
+
+Measured on December 28, 2026, before the newest models and pages. Memory peaked at 5.9 GB. On
+Snowflake the job took about 7 minutes and loaded two seasons.
+
+### Two databases
+
+`WAREHOUSE` picks the database for every step: `duckdb` (the default) or `snowflake`.
+
+- **One set of SQL.** Four small functions that DuckDB lacks are defined in it when dbt starts
+  ([duckdb.sql](dbt/gridiron/macros/duckdb.sql)), and three kinds of syntax that differ sit in macros.
+- **One connection.** [ingest/db.py](ingest/db.py) opens either and answers the same calls, so the
+  ingest, the models and the export don't know which they got.
+- **Checked against each other.** On the same games, every row, key, count, text and date matched the
+  last files Snowflake produced, except where nflverse itself had changed (an injury report and two
+  stadium roofs). Decimals agree to rounding: Snowflake divides whole numbers to six places, DuckDB to
+  about fifteen.
+- **The Snowflake code is kept** because the project was built on it. CI still checks that it compiles,
+  but nothing has run on it since the account closed.
+
+The loading and publishing steps, the move and the problems met on the way are in
 [docs/engineering.md](docs/engineering.md).
 
 ## How good are the models?
@@ -103,26 +138,26 @@ How each model works, with every table, is in [docs/projections.md](docs/project
 
 Nine staging views fix each source's faults, so nothing downstream has to know about them. The
 marts below answer questions. Each has one stated grain (what one row stands for) and a test that its
-key is unique. Row counts are from the production run of December 26, 2026, or a development run on
-December 27 for punters and returners. Most grow every week of the season.
+key is unique. Row counts are from a DuckDB build of December 28, 2026, through 15 of the 16 games of
+week 16. Most grow every week of the season.
 
 | Table | One row per | Rows |
 |---|---|---|
-| `fct_game_play` | play with a win probability | 1,225,940 |
-| `fct_player_game` | player and game: passing, rushing, receiving | 146,348 |
-| `fct_player_season` | player and season, regular season | 16,094 |
-| `fct_team_game` | team and game, offence; defence is the opponent's row | 15,002 |
+| `fct_game_play` | play with a win probability | 1,227,705 |
+| `fct_player_game` | player and game: passing, rushing, receiving | 146,564 |
+| `fct_player_season` | player and season, regular season | 16,103 |
+| `fct_team_game` | team and game, offence; defence is the opponent's row | 15,024 |
 | `fct_team_season` | team and season: record, division, playoff finish | 893 |
-| `fct_defender_game`, `fct_defender_season` | defender and game, or season | 319,962 and 40,735 |
-| `fct_kicker_game`, `fct_kicker_season` | kicker and game, or season | 14,877 and 1,147 |
-| `fct_punter_game`, `fct_punter_season` | punter and game, or season | 14,991 and 1,140 |
-| `fct_returner_game`, `fct_returner_season` | returner and game, or season | 28,655 and 6,198 |
-| `fct_passing_zone` | passer or receiver, season, depth and direction, from 2006 | 84,696 |
-| `fct_split` | player or team, role, season and situation (down, distance, score) | 217,777 |
-| `fct_receiver_season` | targeted player and season: share of the team's targets | 13,222 |
-| `fct_similar_season` | player season and one of its ten closest matches | 52,290 |
+| `fct_defender_game`, `fct_defender_season` | defender and game, or season | 320,479 and 40,759 |
+| `fct_kicker_game`, `fct_kicker_season` | kicker and game, or season | 14,898 and 1,147 |
+| `fct_punter_game`, `fct_punter_season` | punter and game, or season | 15,019 and 1,140 |
+| `fct_returner_game`, `fct_returner_season` | returner and game, or season | 28,712 and 6,200 |
+| `fct_passing_zone` | passer or receiver, season, depth and direction, from 2006 | 84,776 |
+| `fct_split` | player or team, role, season and situation (down, distance, score) | 217,883 |
+| `fct_receiver_season` | targeted player and season: share of the team's targets | 13,228 |
+| `fct_similar_season` | player season and one of its ten closest matches | 52,310 |
 | `fct_draft_pick` | draft pick since 1980 | 12,927 |
-| `fct_injury_report` | player, team and week on the injury report, from 2009 | 95,955 |
+| `fct_injury_report` | player, team and week on the injury report, from 2009 | 95,958 |
 | `dim_player`, `dim_player_season` | player; player and season | 20,450 and 68,224 |
 | `dim_game`, `dim_team` | scheduled game; team | 7,548 and 32 |
 | `award_winners` (seed) | award winner, with two source links | 191 |
@@ -133,7 +168,7 @@ Scope, definitions and edge cases are in
 
 ## How quality is ensured
 
-- **135 dbt tests** run in every pipeline run: unique keys, no nulls, valid links between tables,
+- **139 dbt tests** run in every pipeline run: unique keys, no nulls, valid links between tables,
   ranges, and 18 written for this data.
 - **Totals must match other sources.** Six season stats must equal nflverse's official player stats
   for every player since 1999, apart from one named play. Receiving yards are measured instead,
@@ -143,17 +178,17 @@ Scope, definitions and edge cases are in
   player-games since 2018, and **kicks** must fit the official final scores.
 - **"Not recorded" is never zero.** nflverse stores 0 for stats nobody counted yet. Those become
   null in staging, and pages say so.
-- **1,582 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
+- **1,593 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
   and check that no model input changes, make the ingest fail part-way, and draw every page.
 
 The full list is in [docs/engineering.md](docs/engineering.md#tests).
 
 ## Known limitations
 
-- The data is weekly, and corrections nflverse makes to older seasons wait for a manual full refresh.
+- The data is weekly, not live. The warehouse isn't kept, so an old week's predictions can be looked up
+  but the data behind them can't be rebuilt as it was.
 - There is no running Airflow scheduler: GitHub's cron starts the DAG once a week, often hours late,
   and GitHub switches the schedule off after 60 days without activity.
-- `dbt build` protects the tables *after* a failed test; the one that failed has already been rebuilt.
 - Award models learn from 27 seasons, winners only, and are scored on 12. One race moves the figures
   a lot.
 - No model knows why a player is missing. The game model doesn't know who is hurt.
@@ -164,52 +199,42 @@ Each is explained in [docs/engineering.md](docs/engineering.md#known-limitations
 
 ## Running locally
 
-**The dashboard alone** needs Python 3.13 and [uv](https://docs.astral.sh/uv/), and no account. It
-reads the published files:
+Python 3.13 and [uv](https://docs.astral.sh/uv/). No account and no secrets.
 
 ```bash
 uv sync
+
+# the dashboard alone, from the published files
 GRIDIRON_DATA_SOURCE=snapshot uv run streamlit run dashboard/app.py
-```
 
-**The whole pipeline** also needs a Snowflake account with key-pair authentication, and Docker and the
-[Astro CLI](https://www.astronomer.io/docs/astro/cli/overview) for the Airflow parts. Credentials come
-from two files at the repo root, neither committed:
-
-- **`.env`**, for the ingest script, dbt, the models and the dashboard: `SNOWFLAKE_ACCOUNT`,
-  `SNOWFLAKE_USER`, `SNOWFLAKE_PRIVATE_KEY_PATH`, `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`,
-  `SNOWFLAKE_DATABASE`, `SNOWFLAKE_SCHEMA`.
-- **`.env.airflow`**, the same seven for the containers, with the key's path inside the container
-  (`/usr/local/airflow/keys/nfl_rsa_key.p8`), plus `DBT_SCHEMA=ANALYTICS`.
-
-```bash
-# load RAW: every season since 1999 the first time (about 12 minutes), then this season and last
+# load RAW into data/nfl_analytics.duckdb: every season the first time (about 2 minutes), then the
+# current and previous ones
 uv run python ingest/load_raw.py
 
-# build and test the tables (needs the .env variables exported)
+# build and test the tables
 cd dbt/gridiron && uv run dbt deps && uv run dbt build && cd ../..
 
-# backtest, project the current season, and publish to PREDICTIONS
+# bring back published prediction snapshots, then backtest, project and add this week's
+uv run python snapshot/history.py
 uv run python -m projections.run --write
 
-# tests (no Snowflake needed)
-uv run pytest
-
-# Airflow; the --env flag is required
-astro dev start --env .env.airflow
-
-# the dashboard, from Snowflake
+# the dashboard, from the local warehouse
 uv run streamlit run dashboard/app.py
+
+# tests
+uv run pytest
 ```
 
-- **Development schemas:** set `SNOWFLAKE_SCHEMA`, `DBT_SCHEMA` and `PREDICTIONS_SCHEMA` (for example
-  `RAW_DEV`, `ANALYTICS_DEV`, `PREDICTIONS_DEV`); every step reads them.
-- **Models without Snowflake:** cache the inputs once with
-  `uv run python -c "from projections import load; load.cache('data/projections')"` and set
-  `PROJECTIONS_DATA_DIR=data/projections`.
-- **Airflow** is at `http://localhost:8080`, DAG `gridiron_pipeline`. Keep it paused: the weekly run
-  comes from GitHub Actions, and a local one would run the pipeline a second time.
-- **The weekly workflow and the public host** are set up as described in
+- **DuckDB lets one program write at a time**, so close the dashboard before a load. `DUCKDB_PATH`
+  points every step at another file; its name must stay `nfl_analytics.duckdb`, because DuckDB names a
+  database after its file.
+- **Airflow locally** needs Docker and the
+  [Astro CLI](https://www.astronomer.io/docs/astro/cli/overview): `astro dev start`, then
+  `http://localhost:8080`. Keep the DAG `gridiron_pipeline` paused; the weekly run comes from GitHub
+  Actions, every Tuesday at 13:00 UTC or with `gh workflow run weekly-pipeline.yml`. It needs no secrets.
+- **Snowflake instead:** set `WAREHOUSE=snowflake` and the settings listed in
+  [docs/engineering.md](docs/engineering.md#two-databases). It can't be tested any more.
+- **Hosting the public site** and caching the model inputs are in
   [docs/engineering.md](docs/engineering.md#operating-it).
 
 ## Attribution

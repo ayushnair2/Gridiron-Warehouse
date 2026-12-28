@@ -996,3 +996,45 @@ a recruiter. **Next step:** fix the worst findings, a test for each, then round 
 
 **Known gaps:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in.
 Search and the Studio's own cards don't know punters or returners yet.
+
+## Paused (2026-12-28) for the move to DuckDB on feature/duckdb
+
+Snowflake is closed: nothing here may connect to it. Resume afterwards, on DuckDB only, in this order:
+1. Merge main (with DuckDB) into feature/next; the four punter and returner marts, the wider models, the graphics of the
+   week and the made-field-goal text need checking on DuckDB against ~/Desktop/gridiron-backup/snowflake-dev-2026-12-27.
+2. CI is red on one test: test_design `[home]`, a `style=` attribute in views/home.py (from the weekly graphics).
+3. next-punters: review fixes (search knows punters and returners, Compare verdicts and warnings, links from Draft,
+   Season and Matchups) were asked for and not finished. Its worktree is clean at its last commit.
+4. next-docs: a shorter README with the detail moved to docs, half written.
+5. Fan findings: Search answers "most punt return tds" with total touchdowns; Back sticks on nine pages that write
+   their defaults into the address; "will the chiefs win" doesn't link the preview; Compare's Enter key adds four seasons.
+6. Audit round 1's number check (25 random pages) was cut off by the usage limit and gave no result.
+
+# feature/duckdb (2026-12-28): off Snowflake, for $0
+
+The Snowflake account is closed; nothing may connect to it. The last files it produced are in
+~/Desktop/gridiron-backup/release-2026-12-27 (production) and snowflake-dev-2026-12-27 (dev, with the features on
+feature/next), and the raw nflverse files of 24 December in nflverse-raw-2026-12-24.
+
+- `WAREHOUSE=duckdb|snowflake`, DuckDB by default, through ingest/db.py and dbt/gridiron/profiles.yml.
+- dbt core unchanged (1.12), dbt-duckdb 1.12.0. 148 nodes pass. Six models changed, in one or two lines each.
+- The weekly workflow builds everything from nflverse on the runner and needs no secrets. snapshot/history.py brings past
+  prediction snapshots back from the release, and the export publishes them all under history/.
+- Trial on GitHub's runner without publishing (run 52368864421): 4 min 47 s, peak 5.9 GB, 137 files.
+- Comparison with the last Snowflake release, on the same games: every key, row, integer, text and date matches
+  but for an updated injury report and two stadium roofs (nflverse). Decimals differ by rounding only: Snowflake divides
+  whole numbers to six places. 123 defenders' snap percentages print one point apart, at exact halves.
+- An independent review found an integer overflow on the QB page and nine smaller things; all fixed, each with a test.
+
+**Live since 2026-12-28:** merged as `66c93d5`; run 52374679556 passed and published 137 files; all 101 finished-season
+files are identical to Snowflake's; the live site passed 42 page views, ten searches and eight downloads and shows
+the 15 week 16 games played so far. The SNOWFLAKE_ secrets are deleted. (Run 52371106930 is stuck in GitHub's queue with no
+jobs and can't be cancelled; it is harmless.)
+
+## Resumed on feature/next, DuckDB only
+
+- main is merged in. 177 dbt steps pass; every model result equals the Snowflake dev run; the punter, returner,
+  award, projection and game tables are identical to ~/Desktop/gridiron-backup/snowflake-dev-2026-12-27, bar the touchdown
+  floor changed on purpose afterwards. The local warehouse for this branch: `DUCKDB_PATH`, any copy.
+- **Next steps:** the five things left under "Paused" above (3: next-punters fixes, 4: next-docs README, 5: fan findings, 6:
+  the number check of 25 random pages), then audit round 2.

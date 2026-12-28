@@ -48,7 +48,7 @@ def _fake_db(script: list):
         def is_closed(self):
             return self.closed
 
-    def connect():
+    def connect(read_only=False):
         opened.append(Conn())
         return opened[-1]
 

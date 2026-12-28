@@ -7,11 +7,20 @@ sources:
     schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'RAW') }}"
     tables:
       - name: pbp
+        description: Every play since 1999 (nflfastR), with expected points and win probability.
       - name: player_stats
+        description: Official weekly stats per player since 1999.
       - name: rosters
+        description: Weekly rosters since 1999.
       - name: schedules
+        description: Every game since 1999, played or not, with betting lines (Lee Sharpe).
       - name: players
+        description: One row per player, with ids across sources.
       - name: snap_counts
+        description: Snaps per player and game since 2012, from Pro Football Reference.
       - name: pfr_defense
+        description: Pressures, coverage and missed tackles since 2018, from Pro Football Reference.
       - name: injuries
+        description: Weekly injury reports since 2009.
       - name: draft_picks
+        description: Every pick since 1980, with career totals from Pro Football Reference.

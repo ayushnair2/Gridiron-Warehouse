@@ -5,6 +5,10 @@ models:
     description: >
       Thin staging over the nflverse play-by-play source, pruned to the columns
       used downstream. One row per play.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [game_id, play_id]
     columns:
       - name: season_type
         description: REG for regular season, POST for playoffs.
@@ -62,3 +66,24 @@ models:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [season, pick]
+
+  - name: stg_player_stats
+    description: >
+      nflverse's official weekly player stats since 1999, one row per player and game: offence, defence,
+      kicking and punting. Stats nflverse stores as 0 for seasons that didn't record them are null here.
+      The marts are checked against these totals.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [player_id, game_id]
+
+  - name: stg_rosters
+    description: >
+      Weekly rosters since 1999, for a player's position, team and jersey number in a season. A few
+      players have more than one row in a week, so marts choose one.
+
+  - name: stg_players
+    description: One row per player with a current-format nflverse id, for names, birth dates and rookie seasons.
+    columns:
+      - name: gsis_id
+        tests: [unique, not_null]

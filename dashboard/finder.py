@@ -295,10 +295,6 @@ def floor(stat: Stat, q: Query) -> int:
     return max(2, round(least * {"season": 0.25, "career": 0.1}.get(q.level, 1)))
 
 
-def seasons_of(stat: Stat, first: int, last: int) -> list[int]:
-    return [y for y in range(first, last + 1) if recorded(stat, y)]
-
-
 def _plays(games: pd.DataFrame, keep: pd.Series, positions: tuple[str, ...]) -> pd.Series:
     """Games of the players mostly listed at these positions. A pass rusher can be a lineman one
     season and a linebacker the next, and a career total has to hold both."""
@@ -528,7 +524,3 @@ def scope(q: Query, r: Result, names: dict[str, str] | None = None) -> str:
     if r.minimum:
         parts.append(f"minimum {r.minimum}")
     return " · ".join(parts)
-
-
-def with_filter(q: Query, key: str, op: str, v: float) -> Query:
-    return replace(q, filters=(*q.filters, (key, op, float(v)))[:MAX_FILTERS])

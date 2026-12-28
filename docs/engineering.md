@@ -1,53 +1,104 @@
 # Engineering notes
 
-The detail behind the [README](../README.md): how the data is loaded and published, every test, the
-problems met on the way, the limits in full, and how to operate it. Measurements are from December
-2026 unless a date is given.
+The detail behind the [README](../README.md): how the data is loaded and published, the move from
+Snowflake to DuckDB, every test, the problems met on the way, the limits in full, and how to operate it.
+Measurements are from December 2026.
 
 1. [Loading 28 seasons](#loading-28-seasons)
-2. [Publishing the snapshot](#publishing-the-snapshot)
-3. [Tests](#tests)
-4. [What went wrong, and the fixes](#what-went-wrong-and-the-fixes)
-5. [Early against late season](#early-against-late-season)
-6. [Known limitations in full](#known-limitations-in-full)
-7. [Operating it](#operating-it)
+2. [Two databases](#two-databases)
+3. [Publishing the snapshot](#publishing-the-snapshot)
+4. [Tests](#tests)
+5. [What went wrong, and the fixes](#what-went-wrong-and-the-fixes)
+6. [Early against late season](#early-against-late-season)
+7. [Known limitations in full](#known-limitations-in-full)
+8. [Operating it](#operating-it)
 
 ## Loading 28 seasons
 
-A finished season rarely changes, so a weekly run downloads only the current and previous
-seasons, plus any season a raw table is missing. That last rule makes the first run a
-backfill with no special case, and it works per table: adding snap counts backfilled snap
-counts, not 28 seasons of play-by-play.
+On the weekly runner the warehouse starts empty, so a run downloads all 28 seasons, builds everything
+and throws it away. That is quick because DuckDB sits next to the data, and it means a correction
+nflverse makes to an old season arrives the next Tuesday.
+
+A warehouse that is kept, such as the local one, follows a rule that covers both cases: a run loads this
+season and last, plus any season a raw table is missing. The rule works per table, so adding
+snap counts backfilled snap counts, not 28 seasons of play-by-play. `--full-refresh` reloads everything.
 
 Every source loads into a `__LOADING` table first. Once all nine have loaded, the run
 checks that row counts match what was written, that no finished season in the batch came
 back empty, and that no column the live table has was dropped or retyped. Then one
 transaction deletes the loaded seasons from the seven season tables, empties `PLAYERS` and
-`DRAFT_PICKS` (which have none), and inserts the new rows. Snap counts, coverage stats and
-injury reports come out some days after the games, so a season that has just started may be
-missing from them; the table then keeps what it has. DDL commits an open transaction in
-Snowflake, so creating a table or adding a new source column happens before it starts. A
-failure at any point rolls back and leaves the rows in `RAW` as they were.
+`DRAFT_PICKS` (which have none), and inserts the new rows. A failure at any point rolls back and leaves
+the rows in `RAW` as they were. Creating a table or adding a new source column happens before the
+transaction starts, because in Snowflake DDL commits whatever transaction is open.
 
-| Load | Time (laptop, home internet) |
+Snap counts, coverage stats and injury reports come out some days after the games. In a season's first
+two weeks they may be missing; after that a missing file stops the run, because publishing without it
+would drop the season so far.
+
+| Load | Time |
 |---|---|
-| Weekly: current and previous season | 82 s |
-| All 28 seasons, first load | 12m39s |
-| All 28 seasons, full refresh | 11m33s |
+| All 28 seasons into DuckDB, on GitHub's runner | 1 min 56 s |
+| All 28 seasons into Snowflake, from a laptop | 11 min 33 s to 12 min 39 s |
+| Two seasons into Snowflake, from a laptop | 82 s |
 
-`dbt build` took about 25 s when it had 148 nodes; it has 171 now (32
-models, 4 seeds, 135 tests). The four newer sources (snap counts, coverage stats, injuries, draft
-picks) add nothing measurable to a weekly run. A full refresh and an incremental load gave identical tables, comparing the five original raw tables and their marts and seeds value by value
-(floats to 9 decimals), except betting odds on unplayed games that moved between the
-downloads.
+On Snowflake, a full refresh and an incremental load gave identical tables, comparing the five original
+raw tables and their marts and seeds value by value (floats to 9 decimals), except betting odds on unplayed
+games that moved between the downloads.
 
-nflverse does revise old seasons now and then, and the weekly run won't see it. A full
-refresh reloads everything since 1999:
+## Two databases
 
-```bash
-gh workflow run weekly-pipeline.yml -f full_refresh=true   # on GitHub Actions
-uv run python ingest/load_raw.py --full-refresh            # locally
-```
+The warehouse was built and run on Snowflake until December 2026. The account was then closed, and
+since December 28 the scheduled pipeline runs on DuckDB: a library that keeps a whole analytical
+database in one file. For 2.5 million rows once a week, that removes the bill, the account and the
+secrets. `WAREHOUSE` picks the database for every step, `duckdb` (the default) or `snowflake`.
+
+**One connection.** [ingest/db.py](../ingest/db.py) opens either. A small class around DuckDB answers the
+few parts of Snowflake's cursor the project uses, so nothing else knows which it got.
+
+**One set of SQL.** Both hold the same schemas and tables under the name `NFL_ANALYTICS`. What
+differs is in [macros](../dbt/gridiron/macros):
+
+| Difference | How it is handled |
+|---|---|
+| `iff`, `square`, `regexp_like` and `boolor_agg` don't exist in DuckDB | defined in DuckDB itself when dbt starts ([duckdb.sql](../dbt/gridiron/macros/duckdb.sql)) |
+| Turning named values into rows | [key_values.sql](../dbt/gridiron/macros/key_values.sql) |
+| Joining text in order | [list_in_order.sql](../dbt/gridiron/macros/list_in_order.sql) |
+| Reading a list held as text | [kicks_blocked.sql](../dbt/gridiron/macros/kicks_blocked.sql) |
+| Where nulls sort | one DuckDB setting in [profiles.yml](../dbt/gridiron/profiles.yml) |
+| DuckDB doesn't record when a table changed | dbt writes the build time to a small table |
+
+**How the move was checked.** The DuckDB build was compared with the last files Snowflake produced, table
+by table on the same games:
+
+- Every row, key, whole number, text and date matched, except where nflverse itself had changed: an
+  updated injury report and two stadium roofs.
+- Decimals differ by rounding only. Snowflake divides whole numbers to six places, DuckDB to about
+  fifteen. For 123 defenders sitting exactly on a half, a snap percentage prints one point apart.
+- After the first live run, all 101 files of finished seasons were identical to Snowflake's.
+- The newer tables (punters, returners, awards, projections, games) matched the last Snowflake
+  development run in the same way.
+
+**What broke, and what each taught:**
+
+- **Integers that were too small.** Exported whole numbers are kept as narrow as their values allow, to
+  save memory. Team games fit in 8 bits, which hold up to 127. The QB page multiplied them by 14, the
+  minimum attempts per game, and 14 × 17 is 238. The page now widens them first, and a test covers it.
+- **`::float` isn't the same type.** It is 64 bits in Snowflake and 32 in DuckDB, so decimals lost half
+  their digits without an error. The SQL says `::double`, which means 64 bits in both.
+- **A reserved word.** nflverse's play text is in a column called `desc`, which DuckDB reads as "descending"
+  unless it is quoted. `stg_pbp` renames it once.
+- **Averages that depended on row order.** Adding decimals in another order changes the last digits, so two builds
+  of the same data could print a share of exactly 91.5% as 91 or 92. It is now rounded to six
+  places, and ties in sorts name where nulls go.
+
+**What was given up:** many people querying at once, computing power that can be raised without moving the
+data, going back to yesterday's table (time travel), and roles that limit who sees what. DuckDB lets one
+program write at a time. None of these mattered for one weekly job.
+
+**The Snowflake target can no longer be tested.** CI still checks that it compiles (`dbt parse`), and nothing
+has run on it since. To use it, set `WAREHOUSE=snowflake`, with `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`,
+`SNOWFLAKE_PRIVATE_KEY_PATH`, `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE` and
+`SNOWFLAKE_SCHEMA` (`RAW`) in `.env`, and `DBT_SCHEMA` for where dbt builds.
 
 ## Publishing the snapshot
 
@@ -55,13 +106,13 @@ uv run python ingest/load_raw.py --full-refresh            # locally
 dashboard's queries ([dashboard/queries.py](../dashboard/queries.py), the only copy of
 them) and writes the results to parquet, plus a manifest with the export time, the
 season and week the data runs through, row counts, sha256 hashes and the model versions
-in PREDICTIONS. A separate `publish` job, the only one in the workflow allowed to write,
+in PREDICTIONS. It also writes the whole of each predictions table under `history/`. A separate `publish` job, the only one in the workflow allowed to write,
 uploads them to one GitHub Release, `data-latest`.
 
 The four large datasets (player games, plays, situational splits and passing zones) are
 written one file per season. Every file is named by a hash of its content, so a season
-that hasn't changed keeps its name and isn't uploaded again. The export is about 140 files
-and 43 MB. The app downloads the manifest and the 18 files every visit needs (about 1.8 MB) at
+that hasn't changed keeps its name and isn't uploaded again. The export is about 150 files
+and 44 MB. The app downloads the manifest and the 18 files every visit needs (about 1.8 MB) at
 startup, and fetches the rest when a page first asks for them.
 
 New data files go up first; the manifest goes up last and is renamed into place, and only
@@ -69,6 +120,12 @@ then are files deleted that neither it nor the previous manifest names. The app 
 every file against the hash in its manifest, at startup or on first use, and switches to
 a new manifest only once all its startup files verify. An interrupted upload or download
 leaves the app on the previous set, never a mix of two exports.
+
+**Prediction history.** Everything in the warehouse can be rebuilt from nflverse except what the models
+said in earlier weeks. So before the models run, [snapshot/history.py](../snapshot/history.py) loads every
+past snapshot from the release, this week's is added, and the export publishes them all again. If the release
+can't be read the run stops, rather than publish a history with weeks missing. History started again on DuckDB
+with the latest Snowflake week, because older releases held only their newest one.
 
 Last, the same task draws the **graphics of the week** for Home
 ([snapshot/weekly.py](../snapshot/weekly.py)). Fourteen fixed rules each name the week's best at one
@@ -81,13 +138,13 @@ workflow warns.
 
 ## Tests
 
-### dbt: 135 tests, on every pipeline run
+### dbt: 139 tests, on every pipeline run
 
 | Category | Count | What it covers |
 |---|---|---|
-| Grain uniqueness | 25 | the composite key of every mart whose grain is more than one column, such as `(player_id, game_id)` and `(game_id, play_number)`, of four staging views, and `(season, award, player_id)` in the award seed |
-| `unique` | 4 | `dim_player.player_id`, `dim_team.team`, `dim_game.game_id`, `teams.team` |
-| `not_null` | 38 | fact and dim keys; the award seed's season, award, player and source URLs; team colours |
+| Grain uniqueness | 27 | the composite key of every mart whose grain is more than one column, such as `(player_id, game_id)` and `(game_id, play_number)`, of six staging views, and `(season, award, player_id)` in the award seed |
+| `unique` | 5 | `dim_player.player_id`, `dim_team.team`, `dim_game.game_id`, `teams.team`, `stg_players.gsis_id` |
+| `not_null` | 39 | fact and dim keys; the award seed's season, award, player and source URLs; team colours |
 | `relationships` | 26 | players, teams and games in the facts, dims and seeds resolve to their dims; every `dim_team` code has a row in `teams` |
 | `accepted_values` | 9 | season and game types, the seed's award names, injury statuses, and the roles, depths, directions and situations of the zone and split marts |
 | Value ranges | 15 | rates, shares and win probabilities in 0–1; seed seasons in 1999–2025; passing zones from 2006 only; similarity ranks 1 to 10 |
@@ -122,19 +179,19 @@ The singular tests check that:
   season has one champion
 
 The DAG runs `dbt build`, which tests each model before building its dependents. A
-failed test skips everything downstream of it, so those marts keep their last good
-version instead of being rebuilt on bad data. The task then exits non-zero, which fails
-the DAG run and the workflow, and `project` never starts.
+failed test skips everything downstream of it. The task then exits non-zero, which fails
+the DAG run and the workflow: `project` never starts, nothing is published, and the site keeps last
+week's files.
 
-This was checked, before the newer marts existed, with a deliberately failing test
+This was checked on Snowflake, before the newer marts existed, with a deliberately failing test
 attached to `stg_pbp`. `fct_player_game`, `fct_team_game` and `dim_team` — everything
 then downstream of `stg_pbp` — were skipped, and their `last_altered` timestamps were
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-### pytest: 1,582 tests, on every push
+### pytest: 1,593 tests, on every push
 
-They cover the modelling code, the ingest, the dashboard and the public snapshot, with no Snowflake
+They cover the modelling code, the ingest, the dashboard and the public snapshot, with no account
 needed:
 - **Leakage:** features unchanged after deleting every game past the snapshot week;
   checked to fail when a one-week leak is injected. Backtests never train on the test
@@ -160,8 +217,7 @@ needed:
   out-of-scope questions and injection attempts. Page tests check that answers are
   escaped and that no executed SQL contains the user's text.
 - **Dashboard:** Streamlit's AppTest renders all twenty-one pages against a fake database
-  (which the tests prove is the only one reached: they pass with Snowflake credentials
-  set to an unreachable account). Cases: no predictions yet, any other database error
+  (the only one it can reach). Cases: no predictions yet, any other database error
   surfacing instead of reading as "no data", an empty explorer result, a player with one
   game, a traded player, two players with the same name, an unknown id in the URL, a
   season before 2006, a game without play-by-play, and a snapshot older than a page.
@@ -171,7 +227,7 @@ needed:
 - **Graphics of the week:** the planted best games are found with the right rank and
   denominator, and every kind of pick is dropped when its second source disagrees.
 - **Snapshot:** the fake warehouse is exported with the pipeline's own export code, and
-  page views and search questions must render identically from Snowflake and from
+  page views and search questions must render identically from the warehouse and from
   the export, with no query run in snapshot mode. A fresh interpreter loads every
   dataset in snapshot mode and imports neither the connector, `db` nor `dotenv`. A file
   that fails its hash or is missing keeps the old set, lazy files are verified on first
@@ -185,9 +241,12 @@ needed:
   would give a different answer).
 
 `.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
-and no Snowflake connection.
+and no database connection. It parses the project for both databases.
 
 ## What went wrong, and the fixes
+
+The problems of the move to DuckDB are under [Two databases](#two-databases). These came before it; the
+ones about types, schemas and credentials belong to Snowflake.
 
 **Ingest OOM in the container.** Loading nine seasons of play-by-play at once held
 the Polars frame, its pandas copy and the parquet chunks in memory simultaneously,
@@ -325,14 +384,12 @@ name no receiver, which lifts catch rates a little.
 the team the player last played for (released and signed elsewhere without appearing).
 The header leaves the number out rather than show the other team's.
 
-**A weekly run doesn't see revisions to older seasons.** It reloads only the current and
-previous ones, so a correction nflverse makes further back waits for a full refresh,
-which nothing schedules.
+**The warehouse isn't kept.** An old week's predictions can be looked up, but the data they were made
+from can't be rebuilt as it was, because nflverse corrects its files in place.
 
-**`dbt build` protects only what is downstream of a failed test.** The model whose
-test fails has already been rebuilt by the time its test runs, so it holds the bad
-data; only its dependents are spared. A write-audit-publish pattern — build into a
-staging schema, test there, then swap — would protect the failing model too.
+**In a warehouse that is kept, `dbt build` protects only what is downstream of a failed test.** The
+model whose test fails has already been rebuilt, so it holds the bad data. The public site isn't
+exposed to this: the weekly warehouse is new, and nothing is published unless every test passed.
 
 **Tackles and long careers can differ from other sites.** Tackles are counted by each stadium's
 crew and re-scored during the week. Of the longest passing, rushing and receiving careers since
@@ -347,6 +404,9 @@ address but not the page: Streamlit doesn't rerun for that. Back from another pa
 player on injured reserve and one due back next week look alike. Quarterback totals run a
 little low (28 yards on average). The per-game figures leave out players who never played
 again, and the award models still assume every remaining game is played.
+
+**The Snowflake target can't be tested**, because the account is closed. CI checks only that it
+compiles.
 
 **The game model knows only results, EPA, home field and rest.** Injuries, the starting quarterback
 and the weather aren't in it, and the closing betting line was better in all ten test seasons.
@@ -378,23 +438,16 @@ until it was re-enabled.
 
 ### GitHub Actions
 
-`.github/workflows/weekly-pipeline.yml` runs the DAG every Tuesday at 13:00 UTC
-(`0 13 * * 2`), or on demand. It needs three repository secrets under
-**Settings → Secrets and variables → Actions**:
+`.github/workflows/weekly-pipeline.yml` runs the DAG every Tuesday at 13:00 UTC (`0 13 * * 2`), or on
+demand with `gh workflow run weekly-pipeline.yml`. It needs no secrets. The workflow's token is
+read-only except in the `publish` job, which gets `contents: write` to replace the files on the
+`data-latest` release and runs only if the pipeline job succeeded.
 
-- `SNOWFLAKE_ACCOUNT`
-- `SNOWFLAKE_USER`
-- `SNOWFLAKE_PRIVATE_KEY` — the full contents of the private key file
+### Models without the warehouse
 
-The role, warehouse, database and both schemas are plain values in the workflow. The
-workflow's token is read-only except in the `publish` job, which gets `contents: write`
-to replace the files on the `data-latest` release and runs only if the pipeline job
-succeeded. To run it on demand:
-
-```bash
-gh workflow run weekly-pipeline.yml                        # as the schedule does
-gh workflow run weekly-pipeline.yml -f full_refresh=true   # every season since 1999
-```
+Cache the inputs once with
+`uv run python -c "from projections import load; load.cache('data/projections')"` and set
+`PROJECTIONS_DATA_DIR=data/projections`.
 
 ### Hosting the public dashboard
 

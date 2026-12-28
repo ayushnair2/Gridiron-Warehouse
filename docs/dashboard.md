@@ -5,9 +5,9 @@ does, and the rules they all follow.
 
 ## How it runs
 
-`uv run streamlit run dashboard/app.py` reads Snowflake (set `DBT_SCHEMA` to preview
-another dbt build). With `GRIDIRON_DATA_SOURCE=snapshot` it reads the published release
-instead, and never imports the Snowflake connector or reads `.env`;
+`uv run streamlit run dashboard/app.py` reads the local
+warehouse (set `DBT_SCHEMA` to preview another dbt build). With `GRIDIRON_DATA_SOURCE=snapshot` it reads the published release
+instead, and never opens a database or reads `.env`;
 [dashboard/public_app.py](../dashboard/public_app.py) is that mode with nothing to set, and
 [dashboard/requirements.txt](../dashboard/requirements.txt) is its dependency list (the
 root `requirements.txt` belongs to the Airflow image). Both modes load the same datasets

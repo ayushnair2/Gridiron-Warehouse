@@ -19,7 +19,7 @@ teams as (
     select
         player_id,
         season,
-        listagg(team, '/') within group (order by first_week) as teams,
+        {{ list_in_order('team', 'first_week') }} as teams,
         -- the rule fct_player_season uses: most games, a tie goes to the later team
         max_by(team, games * 100 + last_week) as team,
         max_by(team, last_week) as last_team

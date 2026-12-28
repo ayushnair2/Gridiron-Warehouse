@@ -1,7 +1,10 @@
 # Astro Runtime includes the following pre-installed providers packages: https://www.astronomer.io/docs/astro/runtime-image-architecture#provider-packages
-nflreadpy
-snowflake-connector-python[pandas]
-polars
-python-dotenv
+# pinned, so a new release is taken on purpose
+nflreadpy==0.2.0
+snowflake-connector-python[pandas]==4.8.0
+polars==2.2.0
+python-dotenv==1.2.2
 dbt-snowflake==1.12.1
 scikit-learn==1.10.0
+dbt-duckdb==1.12.0
+duckdb==2.0.1

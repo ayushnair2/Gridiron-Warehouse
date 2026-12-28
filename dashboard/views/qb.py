@@ -27,7 +27,8 @@ qbs = qb_seasons()
 qbs = qbs[qbs["SEASON"] == season].reset_index(drop=True)
 
 # byes leave teams on different game counts mid-season, so the bar can be a range
-lo, hi = qbs["TEAM_GAMES"].min(), qbs["TEAM_GAMES"].max()
+bar_games = qbs["TEAM_GAMES"].astype(int)  # a file may hold them in 8 bits, too few for 14 times 17
+lo, hi = bar_games.min(), bar_games.max()
 if pd.isna(lo):
     bar = "no qualifying passers yet"
 elif lo == hi:
