@@ -55,7 +55,7 @@ def tiles(row: pd.Series, tile) -> list[tuple[str, str, str]]:
 def distances(row: pd.Series, ref: pd.DataFrame, league: pd.DataFrame) -> None:
     """This kicker's percentage in each band beside the whole league's."""
     season = int(row["season"])
-    ui.section("By distance", "the bar is the share made, out of 100%", graphic=ui.graphic("kicker", player=row["player_id"], season=season))
+    ui.section("By distance", "the bar is the share made, out of 100%")
     out = []
     for band, name in [*((b, n) for b, (n, _) in BANDS.items()), ("", "All field goals"), ("pat", "Extra points")]:
         a, b = ("pat_made", "pat_att") if band == "pat" else (f"fg_made{band}", f"fg_att{band}")
@@ -73,8 +73,8 @@ BY_BAND = [Col(f"fg{b}", short, defence.aligned) for b, (_, short) in BANDS.item
 WINNERS = Col("winning_fg_made", "GW", ".0f", term="winning_fg")
 specialists.show(specialists.Kind(
     page="kickers", title="Kickers", one="kicker", what="kicks", stats_name="Kicking stats", lead=LEAD, table="kicking", who="K",
-    groups={"K": "Kickers"}, main={"K": "points"}, hero={"K": ("fg_pct", "fg_made_50", "fg_long", "points")}, behind=KICKS,
-    board=board, board_notes=board_notes, tiles=tiles, middle=distances, rows=defence.with_kicks, studio=("kickers", "kicker"),
+    groups={"K": "Kickers"}, hero={"K": ("fg_pct", "fg_made_50", "fg_long", "points")}, behind=KICKS,
+    board=board, board_notes=board_notes, tiles=tiles, middle=distances, rows=defence.with_kicks,
     volume=lambda r: f"{r['fg_att']} field goal attempts in {r['team_games']} team games, and it takes one per game",
     log=[Col("points", "Pts", ".0f", phone=True), Col("points", "", kind="bar"), Col("fg", "FG", defence.aligned, phone=True), *BY_BAND,
          Col("fg_long", "Long", ".0f", phone=True), Col("pat", "XP", defence.aligned), WINNERS],

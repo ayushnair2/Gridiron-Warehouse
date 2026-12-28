@@ -58,6 +58,7 @@ if status is not None:
 ui.footer(warehouse.data_date())
 try:
     with warehouse.PAGES_AT_ONCE:
+        ui.arrive(page.title)
         page.run()
 except warehouse.DataUnavailable:
     st.error("The data for this page couldn't be downloaded right now. Pages already loaded still work; "

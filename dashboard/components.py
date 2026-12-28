@@ -155,6 +155,35 @@ def controls(key: str = ""):
         yield
 
 
+# Streamlit answers Back by running the page with the settings it is leaving. A reload reads the address
+_BACK = """<script>
+if (!window.gwBack) { window.gwBack = true; window.addEventListener("popstate", () => { if (!location.hash) location.reload(); }); }
+</script>"""
+
+
+def arrive(page: str) -> None:
+    """Called by app.py before a page runs: makes Back and Forward work, and marks a page just opened."""
+    st.html(_BACK, unsafe_allow_javascript=True)
+    if st.session_state.get("_page") != page:
+        st.session_state.update(_page=page, _shown=None)
+
+
+def keep_address(**shown) -> None:
+    """Keep the page's settings in its address, so it can be shared, from the first change on. Writing them
+    when a page opens would add a step to the browser's history, and Back would land on the same page."""
+    shown = {k: str(v) for k, v in shown.items() if v}
+    if st.session_state.get("_shown") not in (None, shown):
+        st.query_params.from_dict(shown)
+    st.session_state["_shown"] = shown
+
+
+def go(**address) -> None:
+    """Open another view of the same page, as a link to it would."""
+    st.query_params.from_dict({k: str(v) for k, v in address.items() if v})
+    st.session_state["_shown"] = None
+    st.rerun()
+
+
 def link(page: str, **params) -> str:
     """A same-tab link to a page with query params; the target page reads them."""
     return f"{page}?{urlencode({k: v for k, v in params.items() if v is not None})}"

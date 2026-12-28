@@ -64,6 +64,8 @@ GROUP_METRICS = {
 # volumes a comparison prints above the rates they belong to, which nobody wins
 COUNTS = {"DL": ["snaps"], "LB": ["snaps"], "DB": ["snaps", "targets"], "K": ["fg_made", "fg_att"], "P": ["punts", "punt_yards", "punts_blocked"],
           "PR": ["punt_returns"], "KR": ["kickoff_returns"]}
+# what a specialist's season chart adds up; a defender's depends on the player, see main_stat()
+RUNNING = {"K": "points", "P": "inside_20", "PR": "punt_return_yards", "KR": "kickoff_return_yards"}
 # column heads and tile labels where the full name is too wide; the glossary knows all of them
 SHORT = {"tackles_for_loss": "TFL", "passes_defended": "PD", "forced_fumbles": "FF", "fumble_recoveries": "FR",
          "interceptions": "INT", "yards_per_target": "Yds/tgt allowed", "missed_tackle_pct": "Miss %",
@@ -75,7 +77,8 @@ SHORT = {"tackles_for_loss": "TFL", "passes_defended": "PD", "forced_fumbles": "
          "punt_return_tds": "PR TD", "kickoff_return_avg": "KR avg", "kickoff_return_yards": "KR yds",
          "kickoff_return_tds": "KR TD"}
 VOLUME = {"targets": "targets", "tackle_tries": "tackle attempts", "fg_att_under_40": "attempts",
-           "fg_att_40_49": "attempts", "fg_att_50": "attempts", "pat_att": "extra point attempts"}
+           "fg_att_40_49": "attempts", "fg_att_50": "attempts", "pat_att": "extra point attempts", "punts": "punts", "punt_tries": "punts",
+           "punt_returns": "punt returns", "kickoff_returns": "kickoff returns"}
 
 
 def short(stat: finder.Stat) -> str:
@@ -95,13 +98,15 @@ def group_metrics(group: str, season: int | None = None) -> list[finder.Stat]:
 
 def by_kind(returners: pd.DataFrame) -> pd.DataFrame:
     """returner_seasons() with a row per player, season and kind of return: someone can qualify on
-    punts and not on kickoffs, and is ranked among those who do the same job."""
+    punts and not on kickoffs, and is ranked among those who do the same job. `games` are the ones
+    with that kind of return, `all_games` with either."""
     if returners.empty:
         return returners
     parts = []
     for group, kind in (("PR", "punt"), ("KR", "kickoff")):
         did = returners[[f"{kind}_returns", f"{kind}_return_yards", f"{kind}_return_tds"]].ne(0).any(axis=1)
-        parts.append(returners[did].assign(position_group=group, is_qualified=returners[f"is_qualified_{kind}s"]))
+        parts.append(returners[did].assign(position_group=group, is_qualified=returners[f"is_qualified_{kind}s"],
+                                           games=returners[f"{kind}_return_games"], all_games=returners["games"]))
     return pd.concat(parts, ignore_index=True)
 
 

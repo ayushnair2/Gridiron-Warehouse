@@ -178,14 +178,13 @@ def test_two_seasons_are_refused_and_last_season_is_read():
 
 # --- names -------------------------------------------------------------------------------
 
-def test_a_common_last_name_lists_the_most_recent_and_counts_the_rest():
+def test_a_common_last_name_lists_who_played_most_and_counts_the_rest():
     a = ask("hill")
     assert a.kind == "ambiguous" and len(a.options) == search.MAX_OPTIONS
     assert "matches 15 players" in a.headline and "3 more match" in a.headline
-    seasons = [int(label[-4:]) for _, label in a.options]
-    assert seasons == sorted(seasons, reverse=True)
-    latest = [pid for pid, label in a.options if label.endswith("2001")]
-    assert latest == ["H14", "H11", "H08", "H05", "H02"]  # most plays first
+    played = CTX.seasons.groupby("player_id")["plays"].sum()
+    ids = [pid for pid, _ in a.options]
+    assert list(played[ids]) == sorted(played[ids], reverse=True) and played[ids].min() >= played[played.index.str.fullmatch(r"H\d\d") & ~played.index.isin(ids)].max()
 
 
 def test_options_for_a_stated_season_are_that_seasons_rows():

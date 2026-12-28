@@ -17,7 +17,7 @@ import pytest
 import streamlit as st
 from PIL import Image
 
-from fake_extras import CORNER, KICKER, OLD_LB, RUSHER
+from fake_extras import CORNER, KICKER, OLD_LB, PUNTER, RETURNER, RUSHER
 from test_app import (ALLEN, APP, DASHBOARD_MODULES, ONE_GAME, SNAP, TRADED, WILLIAMS_LAC, _errors, _fake_db, _html, _warehouse,  # noqa: F401
                       _words, published, run_app)
 
@@ -46,6 +46,8 @@ QUERIES = {
     "search usage": "src=search&q=top target share 2026",
     "defenders": "src=defenders&season=2026&group=LB&by=tackles", "defender": f"src=defender&player={RUSHER}&season=2026",
     "kickers": "src=kickers&season=2026&by=points", "kicker": f"src=kicker&player={KICKER}&season=2026",
+    "punters": "src=punters&season=2026", "punter": f"src=punter&player={PUNTER}&season=2026",
+    "returners": "src=returners&season=2026", "returner": f"src=returner&player={RETURNER}&season=2026",
     "season": "src=season&season=2025", "matchup": "src=matchup&game=2026_15_KC_BUF",
     "draft": "src=draft&season=2018", "draft team": "src=draft&team=KC&from=1985", "draft teams": "src=draft&view=teams",
 }
@@ -443,6 +445,18 @@ def test_defenders_and_kickers(studio):
     assert got["Field goal %"] == f"{100 * r['fg_made'] / r['fg_att']:.1f}" and got["50+ yards"] == f"{r['fg_made_50']}/{r['fg_att_50']}"
 
 
+def test_punters_and_returners(studio):
+    c = studio.content(QUERIES["punters"])
+    assert [(r.name, r.text) for r in c.rows] == [("Al Coffin", "42.0"), ("Boomer Legg", "41.4")] and "2.5 punts per team game" in c.scope
+    got = {f.label: f.text for f in studio.content(QUERIES["punter"]).card.figures}
+    assert got["Net punt average"] == "41.4" and got["Punts"] == "70" and got["Touchback %"] == "20.0"
+    got = {f.label: f.text for f in studio.content(QUERIES["returner"]).card.figures}
+    assert got["Punt return average"] == "12.5" and got["Punt returns"] == "28"
+    low = studio.content(QUERIES["returner"] + "&group=KR")
+    assert {f.label: f.text for f in low.card.figures}["Kickoff returns"] == "3" and "Below the qualifier" in low.notes[0]
+    assert [y for _, y in studio.content(QUERIES["punter"] + "&t=trend").trend.lines[0].points] == list(range(1, 15))
+
+
 def test_unrecorded_defence_is_said_and_never_zero(studio):
     c = studio.content(f"src=defender&player={OLD_LB}&season=2004")
     assert "Not recorded in 2004: " in c.notes[0] and "tackles for loss" in c.notes[0]
@@ -790,6 +804,7 @@ PAGES = [("home", {}), ("explorer", {}), ("qb", {}), ("awards", {}), ("projectio
          ("search", {"q": "most passing yards 2026"}), ("search", {"q": "josh allen 2026"}), ("search", {"q": "best offense 2026"}),
          ("search", {"q": "josh allen third down 2026"}), ("search", {"q": "allen vs passer 1 2026"}),
          ("defenders", {}), ("defenders", {"player": RUSHER}), ("defenders", {"player": CORNER}), ("kickers", {}), ("kickers", {"player": KICKER}),
+         ("punters", {}), ("punters", {"player": PUNTER}), ("returners", {}), ("returners", {"player": RETURNER}), ("returners", {"player": RETURNER, "group": "KR"}),
          ("season", {}), ("season", {"season": "2025"}), ("matchup", {"game": "2026_15_KC_BUF"}), ("finder", {"who": "DL", "level": "season"}), ("records", {}), ("draft", {}),
          ("draft", {"view": "teams", "from": "1985"}), ("defenders", {"group": "DB", "by": "tackles", "who": "everyone", "team": "KC"})]
 
@@ -812,7 +827,7 @@ def test_buttons_draw_what_their_page_shows(run_app, page, params):  # noqa: F81
             code = asked.source == "teams" and page == "home"
             assert code or c.rows[0].name in words, (href, c.rows[0])
             assert c.rows[0].text.lstrip("+") in words, (href, c.rows[0])
-        if shown == "leaderboard" and page in ("season", "defenders", "kickers", "records", "draft") and "player" not in params:
+        if shown == "leaderboard" and page in ("season", "defenders", "kickers", "punters", "returners", "records", "draft") and "player" not in params:
             same_rows(page, c, _html(at), href)
         if shown == "card":
             assert all(f.text in words for f in c.card.figures[:1]), href

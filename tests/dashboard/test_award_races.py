@@ -93,7 +93,7 @@ def test_a_snapshot_from_before_the_defensive_awards_says_so(run_app):
 
 def test_an_unknown_award_in_the_address_shows_mvp(run_app, with_defence):
     at = run_app(PAGE, {"award": "<script>"})
-    assert not _errors(at) and at.query_params["award"] == ["MVP"]
+    assert not _errors(at) and at.segmented_control(key="award").value == "MVP"
 
 
 def test_methods_lists_the_defensive_awards_with_the_ranking_they_lose_to(run_app, with_defence):

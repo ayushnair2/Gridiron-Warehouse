@@ -133,7 +133,8 @@ def test_defenders_leaderboard_ranks_states_the_rule_and_links(run_app):
     assert "Tackles are counted by each stadium's own crew" in words and "Pro Football Reference" in words
     assert f"defenders?player={RUSHER}&amp;season=2026" in _html(at)
     assert "studio?src=defenders&amp;season=2026&amp;group=DL&amp;by=sacks" in _html(at)
-    assert at.query_params["group"] == ["DL"] and at.query_params["by"] == ["sacks"]
+    assert next(c for c in at.button_group if c.label == "Position").value == "DL" and _select(at, "Sort by").value == "sacks"
+    assert "by" not in at.query_params, "opening a page doesn't rewrite its address: Back would come straight back"
 
 
 def test_defenders_season_list_is_every_season_loaded(run_app):
@@ -169,7 +170,7 @@ def test_defenders_filters_change_the_list(run_app):
 def test_bad_urls_fall_back_to_the_leaderboard(run_app, page, params):
     at = run_app(page, params)
     assert not _errors(at)
-    assert _pane(at, "Leaderboard") and at.query_params["season"] == ["2026"]
+    assert _pane(at, "Leaderboard") and _select(at, "Season").value == 2026
     assert "<script>alert" not in _html(at) + " ".join(w.value for w in at.warning)
     assert bool(at.warning) == ("player" in params)
 

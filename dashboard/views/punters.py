@@ -58,6 +58,9 @@ def endings(row: pd.Series, ref: pd.DataFrame, league: pd.DataFrame) -> None:
         usual = league["return_yards_allowed"].sum() / league["punts_returned"].sum()
         back = (f"Punts run back gained {row['return_yards_allowed'] / row['punts_returned']:.1f} yards each (league {usual:.1f}), "
                 f"{int(row['return_tds_allowed']) or 'none'} for a touchdown.")
+    lost = int(row["punts"] - sum(row[c] for _, c in ENDS))
+    if lost:
+        back += f" {lost} {'punt has' if lost == 1 else 'punts have'} no recorded ending."
     ui.note(f"League = every punt in {int(row['season'])}. Vs league is in percentage points. Left inside the 20 overlaps with the "
             f"other endings. {back}")
 
@@ -66,7 +69,7 @@ def endings(row: pd.Series, ref: pd.DataFrame, league: pd.DataFrame) -> None:
 
 specialists.show(specialists.Kind(
     page="punters", title="Punters", one="punter", what="punts", stats_name="Punting stats", lead=LEAD, table="punting", who="P",
-    groups={"P": "Punters"}, main={"P": "inside_20"}, hero={"P": ("net_avg", "punt_avg", "inside_20", "punt_long")},
+    groups={"P": "Punters"}, hero={"P": ("net_avg", "punt_avg", "inside_20", "punt_long")},
     behind={s.key: "on" for s in defence.group_metrics("P") if s.is_rate},
     board=board, board_notes=board_notes, tiles=tiles, middle=endings, rows=with_volume,
     volume=lambda r: f"{r['on']} in {r['team_games']} team games, and it takes 2.5 per game",

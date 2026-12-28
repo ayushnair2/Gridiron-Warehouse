@@ -161,7 +161,9 @@ def extras(player_games: pd.DataFrame) -> dict[str, pd.DataFrame]:
                                                         "IS_QUALIFIED": True}),
         "punter_games": p, "returner_games": r,
         "punter_seasons": _seasons(p, PUNTS, lambda g: {"PUNT_LONG": g["PUNT_LONG"].max(), "POSITION": "P", "IS_QUALIFIED": True}),
-        "returner_seasons": _seasons(r, RETURNS, lambda g: {"POSITION": "WR", "IS_QUALIFIED_PUNTS": True, "IS_QUALIFIED_KICKOFFS": False}),
+        "returner_seasons": _seasons(r, RETURNS, lambda g: {"POSITION": "WR", "IS_QUALIFIED_PUNTS": True, "IS_QUALIFIED_KICKOFFS": False,
+                                                             "PUNT_RETURN_GAMES": int((g["PUNT_RETURNS"] > 0).sum()),
+                                                             "KICKOFF_RETURN_GAMES": int((g["KICKOFF_RETURNS"] > 0).sum())}),
         "team_seasons": _team_seasons(),
         "award_winners": pd.DataFrame([
             {"SEASON": 2025, "AWARD": "MVP", "PLAYER_ID": allen, "PLAYER_NAME": "Josh Allen", "POSITION": "QB", "TEAM": "BUF"},

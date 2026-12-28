@@ -42,6 +42,9 @@ totals as (
 
     select
         player_id, season, count(*) as games,
+        -- a lateral is a game with return yards and no return
+        count_if(punt_returns > 0 or punt_return_yards <> 0) as punt_return_games,
+        count_if(kickoff_returns > 0 or kickoff_return_yards <> 0) as kickoff_return_games,
         sum(punt_returns) as punt_returns,
         sum(punt_return_yards) as punt_return_yards,
         sum(punt_return_tds) as punt_return_tds,

@@ -82,7 +82,7 @@ picked = st.session_state.get("award", asked)
 ui.page("Award Races", DEFENCE_LEAD if picked in awardnotes.DEFENCE_NAMES else LEAD, f"{snapshot_caption(races)} · <b>percentages are model estimates</b>, not betting odds or polls")
 with ui.controls():
     award = st.segmented_control("Award", list(AWARD_LABELS), default=asked if asked in AWARD_LABELS else "MVP", key="award") or "MVP"
-st.query_params["award"] = award
+ui.keep_address(award=award)
 defence = award in awardnotes.DEFENCE_NAMES
 r = races[races["AWARD"] == award].sort_values("PROB", ascending=False)
 if r.empty:

@@ -24,7 +24,7 @@ S = defence.STATS
 
 @dataclass(frozen=True)
 class Kind:
-    page: str                  # its address
+    page: str                  # its address, and the Studio's source; one player's is the same without the s
     title: str
     one: str                   # "kicker"
     what: str                  # "kicks": what a season must have
@@ -33,7 +33,6 @@ class Kind:
     table: str                 # warehouse.all_games()'s name for the games
     who: str                   # the Stat Finder's subject
     groups: dict[str, str]     # defence group -> its word in the page's switch
-    main: dict[str, str]       # group -> the stat the week-by-week chart adds up
     hero: dict[str, tuple[str, ...]]
     behind: dict[str, str]     # rate -> the column with the volume it rests on, as text
     board: Callable            # (sort key, group) -> columns after the name and team
@@ -48,7 +47,6 @@ class Kind:
     log_note: str = ""
     career_note: str = ""
     rows: Callable = field(default=lambda d: d)  # adds the text columns to seasons or games
-    studio: tuple[str, str] | None = None  # the Studio's sources for the leaderboard and the player
 
 
 @st.cache_resource(ttl=warehouse.TTL, max_entries=5, show_spinner=False)
@@ -127,10 +125,8 @@ def _leaderboard(k: Kind, seasons: pd.DataFrame) -> None:
                             key=f"{k.page}_find_{season}_{group}")
     grouped = {"group": group} if len(groups) > 1 else {}
     if chosen:
-        st.query_params.from_dict({"player": chosen, "season": str(season), **grouped})
-        st.rerun()
-    st.query_params.from_dict({a: b for a, b in {
-        "season": str(season), **grouped, "by": sort.key, "team": team, "who": "everyone" if who == "Everyone" else None}.items() if b})
+        ui.go(player=chosen, season=season, **grouped)
+    ui.keep_address(season=season, **grouped, by=sort.key, team=team, who="everyone" if who == "Everyone" else None)
 
     ref = defence.pool(seasons, season, group)
     listed = people if who == "Everyone" else ref
@@ -159,8 +155,8 @@ def _leaderboard(k: Kind, seasons: pd.DataFrame) -> None:
     ui.hero(lead)
 
     ui.section("Leaderboard", f"by {defence.lower(sort)} · each cell is the value, then its [[percentile]] · names open the {k.one}",
-               graphic=ui.graphic(k.studio[0], season=season, by=sort.key, team=team,
-                                  who="everyone" if who == "Everyone" else None) if k.studio else "")
+               graphic=ui.graphic(k.page, season=season, by=sort.key, team=team,
+                                  who="everyone" if who == "Everyone" else None, **grouped))
     ui.percentile_legend()
     table = table.set_index("player_id", drop=False)
     ui.table(table, [Col("player_name", "Player", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
@@ -189,8 +185,7 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
     chosen = a.selectbox(f"Find a {k.one}", list(picker), index=list(picker).index(pid) if pid in picker else None,
                          format_func=picker.get, placeholder=f"type a name from {listing}", key=f"{k.page}_pick_{pid}_{listing}")
     if chosen and chosen != pid:
-        st.query_params.from_dict({"player": chosen, "season": str(listing)})
-        st.rerun()
+        ui.go(player=chosen, season=listing)
     if season is None:
         ui.note(f"**{name} has no regular-season {k.what} in {want}.** Seasons with {k.what}: "
                 + " · ".join(f"[{y}]({ui.link(k.page, player=pid, season=y)})" for y in have))
@@ -205,14 +200,15 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
     group = _group(k, c[0] if c else None, [g for g in k.groups if g in rows.index], want if want in rows.index else order[0],
                    f"{k.page}_kind_{pid}_{season}")
     grouped = {"group": group} if len(k.groups) > 1 else {}
-    st.query_params.from_dict({"player": pid, "season": str(season), **grouped})
+    ui.keep_address(player=pid, season=season, **grouped)
 
     row = rows.loc[group]
     info, games = teams_in(season), int(row["games"])
     ui.player_header(
         row["player_name"], row["jersey_number"], row["last_team"],
         info.loc[row["last_team"]] if row["last_team"] in info.index else None,
-        f"{defence.position_text(row['position'], group)} · {season} · {games} game{'s' * (games != 1)} with a {k.what.removesuffix('s')}"
+        f"{defence.position_text(row['position'], group)} · {season} · {games} game{'s' * (games != 1)} with a "
+        f"{(k.groups[group].lower() if len(k.groups) > 1 else k.what).removesuffix('s')}"
         + (f" · played for {row['teams_then'].replace('/', ', then ')}" if "/" in row["teams"] else ""))
     ref = defence.pool(seasons, season, group)
     names, rule = defence.GROUP_NAMES[group], defence.RULES[defence.GROUP_RULES[group]]
@@ -232,10 +228,11 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
     k.middle(row, ref, seasons[(seasons["season"] == season) & (seasons["position_group"] == group)])
 
     log = all_games(k.table)
-    main = S[k.main[group]]
+    main = S[defence.RUNNING[group]]
     left, right = st.columns([54, 46])
     with left:
-        ui.section(f"Against {len(ref)} qualified {names}", f"one tick = one {k.one}, right is better, number = [[percentile]]")
+        ui.section(f"Against {len(ref)} qualified {names}", f"one tick = one {k.one}, right is better, number = [[percentile]]",
+                   graphic=ui.graphic(k.page.removesuffix("s"), player=pid, season=season, **grouped))
         peers = []
         for s in defence.group_metrics(group):
             p = defence.percentile(row, s, ref)
@@ -250,7 +247,7 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
                               now.drop_duplicates("player_id").set_index("player_id")["player_name"].to_dict()) if len(log) else log
         drawn = len(run) and pid in set(run["id"]) and row[main.key]
         ui.section("Week by week", f"running {defence.lower(main).removeprefix('kicking ')}, qualified {names} behind",
-                   graphic=ui.graphic(k.studio[1], player=pid, season=season, t="trend") if drawn and k.studio else "")
+                   graphic=ui.graphic(k.page.removesuffix("s"), player=pid, season=season, **grouped, t="trend") if drawn else "")
         if run.empty or pid not in set(run["id"]):
             ui.note(f"No game-by-game {k.what} are loaded for this season.")
         else:
@@ -275,6 +272,8 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
         q = finder.Query(who=k.who, level="season", player=pid)
         ui.section("Career", f"regular season{k.career_note}", graphic=ui.graphic("finder", **q.params()))
         career = mine.drop_duplicates("season").set_index("season", drop=False)
+        if "all_games" in career:  # a season has one row here, whatever the kind of return
+            career = career.assign(games=career["all_games"])
         ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
                           Col("games", "G", ".0f", kind="dim"), *k.career],
                  links=pd.Series({y: ui.link(k.page, player=pid, season=y) for y in career.index}),

@@ -12,7 +12,7 @@ import components as ui
 import seasonhub as hub
 import theme
 from components import Col
-from warehouse import defender_seasons, draft_picks, kicker_seasons, season_table, teams, teams_in
+from warehouse import draft_picks, ids_by_page, teams, teams_in
 
 LEAD = ("Which picks turned out better or worse than their place in the draft promised? Each pick's [[career value]] is set "
         "against what that spot usually returns.")
@@ -41,9 +41,7 @@ if asked_team and asked_team not in info.index:
     asked_team = ""
 start = "teams" if asked_team or params.get("view") == "teams" else "class"
 
-known = {"player": set(season_table()["player_id"])}
-for page, frame in (("defenders", defender_seasons()), ("kickers", kicker_seasons())):
-    known[page] = set(frame["player_id"]) if len(frame) else set()
+known = ids_by_page()
 
 
 def player_links(rows: pd.DataFrame) -> pd.Series:
@@ -140,9 +138,7 @@ if view == "class":
     asked_round = {str(r): r for r in rounds}.get(params.get("round"), 1)
     with boxes[2]:
         round_ = st.selectbox("Round", rounds, index=rounds.index(asked_round), key=f"dr_round_{season}")
-    for k in ("view", "team", "from", "to"):
-        params.pop(k, None)
-    params.update({"season": str(season), "round": str(round_)})
+    ui.keep_address(season=season, round=round_)
     judged = season in judged_years
     never = int(c["never"].sum())
     with top:
@@ -205,9 +201,7 @@ with boxes[2]:
 with boxes[3]:
     last = st.selectbox("To class", years, index=years.index(last_default), key="dr_to")
 first, last = min(first, last), max(first, last)
-for k in ("season", "round", "team"):
-    params.pop(k, None)
-params.update({"view": "teams", "from": str(first), "to": str(last)} | ({"team": team} if team else {}))
+ui.keep_address(view="teams", to=last, team=team, **{"from": first})
 span = str(first) if first == last else f"{first}–{last}"
 early = [y for y in too_early if first <= y <= last]
 early_note = (f"The class{'es' if len(early) > 1 else ''} of {' and '.join(map(str, sorted(early)))} count{'' if len(early) > 1 else 's'} as picks "

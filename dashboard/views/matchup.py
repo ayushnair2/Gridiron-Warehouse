@@ -11,8 +11,8 @@ import gamepage as gp
 import seasonhub as hub
 import theme
 from components import Col
-from warehouse import (data_version, defender_seasons, games, injuries, kicker_seasons, latest_snapshot, player_games,
-                       season_table, team_games, team_seasons, teams_in, upcoming_games, week_words)
+from warehouse import (data_version, games, ids_by_page, injuries, latest_snapshot, player_games, team_games,
+                       team_seasons, teams_in, upcoming_games, week_words)
 
 LEAD = "The games still to come. Open one to see where each team is strong and the other is weak."
 
@@ -77,7 +77,7 @@ if requested not in by_id.index:
     with ui.controls():
         week = st.selectbox("Week or round", sorted(weeks), index=sorted(weeks).index(asked), key="mu_week",
                             format_func=weeks.get)
-    st.query_params["week"] = str(week)
+    ui.keep_address(week=week)
     d = ahead[ahead["week"] == week]
     with top:
         ui.page("Matchups", LEAD, f"<b>{season}</b> season · <b>{weeks[week]}</b> · {len(d)} game{'' if len(d) == 1 else 's'} to come")
@@ -208,9 +208,7 @@ else:
 
 # --- injuries ---------------------------------------------------------------------
 report = injuries()
-known = {"player": set(season_table()["player_id"])}
-for page, frame in (("defenders", defender_seasons()), ("kickers", kicker_seasons())):
-    known[page] = set(frame["player_id"]) if len(frame) else set()
+known = ids_by_page()
 
 
 def player_link(pid, position):
