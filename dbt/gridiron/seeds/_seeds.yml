@@ -10,7 +10,7 @@ seeds:
       Comeback Player). Each winner was read from the per-award Wikipedia list (source_url) and
       checked against a second page (verify_url): ESPN, AP or Fox where their lists reach, and
       the season's Wikipedia article otherwise. player_id comes from the season's roster; teams
-      use current codes. The award model reads only MVP, OPOY and OROY.
+      use current codes. The award models read MVP, OPOY, OROY, DPOY and DROY.
     config:
       column_types:
         season: integer
