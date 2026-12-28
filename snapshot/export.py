@@ -92,6 +92,8 @@ def export(conn, out: Path, now: datetime | None = None) -> dict:
             raise
         write(name, df, **({"lazy": True} if name in queries.LAZY else {}))
         frames[name] = df
+        if name in queries.PREDICTION_TABLES:  # every week so far: history.py loads it back next week
+            write(f"history/{name}", cur.execute(queries.history_sql(name)).fetch_pandas_all(), lazy=True)
     for season in sorted(frames["team_games"]["SEASON"].unique()):
         for name in queries.SEASON_DATASETS:
             df = cur.execute(queries.season_sql(name, season)).fetch_pandas_all()

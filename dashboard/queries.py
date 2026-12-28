@@ -1,6 +1,6 @@
 """Every dataset the dashboard reads, as one query each.
 
-The single copy of the dashboard's SQL. In snowflake mode the app runs these; the
+The single copy of the dashboard's SQL. In warehouse mode the app runs these; the
 pipeline's export task runs the same text and writes each result to parquet, which
 snapshot mode reads back. DATASETS are loaded whole. SEASON_DATASETS are large, so both
 modes load them one season at a time, and only when a page needs that season.
@@ -17,14 +17,14 @@ def schema() -> str:
     """The schema dbt built into (DBT_SCHEMA), so a dev build can be previewed."""
     s = os.environ.get("DBT_SCHEMA", "ANALYTICS")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", s):
-        raise ValueError(f"DBT_SCHEMA must be an unquoted Snowflake identifier, got {s!r}")
+        raise ValueError(f"DBT_SCHEMA must be an unquoted identifier, got {s!r}")
     return s
 
 
 def predictions_schema() -> str:
     s = os.environ.get("PREDICTIONS_SCHEMA", "PREDICTIONS")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", s):
-        raise ValueError(f"PREDICTIONS_SCHEMA must be an unquoted Snowflake identifier, got {s!r}")
+        raise ValueError(f"PREDICTIONS_SCHEMA must be an unquoted identifier, got {s!r}")
     return s
 
 
@@ -122,7 +122,7 @@ from {A}.FCT_SPLIT
 RECEIVER_USAGE = f"""
 -- q:receiver_usage
 select player_id, season, games_with_target, targets, receptions, receiving_yards, air_yards,
-       team_targets, team_air_yards, target_share::float as target_share, air_yards_share, depth_of_target
+       team_targets, team_air_yards, target_share::double as target_share, air_yards_share, depth_of_target
 from {A}.FCT_RECEIVER_SEASON
 order by season, player_id
 """
@@ -272,7 +272,7 @@ primary_team as (
     group by season, player_id, team
     qualify row_number() over (
         partition by season, player_id
-        order by sum(pass_attempts) - sum(sacks) desc, team
+        order by sum(pass_attempts) - sum(sacks) desc nulls last, team
     ) = 1
 ),
 passers as (
@@ -320,8 +320,15 @@ group by team, season
 order by season, team
 """
 
-# SCHEMA is validated above, so it is safe as a literal here
+# SCHEMA is validated above, so it is safe as a literal here. DuckDB keeps no time of change, so
+# dbt records when it built (macros/duckdb.sql)
 LAST_UPDATED = f"""
+-- q:last_updated
+select upper(table_name) as table_name, built_at as last_altered
+from information_schema.tables cross join {A}.LAST_BUILD
+where table_schema = '{SCHEMA}' and table_name in ('fct_player_game', 'fct_team_game')
+order by table_name
+""" if os.environ.get("WAREHOUSE", "duckdb").strip().lower() == "duckdb" else f"""
 -- q:last_updated
 select table_name, last_altered
 from NFL_ANALYTICS.INFORMATION_SCHEMA.TABLES
@@ -342,6 +349,15 @@ def latest_snapshot_sql(table: str) -> str:
 -- q:predictions
 select * from {P}.{table}
 qualify dense_rank() over (order by season desc, as_of_week desc, run_ts desc) = 1
+"""
+
+
+def history_sql(table: str) -> str:
+    """Every published snapshot of a PREDICTIONS table, in an order that keeps the file's hash stable."""
+    return f"""
+-- q:history
+select * from {P}.{table}
+order by all
 """
 
 

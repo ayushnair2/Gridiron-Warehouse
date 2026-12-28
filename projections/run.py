@@ -2,7 +2,7 @@
 
     uv run python -m projections.run --out data/projections/out
 
-Reads from Snowflake unless PROJECTIONS_DATA_DIR points at a parquet cache.
+Reads from the warehouse (ingest/db.py) unless PROJECTIONS_DATA_DIR points at a parquet cache.
 """
 
 import argparse

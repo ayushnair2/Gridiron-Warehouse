@@ -1,6 +1,8 @@
-"""Check that the credentials work: python ingest/test_connection.py"""
+"""Check that the warehouse answers: python ingest/test_connection.py"""
 
-from db import connect
+from db import connect, warehouse
 
-with connect() as conn:
-    print(conn.cursor().execute("select current_version(), current_account(), current_warehouse()").fetchone())
+conn = connect()
+print(warehouse(), conn.cursor().execute("select current_database(), version()" if warehouse() == "duckdb" else
+                                         "select current_version(), current_account(), current_warehouse()").fetchone())
+conn.close()

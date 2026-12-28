@@ -8,7 +8,9 @@ x-gridiron-volumes: &gridiron-volumes
   - ./dashboard:/usr/local/airflow/dashboard:ro
   - ./snapshot:/usr/local/airflow/snapshot:ro
   - ./data/export:/usr/local/airflow/export:rw
-  - ${HOME}/.snowflake/keys/nfl_rsa_key.p8:/usr/local/airflow/keys/nfl_rsa_key.p8:ro
+  - ./data:/usr/local/airflow/data:rw
+  # with WAREHOUSE=snowflake only:
+  # - ${HOME}/.snowflake/keys/nfl_rsa_key.p8:/usr/local/airflow/keys/nfl_rsa_key.p8:ro
 
 services:
   scheduler:
