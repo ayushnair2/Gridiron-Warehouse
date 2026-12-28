@@ -340,11 +340,10 @@ def test_a_game_that_is_not_coming_has_no_estimate(forecast):
 
 
 def test_defenders_side_by_side_open_in_compare():
-    a = ask("lee corner vs ed reed")
-    reed = D_SEASONS.loc[D_SEASONS["player_id"] == REED, "season"].max()
-    assert a.kind == "compare" and a.links == {"pos": "DB", "p": f"{CORNER}:2026,{REED}:{reed}"}
+    a = ask("sam corners vs ed reed")
+    assert a.kind == "compare" and a.links == {"pos": "DB", "p": f"D-CO:2021,{REED}:2005"}
     assert ask("boomer legg vs al coffin").links == {"pos": "P", "p": f"{PUNTER}:2026,{OTHER_PUNTER}:2026"}
-    assert ask("lee corner vs boomer legg").kind == "unsupported"  # no group in common
+    assert ask("sam corners vs boomer legg").kind == "unsupported"  # no group in common
 
 
 def test_a_nickname_is_read_and_said(monkeypatch):
