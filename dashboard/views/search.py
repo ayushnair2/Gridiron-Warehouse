@@ -15,6 +15,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import awardnotes
 import components as ui
 import defence
 import finder
@@ -127,6 +128,9 @@ else:
 headline = re.sub(r"(?<=\d)–(?=\d)", "\u2060–\u2060", a.headline)
 st.markdown(f'<div class="gw-kicker">{read}</div><div class="gw-answer">{escape(headline)}</div>', unsafe_allow_html=True)
 
+if a.links.get("award") in awardnotes.DEFENCE_NAMES and (beaten := awardnotes.sack_note(warehouse.latest_snapshot("AWARD_BACKTEST"), a.links["award"])):
+    ui.note(beaten)
+
 if drawable(a):
     ui.graphic_link(ui.graphic("search", q=q))
 
@@ -192,7 +196,7 @@ def page_links() -> list[str]:
         who = finder.WHO[defence.FINDER_WHO[group]]
         if by in who.stats and not a.links["team_code"]:
             q_ = finder.Query(who=who.key, level="season", first=season, last=season, sort=by)
-            out.append(anchor(ui.link("stat-finder", **q_.params()), "Every player, no minimum, in the Stat Finder"))
+            out.append(anchor(ui.link("stat-finder", **q_.params()), "Every player, no minimum, in the Stat Finder" if who.stats[by].is_rate else "The whole ranking in the Stat Finder"))
         return out
     if a.kind == "season" or a.kind == "award" and season:
         return [*[anchor(ui.link(a.pages[pid], player=pid, season=season), name) for pid, name in a.options if pid in a.pages],
