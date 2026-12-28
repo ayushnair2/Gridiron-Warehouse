@@ -24,8 +24,8 @@ with DAG(
     tags=["gridiron", "elt"],
 ) as dag:
 
-    # replaces this season and last, plus any season RAW is missing. INGEST_FULL_REFRESH=true
-    # in the environment reloads every season since 1999
+    # replaces this season and last, plus any season RAW is missing: on the weekly runner the
+    # warehouse starts empty, so that is every season since 1999
     ingest = BashOperator(
         task_id="ingest",
         bash_command="python /usr/local/airflow/ingest/load_raw.py",
@@ -38,11 +38,13 @@ with DAG(
         bash_command=f"cd {DBT_PROJECT_DIR} && dbt deps && dbt build",
     )
 
-    # runs only if every dbt test passed, so models never train on marts that failed;
-    # writes one replaceable snapshot per (season, week, model version)
+    # runs only if every dbt test passed, so models never train on marts that failed.
+    # history.py first brings back the snapshots already published, which a warehouse that
+    # starts empty doesn't have; then this week's replaces or joins them
     project = BashOperator(
         task_id="project",
-        bash_command="cd /usr/local/airflow && python -m projections.run --write --out /tmp/projections_out",
+        bash_command="cd /usr/local/airflow && python snapshot/history.py && "
+                     "python -m projections.run --write --out /tmp/projections_out",
     )
 
     # runs only if ingest, dbt_build and project all succeeded (the default all_success

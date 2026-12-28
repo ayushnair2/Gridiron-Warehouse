@@ -1,7 +1,7 @@
 """Render every dashboard page with Streamlit's AppTest, against canned data.
 
 The app imports `connect` from ingest/db.py. A fake `db` module is put in
-sys.modules first, so these tests need no Snowflake and no secrets.
+sys.modules first, so these tests need no database and no secrets.
 """
 
 import re
@@ -327,7 +327,7 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
             pass
 
     mod = types.ModuleType("db")
-    mod.connect = lambda: Conn()
+    mod.connect = lambda read_only=False: Conn()
     return mod
 
 
@@ -335,8 +335,8 @@ def _no_db() -> types.ModuleType:
     """Stands in for ingest/db.py in snapshot mode: any attempt to connect fails the test."""
     mod = types.ModuleType("db")
 
-    def connect():
-        raise AssertionError("snapshot mode tried to connect to Snowflake")
+    def connect(read_only=False):
+        raise AssertionError("snapshot mode tried to open the warehouse")
     mod.connect = connect
     return mod
 
@@ -587,7 +587,7 @@ def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
         assert "Model est." in _pane(at, award) and "60.0%" in _pane(at, award)
     # the runner-up's bar is as long as its chance, not as long as its share of the leader's
     assert "width:30.0%" in html.split("Offensive rookie")[1].split("Team board")[0]
-    assert "nflverse play-by-play → Snowflake → dbt → this app" in _words(at)
+    assert "nflverse play-by-play → Snowflake, now DuckDB → dbt → this app" in _words(at)
     assert 'href="methods"' in html and f'href="{REPO}"' in html.split("gw-foot gw-bleed")[-1].split("</div>", 1)[1]
     # Passer 0 jumps in the last four weeks and must lead the risers
     assert re.search(r"For example: in weeks 1–10, Passer 0 was at percentile \d+ .* among the \d+ QBs", _pane(at, "Rising"))
@@ -597,7 +597,7 @@ def test_home_shows_week_freshness_leaders_favourites_and_risers(run_app):
 
 
 def test_freshness_is_converted_to_utc(run_app, monkeypatch):
-    # Snowflake returns LAST_ALTERED in the session time zone (Pacific here)
+    # a database returns LAST_ALTERED in the session's time zone (Pacific here)
     pacific = pd.DataFrame({"TABLE_NAME": ["FCT_PLAYER_GAME"],
                             "LAST_ALTERED": [pd.Timestamp("2026-12-23 19:06", tz="America/Los_Angeles")]})
     real = _warehouse
@@ -724,7 +724,7 @@ def test_methods_has_backtests_and_the_regression(run_app):
     html = _html(at)
     assert "Ridge MAE" in html and "Winner 1st" in html and "Slope" in html
     built = _pane(at, "How it's built")
-    assert "Snowflake" in built and "dbt tests each table" in built and "2025–2026" in built
+    assert "DuckDB since" in built and "dbt tests each table" in built and "2025–2026" in built
 
 
 def test_search_without_a_question_offers_examples(run_app):

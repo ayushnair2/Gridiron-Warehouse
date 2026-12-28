@@ -1,7 +1,7 @@
 name: CI
 
-# runs the unit tests and checks the dbt project compiles; needs no secrets and
-# never connects to Snowflake
+# runs the unit tests and checks the dbt project compiles for both databases; needs no
+# secrets and connects to nothing
 on:
   push:
   pull_request:
@@ -24,14 +24,19 @@ jobs:
       - name: Unit tests
         run: uv run pytest
 
-      # profiles.yml reads these three with no default; dbt parse never connects,
-      # so placeholders are enough to compile the project
       - name: dbt parse
         working-directory: dbt/gridiron
-        env:
-          SNOWFLAKE_ACCOUNT: ci-placeholder
-          SNOWFLAKE_USER: ci-placeholder
-          SNOWFLAKE_PRIVATE_KEY_PATH: /dev/null
         run: |
           uv run dbt deps
           uv run dbt parse --no-partial-parse
+
+      # the account is closed, so this is as far as the Snowflake target can be tested. dbt
+      # parse never connects: placeholders are enough
+      - name: dbt parse, Snowflake target
+        working-directory: dbt/gridiron
+        env:
+          WAREHOUSE: snowflake
+          SNOWFLAKE_ACCOUNT: ci-placeholder
+          SNOWFLAKE_USER: ci-placeholder
+          SNOWFLAKE_PRIVATE_KEY_PATH: /dev/null
+        run: uv run dbt parse --no-partial-parse

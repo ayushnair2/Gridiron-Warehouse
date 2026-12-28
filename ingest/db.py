@@ -6,6 +6,7 @@ shared. A DuckDB connection answers to the few parts of Snowflake's cursor this 
 """
 
 import os
+import warnings
 from pathlib import Path
 
 import pandas as pd
@@ -68,8 +69,10 @@ class DuckCursor:
 
     def fetch_pandas_all(self) -> pd.DataFrame:
         """Column names in upper case, and sums of integers as integers, as Snowflake returns them."""
-        t = self._con.fetch_arrow_table()
         import pyarrow as pa
+        with warnings.catch_warnings():  # it suggests an API that takes no parameters
+            warnings.simplefilter("ignore", UserWarning)
+            t = self._con.to_arrow_table()
         for i, f in enumerate(t.schema):
             if pa.types.is_decimal(f.type):
                 t = t.set_column(i, f.name, t.column(i).cast(pa.int64() if f.type.scale == 0 else pa.float64()))

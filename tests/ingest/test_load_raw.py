@@ -1,6 +1,6 @@
 """The ingest: which seasons to load, the checks on staging, and the atomic publish.
 
-A fake cursor records the SQL, so no Snowflake is needed.
+A fake cursor records the SQL for the rules; the last tests run them on a real DuckDB file.
 """
 
 import sys
@@ -34,12 +34,12 @@ class FakeCursor:
         return (self.counts.get(table, 0),)
 
     def fetchall(self):
-        if "INFORMATION_SCHEMA.COLUMNS" in self._last:
+        if "information_schema.columns" in self._last:
             table = self._last.split("table_name = '")[1].split("'")[0]
             return list(self.cols.get(table, {}).items())
         if self._last.startswith("select distinct season"):
             return [(y,) for y in self.seasons.get(self._last.split(".")[-1].strip(), [])]
-        return [(None, name) for name in self.existing]
+        return [(name,) for name in self.existing]
 
 
 # --- which seasons --------------------------------------------------------------------
@@ -244,14 +244,6 @@ def test_whole_numbers_fit_a_float_column_but_not_the_reverse():
         load_raw.check_columns(cur, ["PBP"])
 
 
-def test_integer_type_does_not_depend_on_nulls(monkeypatch):
-    seen = []
-    monkeypatch.setattr(load_raw, "write_pandas", lambda conn, pdf, **k: seen.append(pdf["week"].dtype) or (True, 1, 1, None))
-    load_raw.write(None, pl.DataFrame({"week": [1, 2]}), "T")
-    load_raw.write(None, pl.DataFrame({"week": [1, None]}), "T")
-    assert seen[0] == seen[1] == "Int64"
-
-
 def test_new_columns_are_allowed():
     cur = FakeCursor(cols={"PBP": LIVE, "PBP__LOADING": {**LIVE, "NEW_COL": "TEXT"}})
     assert load_raw.check_columns(cur, ["PBP"]) == {"PBP": {"NEW_COL": "TEXT"}}
@@ -260,3 +252,78 @@ def test_new_columns_are_allowed():
 def test_first_load_has_nothing_to_compare():
     cur = FakeCursor(cols={"PBP__LOADING": LIVE})
     load_raw.check_columns(cur, ["PBP"])
+
+
+# --- the same rules on a real database ----------------------------------------------------
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    import db
+    monkeypatch.setenv("WAREHOUSE", "duckdb")
+    monkeypatch.setenv("DUCKDB_PATH", str(tmp_path / "nfl_analytics.duckdb"))
+    c = db.connect()
+    yield c
+    c.close()
+
+
+def plays(season, n, **extra):
+    return pl.DataFrame({"season": [season] * n, "play_id": list(range(n)), "desc": [f"play {i}" for i in range(n)],
+                         "epa": [0.5] * n, **extra})
+
+
+def rows(conn, sql):
+    return conn.cursor().execute(sql).fetchall()
+
+
+def load(conn, frame, seasons):
+    n = load_raw.write(conn, frame, "PBP__LOADING")
+    cur = conn.cursor()
+    replace = load_raw.verify(cur, {"PBP": n}, {"PBP": seasons})
+    load_raw.publish(cur, ["PBP"], replace, load_raw.check_columns(cur, ["PBP"]))
+
+
+def test_a_weekly_load_replaces_its_seasons_and_keeps_the_rest(conn):
+    load(conn, pl.concat([plays(2024, 3), plays(2025, 3)]), [2024, 2025])
+    load(conn, plays(2025, 5, new_stat=[1] * 5), [2025])  # two more plays, and a column nflverse has just added
+    assert rows(conn, "select season, count(*), count(new_stat) from NFL_ANALYTICS.RAW.PBP group by 1 order by 1") == [(2024, 3, 0), (2025, 5, 5)]
+    assert load_raw.existing_tables(conn.cursor()) == {"PBP"}  # staging is gone
+
+
+def test_a_failed_publish_leaves_the_table_as_it_was(conn):
+    load(conn, plays(2025, 3), [2025])
+    load_raw.write(conn, plays(2025, 5), "PBP__LOADING")
+    cur = conn.cursor()
+    real = cur.execute
+
+    def execute(sql, params=()):
+        if sql.startswith("insert"):
+            raise RuntimeError("simulated failure")
+        return real(sql, params)
+    cur.execute = execute
+    with pytest.raises(RuntimeError, match="simulated"):
+        load_raw.publish(cur, ["PBP"], {"PBP": [2025]})
+    assert rows(conn, "select count(*) from NFL_ANALYTICS.RAW.PBP") == [(3,)]
+
+
+def test_a_column_s_type_does_not_depend_on_the_season_s_file(conn):
+    def types(**col):
+        load_raw.write(conn, pl.DataFrame({"season": [2025, 2025], **col}), "T__LOADING")
+        return load_raw.columns(conn.cursor(), "T__LOADING")
+    assert types(week=pl.Series([1, 2], dtype=pl.Int32)) == types(week=pl.Series([1, None], dtype=pl.Int64))
+    assert types(x=pl.Series([1.0, 2.0], dtype=pl.Float32)) == types(x=pl.Series([1.0, None], dtype=pl.Float64))
+    assert types(name=pl.Series([None, None], dtype=pl.String))["name"] == "VARCHAR"  # all empty, still text
+
+
+def test_results_come_back_as_snowflake_returned_them(conn):
+    conn.write(pl.DataFrame({"a": [1, 2], "x": [0.5, 1.5]}), "RAW", "T", True)
+    df = conn.cursor().execute("select sum(a) as total, sum(x) as part, %s as word from NFL_ANALYTICS.RAW.T", ("hi",)).fetch_pandas_all()
+    assert df.columns.tolist() == ["TOTAL", "PART", "WORD"] and df["TOTAL"].dtype == "int64"
+    assert df.iloc[0].tolist() == [3, 2.0, "hi"]
+
+
+def test_an_unknown_warehouse_is_an_error(monkeypatch):
+    import db
+    monkeypatch.setenv("WAREHOUSE", "postgres")
+    with pytest.raises(ValueError, match="WAREHOUSE"):
+        db.connect()

@@ -1,6 +1,6 @@
-"""Data for every page, from Snowflake or from the weekly snapshot.
+"""Data for every page, from the warehouse or from the weekly snapshot.
 
-GRIDIRON_DATA_SOURCE picks the source: `snowflake` (the default, for local use) runs
+GRIDIRON_DATA_SOURCE picks the source: `warehouse` (the default, for local use) runs
 the queries in queries.py; `snapshot` reads the same queries' results from the parquet
 files the pipeline publishes, and never imports the connector or reads a secret.
 Either way a page gets the same frames, sliced the same way.
@@ -68,9 +68,9 @@ def _shared(df: pd.DataFrame) -> pd.DataFrame:
 
 @st.cache_resource(show_spinner=False)
 def _connection():
-    """One key-pair connection per server process, shared by every session's queries."""
+    """One connection per server process, shared by every session's queries."""
     # imported here, not at module level, so snapshot mode never loads the connector
-    # or reads .env. ingest/ is a plain directory: reuse its key-pair connect()
+    # or reads .env. ingest/ is a plain directory: reuse its connect()
     sys.path.append(str(REPO_ROOT / "ingest"))
     from dotenv import load_dotenv
     # db.py's own load_dotenv() resolves against the working directory; load the repo .env
@@ -505,7 +505,7 @@ def last_updated() -> pd.Timestamp | None:
     if d.empty:
         return None
     ts = pd.Timestamp(d["last_altered"].max())
-    # LAST_ALTERED arrives in the Snowflake session's time zone; the pages print UTC
+    # LAST_ALTERED arrives in the session's time zone; the pages print UTC
     return ts.tz_convert("UTC") if ts.tzinfo else ts
 
 

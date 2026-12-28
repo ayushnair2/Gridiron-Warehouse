@@ -2,7 +2,7 @@
 
 Every rate is a season total divided by a season total (yards / attempts), never an
 average of per-game rates: a 40-attempt game and a 15-attempt game are not equal
-evidence. Pure pandas, so it is tested without Streamlit or Snowflake.
+evidence. Pure pandas, so it is tested without Streamlit or a database.
 """
 
 from dataclasses import dataclass

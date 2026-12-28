@@ -1,6 +1,6 @@
 """Every dataset the dashboard reads, as one query each.
 
-The single copy of the dashboard's SQL. In snowflake mode the app runs these; the
+The single copy of the dashboard's SQL. In warehouse mode the app runs these; the
 pipeline's export task runs the same text and writes each result to parquet, which
 snapshot mode reads back. DATASETS are loaded whole. SEASON_DATASETS are large, so both
 modes load them one season at a time, and only when a page needs that season.
@@ -316,6 +316,15 @@ def latest_snapshot_sql(table: str) -> str:
 -- q:predictions
 select * from {P}.{table}
 qualify dense_rank() over (order by season desc, as_of_week desc, run_ts desc) = 1
+"""
+
+
+def history_sql(table: str) -> str:
+    """Every published snapshot of a PREDICTIONS table, in an order that keeps the file's hash stable."""
+    return f"""
+-- q:history
+select * from {P}.{table}
+order by all
 """
 
 
