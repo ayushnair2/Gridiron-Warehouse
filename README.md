@@ -178,7 +178,7 @@ Scope, definitions and edge cases are in
   player-games since 2018, and **kicks** must fit the official final scores.
 - **"Not recorded" is never zero.** nflverse stores 0 for stats nobody counted yet. Those become
   null in staging, and pages say so.
-- **1,650 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
+- **1,693 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
   and check that no model input changes, make the ingest fail part-way, and draw every page.
 
 The full list is in [docs/engineering.md](docs/engineering.md#tests).

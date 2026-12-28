@@ -1062,9 +1062,11 @@ jobs and can't be cancelled; it is harmless.)
   - From the hiring manager, all fixed with tests: a second run in the same week no longer deletes forecasts of games played in between; columns are
     checked on an empty warehouse (ingest/columns.json); a missing or shorter prediction history stops the run; CI tests the
     package versions production installs; overclaims corrected ("compiles" for Snowflake, the time comparison).
-  - From the fan: clearer words on Draft, Season, Home, game pages and the defensive awards. **Under way on next-search2:** team
-    results ("did the lions win"), careers, typos, counts without a minimum, naming the award favourite.
+  - From the fan: clearer words on Draft, Season, Home, game pages and the defensive awards. Search now gives a team's last
+    result and next game, whole careers, and the award favourite; it corrects typos, counts everyone, and says in the headline when it
+    couldn't use a word. The player page has a career row. 42 of 447 recorded answers changed, each on purpose.
+  - The full chain from an empty warehouse, with the new checks: 177 of 177 dbt steps, 148 files, 285 s on the laptop.
 - **Owner's decisions waiting:** merge feature/next; the Usage rank fix on main; how AI use is described; whether the
   weekly graphics should drop anything matched in more than half of weeks (two reviewers say yes, the brief said five).
-- **Next steps:** merge next-search2; a playoff picture on Season (seeds if the season ended today); then simplify studio/templates.py
+- **Next steps:** a playoff picture on Season (seeds if the season ended today); then simplify studio/templates.py
   (`winprob`, `_rows`), views/defenders.py (`player`) and search.py's `_specialist_question`.

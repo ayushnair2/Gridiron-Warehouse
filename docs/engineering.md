@@ -190,7 +190,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-### pytest: 1,650 tests, on every push
+### pytest: 1,693 tests, on every push
 
 They cover the modelling code, the ingest, the dashboard and the public snapshot, with no account
 needed:
