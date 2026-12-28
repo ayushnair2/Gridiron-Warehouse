@@ -157,7 +157,17 @@ def controls(key: str = ""):
 
 # Streamlit answers Back by running the page with the settings it is leaving. A reload reads the address
 _BACK = """<script>
-if (!window.gwBack) { window.gwBack = true; window.addEventListener("popstate", () => { if (!location.hash) location.reload(); }); }
+if (!window.gwBack) {
+  window.gwBack = true;
+  const host = window.parent, prefix = host === window ? "" : "/~/+";  // Community Cloud runs the app in a frame
+  if (prefix) {  // its page keeps an address and a history of its own: keep one step for each change, and the right address
+    host.history.replaceState(host.history.state, "", location.href.replace(prefix, ""));
+    history.pushState = history.replaceState;
+  }
+  host.addEventListener("popstate", () => {
+    if (!host.location.hash) location.replace(prefix + host.location.pathname + host.location.search);
+  });
+}
 </script>"""
 
 

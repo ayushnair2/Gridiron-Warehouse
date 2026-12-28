@@ -792,3 +792,21 @@ def test_defenders_ranked_in_different_groups_say_so_and_offer_each_ones_season(
     a = ask("sam corners vs t.j. watt 2021")
     assert a.kind == "unsupported" and "ranked apart" in a.headline and "QBs" not in a.headline
     assert [q for q, _ in a.readings] == ["sam corners 2021", "t.j. watt 2021"]
+
+
+def test_every_nickname_in_a_question_is_read(monkeypatch):
+    monkeypatch.setattr(search, "NICKNAMES", {"the wall": "Ed Reed", "sammy": "Sam Corners"})
+    text, notes = search._nicknames("sammy vs the wall", CTX)
+    assert text == "sam corners vs ed reed" and notes == ["'the wall' read as Ed Reed", "'sammy' read as Sam Corners"]
+    assert search._nicknames("sam corners 2021", CTX) == ("sam corners 2021", [])
+
+
+def test_a_stat_named_alone_asks_for_the_most_even_when_less_is_better():
+    assert "had the most" in ask("touchbacks 2026").headline and "fewest" in ask("best touchbacks 2026").headline
+
+
+def test_the_length_of_one_return_is_refused_not_read_as_a_season_total():
+    for q in ("longest punt return ever", "zip dash 50 yard punt returns"):
+        a = ask(q)
+        assert a.kind == "unsupported" and "How far a single return went" in a.headline
+    assert ask("punt return yards 2026").kind == "specialists"
