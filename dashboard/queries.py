@@ -240,7 +240,7 @@ primary_team as (
     group by season, player_id, team
     qualify row_number() over (
         partition by season, player_id
-        order by sum(pass_attempts) - sum(sacks) desc, team
+        order by sum(pass_attempts) - sum(sacks) desc nulls last, team
     ) = 1
 ),
 passers as (
@@ -292,7 +292,7 @@ order by season, team
 # dbt records when it built (macros/duckdb.sql)
 LAST_UPDATED = f"""
 -- q:last_updated
-select table_name, built_at as last_altered
+select upper(table_name) as table_name, built_at as last_altered
 from information_schema.tables cross join {A}.LAST_BUILD
 where table_schema = '{SCHEMA}' and table_name in ('fct_player_game', 'fct_team_game')
 order by table_name
