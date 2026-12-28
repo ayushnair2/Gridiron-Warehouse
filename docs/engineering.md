@@ -1,0 +1,408 @@
+# Engineering notes
+
+The detail behind the [README](../README.md): how the data is loaded and published, every test, the
+problems met on the way, the limits in full, and how to operate it. Measurements are from December
+2026 unless a date is given.
+
+1. [Loading 28 seasons](#loading-28-seasons)
+2. [Publishing the snapshot](#publishing-the-snapshot)
+3. [Tests](#tests)
+4. [What went wrong, and the fixes](#what-went-wrong-and-the-fixes)
+5. [Early against late season](#early-against-late-season)
+6. [Known limitations in full](#known-limitations-in-full)
+7. [Operating it](#operating-it)
+
+## Loading 28 seasons
+
+A finished season rarely changes, so a weekly run downloads only the current and previous
+seasons, plus any season a raw table is missing. That last rule makes the first run a
+backfill with no special case, and it works per table: adding snap counts backfilled snap
+counts, not 28 seasons of play-by-play.
+
+Every source loads into a `__LOADING` table first. Once all nine have loaded, the run
+checks that row counts match what was written, that no finished season in the batch came
+back empty, and that no column the live table has was dropped or retyped. Then one
+transaction deletes the loaded seasons from the seven season tables, empties `PLAYERS` and
+`DRAFT_PICKS` (which have none), and inserts the new rows. Snap counts, coverage stats and
+injury reports come out some days after the games, so a season that has just started may be
+missing from them; the table then keeps what it has. DDL commits an open transaction in
+Snowflake, so creating a table or adding a new source column happens before it starts. A
+failure at any point rolls back and leaves the rows in `RAW` as they were.
+
+| Load | Time (laptop, home internet) |
+|---|---|
+| Weekly: current and previous season | 82 s |
+| All 28 seasons, first load | 12m39s |
+| All 28 seasons, full refresh | 11m33s |
+
+`dbt build` took about 25 s when it had 148 nodes; it has 171 now (32
+models, 4 seeds, 135 tests). The four newer sources (snap counts, coverage stats, injuries, draft
+picks) add nothing measurable to a weekly run. A full refresh and an incremental load gave identical tables, comparing the five original raw tables and their marts and seeds value by value
+(floats to 9 decimals), except betting odds on unplayed games that moved between the
+downloads.
+
+nflverse does revise old seasons now and then, and the weekly run won't see it. A full
+refresh reloads everything since 1999:
+
+```bash
+gh workflow run weekly-pipeline.yml -f full_refresh=true   # on GitHub Actions
+uv run python ingest/load_raw.py --full-refresh            # locally
+```
+
+## Publishing the snapshot
+
+`export` runs only if `ingest`, `dbt_build` and `project` all succeeded. It runs each of the
+dashboard's queries ([dashboard/queries.py](../dashboard/queries.py), the only copy of
+them) and writes the results to parquet, plus a manifest with the export time, the
+season and week the data runs through, row counts, sha256 hashes and the model versions
+in PREDICTIONS. A separate `publish` job, the only one in the workflow allowed to write,
+uploads them to one GitHub Release, `data-latest`.
+
+The four large datasets (player games, plays, situational splits and passing zones) are
+written one file per season. Every file is named by a hash of its content, so a season
+that hasn't changed keeps its name and isn't uploaded again. The export is about 140 files
+and 43 MB. The app downloads the manifest and the 18 files every visit needs (about 1.8 MB) at
+startup, and fetches the rest when a page first asks for them.
+
+New data files go up first; the manifest goes up last and is renamed into place, and only
+then are files deleted that neither it nor the previous manifest names. The app checks
+every file against the hash in its manifest, at startup or on first use, and switches to
+a new manifest only once all its startup files verify. An interrupted upload or download
+leaves the app on the previous set, never a mix of two exports.
+
+Last, the same task draws the **graphics of the week** for Home
+([snapshot/weekly.py](../snapshot/weekly.py)). Fourteen fixed rules each name the week's best at one
+thing, such as passing yards, sacks or a comeback. They are ordered by how rarely a week since 1999
+had one at least that good, and the five rarest are drawn, at most two of a kind. A player's number
+must equal the one in nflverse's official player stats, its rank is counted a second time by other
+code from the exported file, and the drawn image must show it. A pick that fails any check is
+dropped. If the step itself fails, the rest of the export is published without graphics and the
+workflow warns.
+
+## Tests
+
+### dbt: 135 tests, on every pipeline run
+
+| Category | Count | What it covers |
+|---|---|---|
+| Grain uniqueness | 25 | the composite key of every mart whose grain is more than one column, such as `(player_id, game_id)` and `(game_id, play_number)`, of four staging views, and `(season, award, player_id)` in the award seed |
+| `unique` | 4 | `dim_player.player_id`, `dim_team.team`, `dim_game.game_id`, `teams.team` |
+| `not_null` | 38 | fact and dim keys; the award seed's season, award, player and source URLs; team colours |
+| `relationships` | 26 | players, teams and games in the facts, dims and seeds resolve to their dims; every `dim_team` code has a row in `teams` |
+| `accepted_values` | 9 | season and game types, the seed's award names, injury statuses, and the roles, depths, directions and situations of the zone and split marts |
+| Value ranges | 15 | rates, shares and win probabilities in 0–1; seed seasons in 1999–2025; passing zones from 2006 only; similarity ranks 1 to 10 |
+| Singular | 18 | see below |
+
+The singular tests check that:
+- season passing yards and TDs, rushing yards and TDs, receptions and receiving TDs equal
+  nflverse's player stats for every player, season and season type, apart from one named play.
+  Receiving yards are left out, because plays with several laterals can't match; they are measured
+  season by season in [coverage.md](coverage.md)
+- `completions <= pass_attempts` and `receptions <= targets`
+- air yards and CPOE are null before 2006, and no season's league catch rate is above 75%,
+  which is what losing the targets on incompletions looks like
+- a player's passing zones add up to the season's attempts and completions
+- a team's splits add up to its plays, defence mirrors the opponents' offence, and the
+  league row is the sum of the teams
+- receivers' targets in the usage mart add up to the league's
+- each game's win probability runs in clock order, joins up from play to play and ends at
+  the result
+- defensive totals reach the marts whole, agree with Pro Football Reference since 2018 (sacks
+  and interceptions may differ in at most 0.5% of a season's player-games, tackles in 3.5% of a
+  finished season's, 2019 excepted) and within 1% of its career totals for players drafted since
+  1999, and are null, never zero, for seasons a source doesn't cover
+- distance bands account for every field goal, and kicks agree with official final scores: what is
+  left of a team's points after field goals and extra points must be even and not negative, in every
+  game since 1999 that has player stats
+- net punting yards follow the official formula, a game's punts never end more ways than there
+  were punts, and a punt returned for a touchdown is charged to a punter in the same game, with one
+  named exception
+- punting and return stats add up to something in every season, so a gap can't pass as zero
+- league-wide wins equal losses, divisions match the schedule's flag, and every finished
+  season has one champion
+
+The DAG runs `dbt build`, which tests each model before building its dependents. A
+failed test skips everything downstream of it, so those marts keep their last good
+version instead of being rebuilt on bad data. The task then exits non-zero, which fails
+the DAG run and the workflow, and `project` never starts.
+
+This was checked, before the newer marts existed, with a deliberately failing test
+attached to `stg_pbp`. `fct_player_game`, `fct_team_game` and `dim_team` — everything
+then downstream of `stg_pbp` — were skipped, and their `last_altered` timestamps were
+unchanged to the millisecond. `dim_player`, which at the time depended only on
+`stg_rosters`, still built.
+
+### pytest: 1,582 tests, on every push
+
+They cover the modelling code, the ingest, the dashboard and the public snapshot, with no Snowflake
+needed:
+- **Leakage:** features unchanged after deleting every game past the snapshot week;
+  checked to fail when a one-week leak is injected. Backtests never train on the test
+  season; award validation holds the scored season out. The betting line can't reach the game model.
+- **Keys and edge cases:** unique player/season/week keys, players with no prior
+  season, partly played weeks, relocated team codes.
+- **Awards:** probabilities sum to 1 per race; the rookie field is rookies only; a shared
+  award labels both winners; seasons that aren't scored still train.
+- **Season totals:** a bye isn't a missed game, a player out for weeks is expected to play less, and
+  the award models still see every remaining game as played.
+- **Ingest:** a weekly run picks this season and last, and a season missing from any one
+  table is backfilled. A row-count mismatch, an empty table, a finished season with no
+  rows, a dropped column or a retyped column all stop the run before anything is
+  published. All tables are replaced in one transaction with no DDL inside it, and a
+  failure part-way rolls back.
+- **Predictions write:** on a SQLite-backed fake with real transactions, a new model
+  version replaces the week's rows in every table and leaves other weeks alone, and a
+  failure on the second table's insert leaves all old rows in place. A new column is added to
+  an older table first.
+- **Search:** leaders, per-game stats, player seasons, compares, team
+  rankings, passing maps, splits, usage, similar seasons, games, stat typos, misspelled
+  and ambiguous names (including the real 2023 and 2025 Allens), former team names,
+  out-of-scope questions and injection attempts. Page tests check that answers are
+  escaped and that no executed SQL contains the user's text.
+- **Dashboard:** Streamlit's AppTest renders all twenty-one pages against a fake database
+  (which the tests prove is the only one reached: they pass with Snowflake credentials
+  set to an unreachable account). Cases: no predictions yet, any other database error
+  surfacing instead of reading as "no data", an empty explorer result, a player with one
+  game, a traded player, two players with the same name, an unknown id in the URL, a
+  season before 2006, a game without play-by-play, and a snapshot older than a page.
+- **Graphics Studio:** every template renders at every size with no text outside the image or
+  overlapping; rows, ranks and ties equal values recomputed from the source rows; edited and
+  hostile titles change no number; and page buttons draw the rows their page shows.
+- **Graphics of the week:** the planted best games are found with the right rank and
+  denominator, and every kind of pick is dropped when its second source disagrees.
+- **Snapshot:** the fake warehouse is exported with the pipeline's own export code, and
+  page views and search questions must render identically from Snowflake and from
+  the export, with no query run in snapshot mode. A fresh interpreter loads every
+  dataset in snapshot mode and imports neither the connector, `db` nor `dotenv`. A file
+  that fails its hash or is missing keeps the old set, lazy files are verified on first
+  use, and an unchanged export keeps its file names. Publishing uploads data, then the
+  manifest, then prunes, and a failure at any of three points leaves last week's set
+  whole. An unreachable release shows a message, or the last good copy with its date; a page
+  whose data was never downloaded says so instead of failing.
+- **Design rules:** every team's jersey number clears 4.5:1 on its badge and every team's
+  identity colour clears 3:1 on the page; percentile fills clear 4.5:1 under white text;
+  season rates are totals over totals (a two-game case where the average of game rates
+  would give a different answer).
+
+`.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
+and no Snowflake connection.
+
+## What went wrong, and the fixes
+
+**Ingest OOM in the container.** Loading nine seasons of play-by-play at once held
+the Polars frame, its pandas copy and the parquet chunks in memory simultaneously,
+peaking near 4.4 GB and getting SIGKILLed inside Airflow's 7.65 GB Docker
+allocation. The loader now pulls one season at a time, overwriting the staging table on
+the first write and appending the rest. Peak memory dropped to about 1.8 GB, and it
+doesn't grow with the history: a load of all 28 seasons peaked at 1.7 GB on a laptop.
+
+**A two-season batch must land with the same types as a full load.** Some roster columns
+are text in some seasons and integers in others, and an integer column turns to float
+when its batch holds a null, so a column's type depended on which seasons were loaded.
+The mixed roster columns now have fixed types and every integer is written as nullable.
+
+**A backfill worked and every weekly load after it would have failed.** nflverse dropped a
+column from its injury files in 2025 and added another. Loading all seasons together filled the
+gaps, so the table had both columns; a batch of the last two seasons had one, and the check for
+dropped columns refused it. Every season now gets the same columns, and a test compares an old
+file with a new one.
+
+**Most of the server's memory was holes.** With every page visited the app's live data came to
+about 140 MB, but the process held 480 MB, and eight people making graphics at once pushed it past
+a 600 MB limit. glibc gives large blocks their own mapping, but raises the size that counts as
+large whenever one is freed, up to 32 MB. Image buffers and tables then land in the shared heap,
+and small live objects between them pin it open: 325 MB was freed and unreturnable. Fixing the
+threshold at 256 KB keeps the same load flat. Repeated text also loads as codes, big questions run
+one at a time, and a game page reads its own 180 plays instead of the season's 45,000.
+
+**Every receiver from 2003 to 2008 had a 100% catch rate.** Play-by-play for those
+seasons leaves `receiver_player_id` empty on incompletions, and nflverse's own player
+stats show 0 targets. Another column, `receiver_id`, still names the target, and agrees
+with the official one on 99.98%+ of the plays that have both, so `stg_pbp` uses it for
+those seasons only.
+
+**Sparse string columns mistyped as numeric.** Loading season by season broke
+Snowflake's type inference: 14 columns are entirely null in 2016 but hold strings
+later, so `write_pandas` created them as `NUMBER` and the 2019 load failed on a
+player id (`'00-0031285'`). An all-null Polars `String` column becomes `object` full
+of `None` in pandas, which Snowflake reads as numeric. The fix casts columns by
+their Polars dtype — not by name — so any future all-null string column is covered.
+
+**dbt building into the wrong schema.** `profiles.yml` read the target schema from
+`SNOWFLAKE_SCHEMA`, which the ingest layer legitimately sets to `RAW`. dbt built all
+eight models into `RAW` alongside the source tables. The two concerns now use two
+variables: `SNOWFLAKE_SCHEMA` for the ingest destination, `DBT_SCHEMA` for the dbt
+target.
+
+**Punt fumbles charged to the wrong team.** `fumble_lost` is a play-level flag
+attributed to `posteam`, but on a punt `posteam` is the punting team while the
+fumble is usually the returner's. 226 of 227 punt fumbles were misattributed.
+`fct_team_game` now counts a lost fumble only when `fumbled_1_team = posteam`.
+
+**Credentials baked into an image layer.** `.dockerignore` excluded `.env` but not
+`.env.airflow`, so the Airflow image contained a file with real Snowflake values.
+Both are now excluded; the file is injected at runtime instead.
+
+**Dropbacks versus attempts.** nflverse's `pass_attempt` is a pass-*play* flag that
+is 1 on sacks too, so it counts dropbacks, not official attempts — confirmed against
+`RAW.PLAYER_STATS`, where mart attempts equal official attempts plus sacks for all
+39 QBs with 200+ dropbacks in 2024. EPA per `pass_attempts` was therefore already
+EPA per dropback, but completion percentage computed against it was wrong, and is
+now divided by `pass_attempts - sacks`.
+
+**Abbreviated player names collide.** nflverse's play-by-play gives passers
+abbreviated names like `J.Daniels`, and in 2026 two different players share that
+one, so grouping by name merged another player's 3 attempts into Jayden Daniels'
+line. Eleven season-name pairs collide among passers since 1999. Everything keys on
+`player_id` and only displays the name.
+
+**`dbt run` then `dbt test` became `dbt build`.** With separate steps, every model
+was rebuilt before any test ran, so a failing test reported bad data that the marts
+already contained. `dbt build` tests each model before its dependents, so a failure
+stops the bad data before it reaches the marts.
+
+**Model results depended on row order.** A player's team for the award model was the
+most common team in the player's games. For a traded player with equal games for two teams
+that's a tie, broken by whatever order Snowflake returned rows in — and Snowflake
+doesn't guarantee one. 22 of the 26 tied player-seasons got a different team between
+two loads of identical data, which moved OPOY log loss from 1.498 to 1.468. Ties now
+go to the team the player finished with, and a test shuffles the input to check it.
+
+**Schedules use a relocated team's code from that season** (`OAK`, `SD`, `STL`),
+while the facts back-apply the current code. Without mapping them, remaining-games
+counts for those teams came out as zero.
+
+## Early against late season
+
+**Early-season team EPA predicts late-season EPA, but weakly, and with strong
+regression to the mean.** Regressing each team-season's weeks 10+ EPA per play on
+its weeks 1–9 EPA per play (OLS, regular season, complete seasons 1999–2025):
+
+| | |
+|---|---|
+| n | 861 team-seasons |
+| Slope | 0.625 (95% CI 0.569–0.682) |
+| R² | 0.356 |
+| p-value | 3.7e-84 |
+
+The relationship is real — highly significant, with clean residual diagnostics. But
+R² = 0.356 means early-season EPA explains only about 36% of the variation in
+late-season EPA; the rest is injuries, schedule and noise.
+
+The slope matters more than the significance. If early performance carried forward
+one-for-one the slope would be 1.0. At 0.625, a team 0.10 EPA/play above average
+through week 9 projects only 0.063 above average afterwards — a little over 60% of a hot
+start is signal, the rest is noise. The confidence interval excludes 1.0.
+
+Recent seasons carry over less: on 2014–2025 alone the slope is 0.556 (0.465–0.646) and
+R² 0.277, over 384 team-seasons. The wider EPA spread in 1999–2000 isn't what raises the
+full figure; without those two seasons the slope is 0.634.
+
+The dashboard also includes a current-season team once it has 3 games past week 9; as
+of week 15 that gives n = 893 and slope 0.624. The 2014–2025 figures moved slightly from
+September (slope 0.548) with the same row counts, which points to nflverse revising
+historical play values; the ingest overwrites, so the old values weren't kept to confirm
+it.
+
+## Known limitations in full
+
+**Receiving yards on multi-lateral plays.** Play-by-play names only the last lateral
+receiver, so on plays with two or more laterals the middle player's yards can't be
+credited; they appear only in the play description (for example Landry to Mayfield to
+Hunt, 2021 week 1: Mayfield's 11 yards). Of the 93 player-season-types that don't match
+nflverse's player stats, 91 differ only in receiving yards, by 539 yards in total: 90 in
+games with such a play, and one 12-yard disagreement between nflverse's two sources. The
+other two are one 2004 play, New Orleans at Dallas in week 14, where a receiver threw a
+second, illegal pass and play-by-play credits that receiver with the quarterback's 14 yards.
+
+**Older seasons hold less.** Air yards, pass direction and CPOE don't exist before 2006,
+and win probability is less reliable in 1999–2000. From 2018, 9–14% of incompletions
+name no receiver, which lifts catch rates a little.
+[coverage.md](coverage.md) has the detail.
+
+**Jersey numbers come from the season roster, which can disagree with the games.** 226 of
+16,093 offensive player-seasons show no number, nearly all because the roster's final team isn't
+the team the player last played for (released and signed elsewhere without appearing).
+The header leaves the number out rather than show the other team's.
+
+**A weekly run doesn't see revisions to older seasons.** It reloads only the current and
+previous ones, so a correction nflverse makes further back waits for a full refresh,
+which nothing schedules.
+
+**`dbt build` protects only what is downstream of a failed test.** The model whose
+test fails has already been rebuilt by the time its test runs, so it holds the bad
+data; only its dependents are spared. A write-audit-publish pattern — build into a
+staging schema, test there, then swap — would protect the failing model too.
+
+**Tackles and long careers can differ from other sites.** Tackles are counted by each stadium's
+crew and re-scored during the week. Of the longest passing, rushing and receiving careers since
+1999, 63–74% match Pro Football Reference exactly. Before 2012 a
+defender's games are the ones with a recorded stat, because there are no snap counts to show
+the others.
+
+**The Back button doesn't undo a filter.** Pressing it after changing an input changes the
+address but not the page: Streamlit doesn't rerun for that. Back from another page works.
+
+**Expected games don't know about injuries.** They are judged from games already missed, so a
+player on injured reserve and one due back next week look alike. Quarterback totals run a
+little low (28 yards on average). The per-game figures leave out players who never played
+again, and the award models still assume every remaining game is played.
+
+**The game model knows only results, EPA, home field and rest.** Injuries, the starting quarterback
+and the weather aren't in it, and the closing betting line was better in all ten test seasons.
+
+**The defensive award model picks fewer winners than ranking by sacks**, 2 of 12 against 5 for
+Defensive Player of the Year and 3 against 4 for the rookie, and it missed all five cornerbacks who
+won ([results](model-spec-defence-v1.md#results-one-run-2026-12-27)).
+
+**The offensive award models rest on 27 seasons, scored on 12, and on winners only.** One race moves
+the accuracy figures a lot, and without vote shares the model can't tell a landslide from
+a near miss. Every version was compared on the same 12 races, so the figures are
+development scores and next season's are likely to be worse
+([why](projections.md#how-far-to-trust-these-numbers)). Receivers get no MVP estimate, because none
+has won since 1999. The second source for each 2014–2025 winner is a different Wikipedia article,
+because Pro-Football-Reference and FootballDB refused automated access; 1999–2013 winners were checked against ESPN, Yahoo Sports or Fox Sports lists.
+
+**The trigger is GitHub's cron, not a running Airflow scheduler.** GitHub Actions starts
+the workflow, which executes the DAG once with `airflow dags test`. There is no
+long-lived scheduler, so Airflow features that depend on one, such as the DAG's own
+`schedule`, sensors or a persistent run history, do not apply to the weekly run.
+Scheduled runs have started between 4.6 and 22.4 hours after the cron time; one fired on
+a Wednesday.
+
+**GitHub disables scheduled workflows after 60 days without repository activity.**
+This happened: the weekly run stopped after December 2, 2026 and missed three weeks
+until it was re-enabled.
+
+## Operating it
+
+### GitHub Actions
+
+`.github/workflows/weekly-pipeline.yml` runs the DAG every Tuesday at 13:00 UTC
+(`0 13 * * 2`), or on demand. It needs three repository secrets under
+**Settings → Secrets and variables → Actions**:
+
+- `SNOWFLAKE_ACCOUNT`
+- `SNOWFLAKE_USER`
+- `SNOWFLAKE_PRIVATE_KEY` — the full contents of the private key file
+
+The role, warehouse, database and both schemas are plain values in the workflow. The
+workflow's token is read-only except in the `publish` job, which gets `contents: write`
+to replace the files on the `data-latest` release and runs only if the pipeline job
+succeeded. To run it on demand:
+
+```bash
+gh workflow run weekly-pipeline.yml                        # as the schedule does
+gh workflow run weekly-pipeline.yml -f full_refresh=true   # every season since 1999
+```
+
+### Hosting the public dashboard
+
+On Streamlit Community Cloud: repository `ayushnair2/Gridiron-Warehouse`, branch `main`,
+main file `dashboard/public_app.py`, Python 3.13 under Advanced settings, and no
+secrets. Community Cloud uses `dashboard/requirements.txt` because it sits next to the
+entrypoint. The app downloads the startup files once per server process, the rest as
+pages need them, and checks for a new release every hour; Community Cloud puts an app to
+sleep after 12 hours without visitors.
+
+To undo a release, see [rollback.md](rollback.md).
