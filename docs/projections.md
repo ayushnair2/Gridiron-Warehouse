@@ -12,12 +12,11 @@ the other two, whose results are in their specifications.
 
 All read the `ANALYTICS` marts, are retrained on every weekly run, and publish to
 `NFL_ANALYTICS.PREDICTIONS`. The numbers are held-out results on data from 1999 through week 15 of
-2026, measured on December 24 and 27, 2026.
+2026, measured on December 24 and 27, 2026. Rebuilding everything in DuckDB on December 28 gave the same
+results.
 
-`proj-ridge-v3` keeps v2's per-game
-model and lets season totals allow for missed games
-([model-spec-games-played-v1.md](model-spec-games-played-v1.md)). The data
-went back from 2014 to 1999 with `proj-ridge-v2` and `award-logit-v3`; v4 then changed the MVP
+`proj-ridge-v3` keeps v2's per-game model and lets season totals allow for missed games
+([model-spec-games-played-v1.md](model-spec-games-played-v1.md)). The data went back from 2014 to 1999 with `proj-ridge-v2` and `award-logit-v3`; v4 then changed the MVP
 field and the penalty range. Each specification since then was committed before its one comparison run:
 [model-spec-v3.md](model-spec-v3.md) and [model-spec-v4.md](model-spec-v4.md).
 
@@ -229,8 +228,8 @@ proper distribution over its field.
 
 **How leakage is prevented.** Each season is scored by a model fitted on the other 26, later seasons
 included, so it never sees the race it scores but does see how voters behaved afterwards. The penalty
-strength is picked by the same leave-one-season-out procedure inside those 26. Only 2014–2025 are scored, the seasons the previous version was reported on;
-earlier ones are training data. For races in progress, the projected totals come from
+strength is picked by the same leave-one-season-out procedure inside those 26. Only 2014–2025 are
+scored, the seasons the previous version was reported on; earlier ones are training data. For races in progress, the projected totals come from
 projection models trained only on earlier seasons, and the award model is the one that
 never saw that season's winner.
 
@@ -389,19 +388,20 @@ resolved by position and team.
 
 **8. What was the hardest bug?**
 The award results changed between two runs on identical data. A traded player with
-equal games for two teams was assigned whichever team came first in Snowflake's
-result, and Snowflake doesn't guarantee row order — 22 of 26 such players flipped,
+equal games for two teams was assigned whichever team came first in the warehouse's
+result (Snowflake at the time), and a database doesn't guarantee row order — 22 of 26 such players flipped,
 which moved OPOY log loss from 1.498 to 1.468. Ties now go to the team the player
 finished with, and a test shuffles the input to prove the result doesn't change.
 
 **9. How does a rerun avoid duplicating predictions?**
 Each run replaces the snapshot for its season and as-of week, whatever model version
-wrote the old rows. Rows go to temporary tables first — `write_pandas` issues DDL, and
-DDL in Snowflake commits any open transaction — then one transaction deletes the week's
+wrote the old rows. Rows go to staging tables first, because creating a table is DDL and
+DDL in Snowflake commits any open transaction. Then one transaction deletes the week's
 old rows from every table and inserts the new ones, so a failure keeps the old
 snapshot whole. (Game estimates have their own week, which runs on through the playoffs, so they are
-written the same way in a second transaction.) The key used to include the model version; when the award model moved
-to v2, the next run added v2 rows beside v1's for the same week instead of replacing
+written the same way in a second transaction.) The weekly warehouse starts empty, so earlier weeks are first
+loaded back from the published release. The key used to include the model version; when the award model
+moved to v2, the next run added v2 rows beside v1's for the same week instead of replacing
 them (347 v1 and 223 v2 award rows for 2026 week 15). Tests on a SQLite-backed fake
 check both cases: a new version replaces the week and leaves other weeks alone, and a
 failure on the second table's insert leaves every table's old rows in place. When a version
@@ -410,8 +410,7 @@ DDL commits; older rows read null there.
 
 **10. What would you improve first?**
 Injury information for expected games: today's model only sees that a player has been missing,
-not why. It needs a source that records when each report came out. Then vote shares for the award labels if a licensed source were
-available, because winners-only labels throw away most of the information in a race.
-After that, write-audit-publish for the dbt layer: the ingest already checks its data in
-staging tables and publishes in one transaction, but a mart whose own test fails has
-already been rebuilt.
+not why. It needs a source that records when each report came out. Then vote shares for the award
+labels if a licensed source were available, because winners-only labels throw away most of the
+information in a race. After that, scoring the award models on 2026 and later seasons without
+changing them, which is the only test that no version has been designed around.
