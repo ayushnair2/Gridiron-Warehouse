@@ -1036,5 +1036,13 @@ jobs and can't be cancelled; it is harmless.)
 - main is merged in. 177 dbt steps pass; every model result equals the Snowflake dev run; the punter, returner,
   award, projection and game tables are identical to ~/Desktop/gridiron-backup/snowflake-dev-2026-12-27, bar the touchdown
   floor changed on purpose afterwards. The local warehouse for this branch: `DUCKDB_PATH`, any copy.
-- **Next steps:** the five things left under "Paused" above (3: next-punters fixes, 4: next-docs README, 5: fan findings, 6:
-  the number check of 25 random pages), then audit round 2.
+- **Audit round 1, numbers:** 10,786 values on 25 random pages and the main boards compared with nflverse's own files.
+  One bug, **live on main too**: ranks on the player page's Usage tab were nearly all "1st", because shares were rounded to
+  whole numbers before ranking. Fixed here with a test, and the auditor's 10 wrong cases now match. Also fixed: win percentages
+  round halves up as the NFL does, the page says which games count, the game-winner definition is honest.
+- README is 255 lines (from 768), with the detail in docs/engineering.md and docs/dashboard.md; the walkthrough is corrected
+  and covers the move to DuckDB.
+- **Still open from round 1:** next-punters (search for punters and returners, the Back button on nine pages, Compare,
+  nicknames); offence leader lists give tied players separate places; "in a playoff game" is read as career totals.
+- **Next steps:** merge next-punters, run the pipeline job on GitHub's runner without publishing (the image is new),
+  then audit round 2.
