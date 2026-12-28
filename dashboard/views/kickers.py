@@ -65,7 +65,7 @@ def distances(row: pd.Series, ref: pd.DataFrame, league: pd.DataFrame) -> None:
                     "rank": "few kicks" if 0 < row[b] < defence.least(stat) else
                     defence.rank_text(row, stat, ref, "K").split(" kickers")[0] or "–"})
     specialists.beside_league(out, "Distance", "Made", defence.aligned)
-    ui.note(f"League = every kick tried in {season}. Vs league is in percentage points. Few kicks = under {MINIMUMS}: too few to "
+    ui.note(f"League = every kick tried in {season}. Vs league is in percentage points. Few kicks = under {MINIMUMS}, or under {defence.least(S['pat_pct'])} extra points: too few to "
             "rank, and one kick moves the number a lot.")
 
 

@@ -71,7 +71,7 @@ TERMS = {
     "fg_long": "Longest field goal made, in yards.",
     "pat": "Extra points: the one-point kick after a touchdown. The NFL moved it back to 33 yards in 2015, so it is "
            "missed more often since.",
-    "winning_fg": "Game-winning field goals, as nflverse marks them: kicks that decided the game at the end.",
+    "winning_fg": "Game-winning field goals, as nflverse marks them. It misses about one in seven late kicks that turned out to win the game.",
     "punt_avg": "Punt average: how far punts travel from the line of scrimmage, before any return. Blocked punts are left out, as in "
                 "the league's own figure.",
     "net_avg": "Net punt average: punt yards minus the return, and minus 20 yards for a touchback, for each punt. Blocked punts count "

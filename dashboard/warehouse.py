@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -441,8 +442,10 @@ def returner_seasons() -> pd.DataFrame:
 
 
 def team_seasons() -> pd.DataFrame:
-    """Records and playoff results per team and season."""
-    return _optional("team_seasons")
+    """Records and playoff results per team and season. Win % to three places with halves up, as the NFL
+    prints it: Python's own formatting makes 9-7 (.5625) .562."""
+    t = _optional("team_seasons")
+    return t if t.empty else t.assign(win_pct=np.floor(t["win_pct"].astype(float) * 1000 + 0.5) / 1000)
 
 
 def award_winners() -> pd.DataFrame:

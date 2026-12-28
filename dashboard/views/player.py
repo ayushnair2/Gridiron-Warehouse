@@ -88,7 +88,8 @@ ui.stat_tiles([t[:3] for t in metrics.season_tiles(row, group, ref)])
 if group and not ref.empty:
     ui.note(f"Ranks are among the {len(ref)} [[qualified]] {metrics.GROUP_NAMES[group]} in {season} "
             f"({metrics.qualifier_text(group)}, the NFL standard)."
-            + ("" if row["qualified"] else " This player is below that bar, so no ranks are shown."))
+            + ("" if row["qualified"] else " This player is below that bar, so no ranks are shown.")
+            + " Games are the ones with a dropback, carry or target.")
 
 log = game_log(pid, season)
 
@@ -221,7 +222,7 @@ def usage(_):
         def tile(label, column, fmt, sub):
             if pd.isna(r[column]):
                 return label, "–", "not recorded before 2006"
-            return label, format(r[column], fmt), metrics.rank_text(r, column, peers, group) or sub
+            return label, format(r[column], fmt), metrics.rank_text(r, column, peers, group, fmt=fmt) or sub
         ui.stat_tiles([
             tile("Target share", "target_share", ".1%", f"{n(r['targets'])} of {n(r['team_targets'])}"),
             tile("Air-yards share", "air_yards_share", ".1%", "of the team's air yards"),

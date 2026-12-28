@@ -370,7 +370,7 @@ def _compare(a: dict, w, t: str) -> Built:
         code = teams.code(r["teams"], int(r["season"]))
         return Card(r["player_name"], f"{code} · {r['season']}", tuple(
             Figure(COMPARE_NAMES.get(label, label), say(r[c], fmt),
-                   "" if c == "games" else metrics.rank_text(r, c, refs[r["season"]], pos, up).removesuffix(f" {metrics.GROUP_NAMES[pos]}"),
+                   "" if c == "games" else metrics.rank_text(r, c, refs[r["season"]], pos, up, fmt=fmt).removesuffix(f" {metrics.GROUP_NAMES[pos]}"),
                    None if pd.isna(r[c]) else float(r[c]), neutral=c == "games") for c, label, fmt, up in spec),
             teams.color(r["last_team"], True), _jersey(r["jersey_number"]))
     title = " vs ".join(names[k] for k in keys)

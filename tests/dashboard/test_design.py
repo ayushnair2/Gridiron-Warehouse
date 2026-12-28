@@ -234,7 +234,11 @@ def test_places_are_given_by_the_printed_value():
     s = teamstats.team_seasons(g).set_index("team")
     assert s["net_rank"].to_dict() == {"AA": 1, "BB": 1, "CC": 3}  # both print +0.100
     ref = pd.DataFrame({"total_epa": [50.04, 50.01, 40.0], "qualified": True})
-    assert [metrics.rank_text(r, "total_epa", ref, "QB") for _, r in ref.iterrows()] == ["1st of 3 QBs", "1st of 3 QBs", "3rd of 3 QBs"]
+    assert [metrics.rank_text(r, "total_epa", ref, "QB", fmt=".1f") for _, r in ref.iterrows()] == ["1st of 3 QBs", "1st of 3 QBs", "3rd of 3 QBs"]
+    # a share prints three digits: rounded to whole numbers, everybody was 1st
+    ref = pd.DataFrame({"target_share": [0.2151, 0.2149, 0.170, 0.310], "qualified": True})
+    assert [metrics.rank_text(r, "target_share", ref, "WR", fmt=".1%") for _, r in ref.iterrows()] == [
+        "2nd of 4 WRs", "2nd of 4 WRs", "4th of 4 WRs", "1st of 4 WRs"]
 
 
 def test_a_player_page_has_a_heading_a_screen_reader_can_find(monkeypatch):

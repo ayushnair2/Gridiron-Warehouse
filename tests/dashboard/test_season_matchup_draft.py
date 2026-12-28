@@ -390,3 +390,10 @@ def test_pages_read_the_same_from_the_snapshot(run_app, published, page, params)
     def body(words):
         return words[:words.find("Words with a dotted underline")], words[words.find("Source on GitHub"):]
     assert body(_words(at)) == body(live)
+
+
+def test_win_percentages_round_as_the_nfl_prints_them(run_app, monkeypatch):
+    run_app("views/season.py")
+    import warehouse
+    monkeypatch.setattr(warehouse, "_optional", lambda name: pd.DataFrame({"win_pct": [9 / 16, 5 / 16, 7 / 16, 8 / 17, 1.0]}))
+    assert [f"{v:.3f}" for v in warehouse.team_seasons()["win_pct"]] == ["0.563", "0.313", "0.438", "0.471", "1.000"]
