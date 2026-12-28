@@ -182,7 +182,7 @@ with boxes[0]:
             "**Winners only:** no reachable source had full voting results, so the model can't tell a landslide from a "
             "near miss. "
             + ("**Pace is crude:** it assumes every player keeps the same rate and misses no more games, so early in a season one big game "
-               "goes a long way." if defence else "**No missed games:** projected totals assume every remaining game is played."))
+               "goes a long way." if defence else "**No missed games:** projected totals here assume every remaining game is played, so they run higher than on the [Projections](projections) page."))
 if missed:
     with boxes[1]:
         ui.section("Known miss")

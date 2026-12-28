@@ -775,3 +775,20 @@ def test_what_fans_call_a_team_and_a_kick():
         assert ask(f"{short} 2024").interpretation[0].startswith(f"Team season · {name}")
     assert ask("xp% 2024").headline == ask("extra point percentage 2024").headline
     assert ask("xp% 2024").kind not in ("unsupported", "unknown_name")
+
+
+def test_one_game_in_the_playoffs_is_a_game_and_not_a_playoff_career():
+    a = ask("most rushing yards in a playoff game since 1999")
+    assert (a.query.level, a.query.season_type) == ("game", "POST")
+    assert (ask("most rushing yards in the playoffs").query.level, ask("most rushing yards in a game").query.season_type) == ("career", "REG")
+
+
+def test_punts_inside_the_20_are_punts_and_not_the_red_zone():
+    a = ask("most punts inside the 20 in 2026")
+    assert a.kind == "specialists" and "punts inside the 20" in a.headline
+
+
+def test_defenders_ranked_in_different_groups_say_so_and_offer_each_ones_season():
+    a = ask("sam corners vs t.j. watt 2021")
+    assert a.kind == "unsupported" and "ranked apart" in a.headline and "QBs" not in a.headline
+    assert [q for q, _ in a.readings] == ["sam corners 2021", "t.j. watt 2021"]

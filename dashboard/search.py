@@ -289,7 +289,7 @@ SPECIALIST_STATS = {p: (side, key) for side, stats in {
         "punts": ("punts", "punt", "punted"), "fair_catches": ("fair catches forced", "fair catches"), "punt_yards": ("punt yards", "punting yards"),
         "punt_avg": ("punt average", "punting average", "yards per punt", "gross punting average", "gross average"),
         "net_avg": ("net punting average", "net punt average", "net average", "net punting", "net yards per punt"),
-        "inside_20": ("punts inside the 20", "punts inside 20", "inside the 20 punts"), "punt_long": ("longest punt", "longest punts"),
+        "inside_20": ("punts inside the 20", "punts inside 20", "inside the 20 punts", "inside20 punts"), "punt_long": ("longest punt", "longest punts"),
         "touchbacks": ("punt touchbacks", "touchbacks"), "punts_blocked": ("punts blocked", "blocked punts")},
     "return": {f"{kind}_{key}": tuple(f"{w} {p}" for w in words for p in phrases)
                for kind, words in (("punt", ("punt",)), ("kickoff", ("kickoff", "kick"))) for key, phrases in {
@@ -370,7 +370,7 @@ LONG_KICK = re.compile(rf"\b(?:(?:{_BEFORE})\s+)?(?P<n>\d\d) (?:(?P<mid>plus) )?
 NONE_OF = re.compile(rf"\b(?:no|zero|without)(?: (?:any|a|an|throwing|taking|scoring|making|allowing|recording))* (?={_UNIT}\b)")
 NEGATIONS = {"no", "not", "non", "without", "never", "except", "excluding", "neither", "nor", "didnt", "doesnt", "dont", "isnt", "wasnt",
              "werent", "hasnt", "havent", "hadnt", "arent", "cant", "wont"}
-LEVELS = {"game": re.compile(r"\b(?:in|during) (?:a|one|1)(?: single)?(?: playoff| postseason)? game\b|\bsingle games?\b|\b(?:one|1) game\b"),
+LEVELS = {"game": re.compile(r"\b(?:in|during) (?:a|one|1)(?: single)? game\b|\bsingle games?\b|\b(?:one|1) game\b"),
           "season": re.compile(r"\b(?:in|during) (?:a|one|1)(?: single)? (?:season|year)\b|\bsingle seasons?\b|\b(?:one|1) season\b"),
           "career": re.compile(r"\bcareers?\b")}
 EVER = re.compile(r"\b(?:of all time|all time|ever|in (?:nfl |league )?history)\b")
@@ -894,6 +894,7 @@ def _parse(question: str, ctx: Context) -> Answer:
         text += " season"  # a year alone asks how that season went
     if not re.search(r"[a-z]", text):
         return _unsupported("I couldn't find any words to work with.")
+    text = re.sub(r"\bpunts? inside (?:the )?20\b", "inside20 punts", text)  # or "inside the 20" reads as the red zone
     text = whole = re.sub(r"\btop ten\b", "top 10", text)
     notes: list[str] = []
     no = _negation(text, ctx)
@@ -1407,10 +1408,11 @@ def _finder_question(text: str, ctx: Context) -> Answer | None:
     work = work if not m else f"{work[:m.start()]} top {work[m.end():]}"
     counted, work = _take(work, [p for p in SPECIALIST_STATS if p[0].isdigit()], ctx)  # "50 yard field goals" is a stat, not a filter
     limits, work = _thresholds(work)
+    playoffs, work = _take(work, PLAYOFFS, ctx)  # first: "in a playoff game" is one game, in the playoffs
+    work = " ".join(work.split())
     level = next((k for k, p in LEVELS.items() if p.search(work)), None)
     if level:
         work = LEVELS[level].sub(" ", work)
-    playoffs, work = _take(work, PLAYOFFS, ctx)
     span, err, work = _find_span(work, ctx, notes)
     alone = {*FINDER_ONLY, *FINDER_RETURNS, "longest field goal", "longest field goals", "longest kick", "longest punt", "longest punts"}
     special = [p for p in _take(work, [*alone, *SPECIALIST_STATS], ctx)[0] if p in alone]  # not the "return yards" in "punt return yards"
@@ -1781,7 +1783,13 @@ def _specialists_compared(parts: list[str], season: int | None, ctx: Context, no
         rows.append(r if season is None else r[r["season"] == season])
     groups = set.intersection(*(set(r["group"]) for r in rows))
     if not groups:
-        return None
+        if any(r.empty for r in rows):
+            return None
+        last = [r.sort_values("season").iloc[-1] for r in rows]
+        listed = " and ".join(f"{x['player_name']} with the {defence.GROUP_NAMES[x['group']]}" for x in last)
+        return _unsupported(f"{listed} in {last[0]['season'] if season else 'their latest seasons'}: each group is ranked apart, so they can't "
+                            "go side by side. Here is each one's season.", notes,
+                            [(f"{x['player_name']} {x['season']}".lower(), f"{x['player_name']}, {x['season']}") for x in last])
     # the group each was in most recently, where they share one
     group = max(groups, key=lambda g: min(int(r.loc[r["group"] == g, "season"].max()) for r in rows))
     last = [r[r["group"] == group].sort_values("season").iloc[-1] for r in rows]

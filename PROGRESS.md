@@ -1047,8 +1047,11 @@ jobs and can't be cancelled; it is harmless.)
   "will the chiefs win", compares defenders, and refuses rather than answer about another stat.
 - **The whole branch on GitHub's free runner, without publishing** (run 52381513196): 177 of 177 dbt steps, all models, five
   graphics, 148 files, 7 min 43 s, 6.0 GB.
-- **Known gaps:** offence leader lists give tied players separate places; "in a playoff game" is read as career totals; the
-  longest single return isn't in the data; "will mahomes win mvp" answers with past wins; week 1 estimates aren't shown before
-  a season's first game.
-- **Next steps:** audit round 2 is under way: a new random sample and what round 1 skipped (awards, projections, game
-  estimates, Studio graphics), and a code review for simplicity.
+- **Audit round 2, numbers:** 13,618 values on 25 new pages, all five award races, all 298 projections, all 17 game
+  estimates, the five graphics of the week and eight Studio graphics. **No wrong figure on a sampled page.** Three Search
+  misreadings found and fixed with tests ("in a playoff game", "punts inside the 20", defenders from different groups);
+  rows that print the same value now share a place.
+- **Known gaps:** the longest single return isn't in the data; "will mahomes win mvp" answers with past wins; week 1
+  estimates aren't shown before a season's first game; a returner's address can keep the other kind of return; three Detroit
+  totals this season are 3 to 9 yards off because one play had several laterals (documented).
+- **Next step:** take in the code review (bugs, and two simplifications as patches), then audit round 3.
