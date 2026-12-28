@@ -370,7 +370,7 @@ LONG_KICK = re.compile(rf"\b(?:(?:{_BEFORE})\s+)?(?P<n>\d\d) (?:(?P<mid>plus) )?
 NONE_OF = re.compile(rf"\b(?:no|zero|without)(?: (?:any|a|an|throwing|taking|scoring|making|allowing|recording))* (?={_UNIT}\b)")
 NEGATIONS = {"no", "not", "non", "without", "never", "except", "excluding", "neither", "nor", "didnt", "doesnt", "dont", "isnt", "wasnt",
              "werent", "hasnt", "havent", "hadnt", "arent", "cant", "wont"}
-LEVELS = {"game": re.compile(r"\b(?:in|during) (?:a|one|1)(?: single)? game\b|\bsingle games?\b|\b(?:one|1) game\b"),
+LEVELS = {"game": re.compile(r"\b(?:in|during) (?:a|one|1)(?: single)?(?: playoff| postseason)? game\b|\bsingle games?\b|\b(?:one|1) game\b"),
           "season": re.compile(r"\b(?:in|during) (?:a|one|1)(?: single)? (?:season|year)\b|\bsingle seasons?\b|\b(?:one|1) season\b"),
           "career": re.compile(r"\bcareers?\b")}
 EVER = re.compile(r"\b(?:of all time|all time|ever|in (?:nfl |league )?history)\b")

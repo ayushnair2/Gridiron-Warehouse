@@ -89,7 +89,7 @@ with left:
                     continue
                 ui.table(top, [Col("player_name", "Player", left=True), Col("teams", "Team", left=True, kind="dim"),
                                Col("games", "G", ".0f", kind="dim"), Col(key, "Total", fmt)],
-                         rank=True, links=player_links(top.index), swatches=swatches(top), phone_rows=5)
+                         rank=key, links=player_links(top.index), swatches=swatches(top), phone_rows=5)
     if not races.empty:
         for box, (award, name) in zip(st.columns(2), [("OPOY", "Offensive player"), ("OROY", "Offensive rookie")]):
             with box:
@@ -106,7 +106,7 @@ with right:
     ui.table(t, [Col("team", "Team", left=True), Col("off_epa_play", "Off", "+.3f", term="epa_play"),
                  Col("def_epa_play", "Def", "+.3f", term="epa_defence"), Col("net_epa_play", "Net", "+.3f", kind="sign"),
                  Col("net_epa_play", "", kind="div")],
-             rank=True, links=pd.Series({c: ui.link("teams", team=c, season=season) for c in t.index}),
+             rank="net_epa_play", links=pd.Series({c: ui.link("teams", team=c, season=season) for c in t.index}),
              swatches=pd.Series({c: ui.team_swatch(c, info) for c in t.index}), phone_rows=10)
     ui.note("Def is what opponents gained per play, so lower is better. Net = off minus def.")
 

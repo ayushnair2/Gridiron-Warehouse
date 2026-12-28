@@ -234,7 +234,7 @@ if not team:
                  Col("over_pick", "", kind="div", phone=True), Col("over", "Vs expected", signed), Col("value", "Career value", ",.0f"),
                  Col("expected", "Expected", ",.0f"), Col("picks", "Picks", ".0f", kind="dim"), Col("never", "Never played", ".0f", kind="dim"),
                  Col("best", "Best pick", left=True)],
-             rank=True, swatches=swatches,
+             rank="over_pick", swatches=swatches,
              links=pd.Series({c: ui.link("draft", team=c, **{"from": first, "to": last}) for c in t.index}))
 else:
     old = sorted({teams_in(y)["team_name"][team] for y in range(first, last + 1)} - {info.at[team, "team_name"]})

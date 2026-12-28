@@ -48,8 +48,7 @@ weight.
   shared by several players narrows only by what the question states (season, team, position word); in a compare, it
   resolves only if exactly one of them qualified at the compared position that season, so
   "Allen vs Mahomes 2025" answers Josh Allen and "Allen vs Kelce 2023" lists the options.
-  A misspelled name gets suggestions rather than an answer. It doesn't answer questions about
-  punters or returners yet; the Stat Finder does.
+  A misspelled name gets suggestions rather than an answer.
 - **Stat Finder and Records:** build a question over every game, season or career since 1999
   ("QB games with 300+ pass yards and 3+ pass TDs since 2010"), with up to six filters, any
   sort and a link that holds it all. Records lists the leaders, labelled "since 1999" because

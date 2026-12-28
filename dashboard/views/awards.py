@@ -131,7 +131,7 @@ with left:
                     Col("DEFENSIVE_TDS", "Pace TD", ".1f")] if defence else
                    [Col("EPA", "Proj. EPA", ".1f"), Col("YARDS", "Proj. yds", ",.0f"), Col("TDS", "Proj. TD", ".1f")]),
                  Col("WIN_PCT", "Team win %", ".0%")],
-             rank=True, links=pd.Series({pid: player(pid) for pid in t.index}),
+             rank="PROB", links=pd.Series({pid: player(pid) for pid in t.index}),
              swatches=pd.Series({pid: ui.team_swatch(c, info) for pid, c in t["TEAM"].items()}))
     if defence:
         ui.note("**The average candidate** is this season's in the same position group (line, linebackers, backs) for the six stats: "

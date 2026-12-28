@@ -52,7 +52,7 @@ else:
              + ([Col("CPOE", "CPOE approx.", "+.2f", kind="sign", term="cpoe")] if has_cpoe else [])
              + [Col("COMPLETION_PCT", "Completion %", ".1f"), Col("ATTEMPTS", "Attempts", ",.0f", kind="dim"),
                 Col("DROPBACKS", "Dropbacks", ",.0f", kind="dim"), Col("GAMES", "G", ".0f", kind="dim")],
-             rank=True, links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in q.index}),
+             rank="EPA_PER_DROPBACK", links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in q.index}),
              swatches=pd.Series({pid: ui.team_swatch(t, info) for pid, t in q["MAIN_TEAM"].items()}))
 ui.note(f"Qualifier: 14 attempts per team game (NFL standard): {bar}."
         + (" CPOE is approximate: it averages each game's figure, weighted by attempts. Above zero means more "

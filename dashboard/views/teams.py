@@ -130,7 +130,7 @@ if team is None:
                  Col("def_epa_play", "Def EPA/play allowed", "+.3f"), Col("def_rank", "Def rank", ".0f", kind="dim"),
                  Col("off_success", "Off success", ".1%"), Col("def_success", "Def success allowed", ".1%"),
                  Col("g", "G", kind="dim")],
-             rank=True,
+             rank="net_epa_play",
              links=pd.Series({t: ui.link("teams", team=t, season=season) for t in r.index}),
              swatches=pd.Series({t: ui.team_swatch(t, info) for t in r.index}))
     if short:
@@ -218,7 +218,7 @@ with right:
                      Col("epa_per_play", "EPA/play", "+.3f", phone=True), Col("passing_yards", "Pass yds", ",.0f"),
                      Col("rushing_yards", "Rush yds", ",.0f"), Col("receiving_yards", "Rec yds", ",.0f"),
                      Col("total_tds", "TD", ".0f")],
-                 rank=True,
+                 rank="total_epa",
                  links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in p.index}))
         ui.note("Players are listed under the team they played most for. Plays = dropbacks, carries and targets.")
 

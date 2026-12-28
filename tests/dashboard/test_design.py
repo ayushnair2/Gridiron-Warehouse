@@ -244,3 +244,13 @@ def test_places_are_given_by_the_printed_value():
 def test_a_player_page_has_a_heading_a_screen_reader_can_find(monkeypatch):
     html = _markup(monkeypatch, lambda: ui.player_header("Al <b>", 9, "KC", None, "QB"))
     assert '<div class="gw-name" role="heading" aria-level="1">Al &lt;b&gt;</div>' in html
+
+
+def test_rows_that_print_level_share_a_place(monkeypatch):
+    drawn = []
+    monkeypatch.setattr(ui, "_html", drawn.append)
+    df = pd.DataFrame({"name": list("abcd"), "ints": [20, 17, 17, 16], "rate": [0.1004, 0.1001, 0.09, 0.08]})
+    cols = [ui.Col("name", "Player", left=True), ui.Col("ints", "INT", ".0f"), ui.Col("rate", "Rate", ".3f")]
+    ui.table(df, cols, rank="ints")
+    ui.table(df, cols, rank="rate")
+    assert [re.findall(r'<td class="rk">(\d+)</td>', h) for h in drawn] == [["1", "2", "2", "4"], ["1", "1", "3", "4"]]

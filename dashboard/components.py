@@ -451,7 +451,7 @@ def _bar_cell(v: float, lo: float, hi: float) -> str:
 
 def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
           links: pd.Series | None = None, swatches: pd.Series | None = None,
-          highlight: pd.Series | None = None, rank: bool | pd.Series = False, bold: pd.DataFrame | None = None,
+          highlight: pd.Series | None = None, rank: str | pd.Series | None = None, bold: pd.DataFrame | None = None,
           phone_rows: int | None = None) -> None:
     """A dense HTML table, sorted by the caller.
 
@@ -463,10 +463,15 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
       prints the percentile beside the value
     - `swatches` (same index) holds pre-rendered team swatches for the first column
     - `phone_rows` is how many rows a phone shows before the tap
-    - `rank` numbers the rows; a Series (same index) gives the numbers, so ties can share one
+    - `rank` numbers the rows by the column it names, and rows that print the same value share a
+      place; a Series (same index) gives the numbers instead
     - `highlight` (same index) reverses a row; `bold` marks single cells
     """
-    ranks = rank if isinstance(rank, pd.Series) else pd.Series(range(1, len(df) + 1), index=df.index) if rank else None
+    ranks = rank
+    if isinstance(rank, str):
+        fmt = next(c.fmt for c in cols if c.key == rank and c.kind not in ("div", "bar"))
+        shown = [_fmt(v, fmt) for v in df[rank]]
+        ranks = pd.Series([shown.index(s) + 1 for s in shown], index=df.index)
     chosen = [i for i, c in enumerate(cols) if c.phone] or list(range(PHONE_COLUMNS))
     hidden = {i for i in range(1, len(cols)) if i not in chosen}
     if len(hidden) == 1:  # a button to reveal one column costs more than the column

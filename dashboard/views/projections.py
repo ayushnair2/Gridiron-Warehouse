@@ -103,7 +103,7 @@ ui.table(g, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "T
              *([Col("EXPECTED_GAMES", "Exp. games", ".1f")] if expects_games else []),
              *stat_cols("YARDS", "yds", ",.0f", ",.0f"), *stat_cols("TDS", "TD", ".1f", ".0f"),
              *stat_cols("EPA", "EPA", ".1f", ".1f")],
-         rank=True, links=links, swatches=swatches, phone_rows=20)
+         rank=f"PROJ_{stat}_TOTAL", links=links, swatches=swatches, phone_rows=20)
 absences = (" **Exp. games** is that number. The 80% range allows for playing more or fewer. For a player who has been out for weeks, playing little or no more is often the likeliest "
             "outcome, so the range can end at the projection itself." if expects_games else "")
 ui.note(ui.coverage_note() + absences + " G = games played, Left = games the team still has. The rate comes from a ridge regression; "

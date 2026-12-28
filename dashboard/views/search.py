@@ -317,7 +317,7 @@ def numbers() -> None:
         fu.table(a.query, fu.answer(a.query), n, teams())
         return
     ui.section(*SECTIONS.get(a.kind, (title or "Numbers", "")))
-    ui.table(t, cols, links=links, rank=t["rank"] if "rank" in t else a.kind in ("leaders", "team_rank", "similar"),
+    ui.table(t, cols, links=links, rank=t["rank"] if "rank" in t else {"similar": "distance"}.get(a.kind, a.ranked[1] if a.kind in ("leaders", "team_rank") else None),
              highlight=t["asked"] if "asked" in t else None)
     if a.kind == "compare":
         flipped = " Lower is better for [[INT %]] and [[Sack %]]." if a.links["pos"] == "QB" else ""
