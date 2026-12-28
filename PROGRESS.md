@@ -940,3 +940,22 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
   download of each of the eight templates. No errors, no sideways overflow. A new visitor's page takes
   about 5 s there, against 0.6 s from the same code on a laptop: most of it is the host's own start.
 - The link is at the top of the README and in the GitHub repo's website field.
+
+# feature/duckdb (2026-12-28): off Snowflake, for $0
+
+The Snowflake account is closed; nothing may connect to it. The last files it produced are in
+~/Desktop/gridiron-backup/release-2026-12-27 (production) and snowflake-dev-2026-12-27 (dev, with the features on
+feature/next), and the raw nflverse files of 24 December in nflverse-raw-2026-12-24.
+
+- `WAREHOUSE=duckdb|snowflake`, DuckDB by default, through ingest/db.py and dbt/gridiron/profiles.yml.
+- dbt core unchanged (1.12), dbt-duckdb 1.12.0. 148 nodes pass. Six models changed, in one or two lines each.
+- The weekly workflow builds everything from nflverse on the runner and needs no secrets. snapshot/history.py brings past
+  prediction snapshots back from the release, and the export publishes them all under history/.
+- Trial on GitHub's runner without publishing (run 52368864421): 4 min 47 s, peak 5.9 GB, 137 files.
+- Comparison with the last Snowflake release, on the same games: every key, row, integer, text and date matches
+  but for an updated injury report and two stadium roofs (nflverse). Decimals differ by rounding only: Snowflake divides
+  whole numbers to six places. 123 defenders' snap percentages print one point apart, at exact halves.
+- An independent review found an integer overflow on the QB page and nine smaller things; all fixed, each with a test.
+
+**Next step:** merge into main, enable the workflow, run it once, check the live site, delete the SNOWFLAKE_ secrets,
+then resume the paused list on feature/next (its PROGRESS.md section "Paused").

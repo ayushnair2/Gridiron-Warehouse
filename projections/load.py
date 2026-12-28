@@ -1,8 +1,8 @@
 """Read the inputs the models need. Nothing here transforms data beyond a SELECT.
 
 Two sources share one interface so the model code never knows which it got:
-Snowflake (the default) or a directory of parquet files written by `cache()`.
-Set PROJECTIONS_DATA_DIR to read from parquet instead of Snowflake.
+the warehouse (ingest/db.py, the default) or a directory of parquet files written by `cache()`.
+Set PROJECTIONS_DATA_DIR to read from parquet instead.
 """
 
 import os
@@ -93,11 +93,11 @@ def _schema() -> str:
     """The schema dbt built into (DBT_SCHEMA), so a dev build is read by the models too."""
     schema = os.environ.get("DBT_SCHEMA", "ANALYTICS")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", schema):
-        raise ValueError(f"DBT_SCHEMA must be an unquoted Snowflake identifier, got {schema!r}")
+        raise ValueError(f"DBT_SCHEMA must be an unquoted identifier, got {schema!r}")
     return schema
 
 
-def _read_snowflake(name: str) -> pd.DataFrame:
+def _read_warehouse(name: str) -> pd.DataFrame:
     conn = _connect()
     try:
         sql = TABLES[name].replace("NFL_ANALYTICS.ANALYTICS.", f"NFL_ANALYTICS.{_schema()}.")
@@ -122,7 +122,7 @@ def load(name: str, data_dir: str | None = None) -> pd.DataFrame:
     if data_dir:
         df = pd.read_parquet(Path(data_dir) / f"{name}.parquet")
     else:
-        df = _read_snowflake(name)
+        df = _read_warehouse(name)
     if name == "schedules":
         df["home_team"] = df["home_team"].replace(TEAM_CODE_MAP)
         df["away_team"] = df["away_team"].replace(TEAM_CODE_MAP)
@@ -136,8 +136,8 @@ def load_all(data_dir: str | None = None) -> dict[str, pd.DataFrame]:
 
 
 def cache(data_dir: str) -> None:
-    """Snapshot the Snowflake inputs to parquet for fast local iteration."""
+    """Snapshot the warehouse's inputs to parquet for fast local iteration."""
     out = Path(data_dir)
     out.mkdir(parents=True, exist_ok=True)
     for name in TABLES:
-        _read_snowflake(name).to_parquet(out / f"{name}.parquet", index=False)
+        _read_warehouse(name).to_parquet(out / f"{name}.parquet", index=False)

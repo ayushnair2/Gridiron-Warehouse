@@ -23,24 +23,24 @@ with plays as (
         first_down,
         epa,
         success,
-        object_construct(
-            'down', case when down between 1 and 4 then down::int::varchar end,
-            'distance', case
+        {{ key_values({
+            'down': "case when down between 1 and 4 then down::int::varchar end",
+            'distance': "case
                 when down is null then null
                 when ydstogo <= 3 then 'short'
                 when ydstogo <= 6 then 'medium'
                 else 'long'
-            end,
-            'red_zone', case when yardline_100 is null then null
-                when yardline_100 <= 20 then 'inside 20' else 'outside 20' end,
-            'quarter', case when qtr <= 4 then qtr::int::varchar when qtr > 4 then 'OT' end,
-            'score', case
+            end",
+            'red_zone': "case when yardline_100 is null then null
+                when yardline_100 <= 20 then 'inside 20' else 'outside 20' end",
+            'quarter': "case when qtr <= 4 then qtr::int::varchar when qtr > 4 then 'OT' end",
+            'score': "case
                 when score_differential is null then null
                 when abs(score_differential) <= 8 then 'within 8'
                 when score_differential > 8 then 'ahead by 9+'
                 else 'behind by 9+'
-            end
-        ) as situations
+            end",
+        }) }} as situations
     from {{ ref('stg_pbp') }}
     where season_type = 'REG'
       and play_type in ('pass', 'run')
@@ -81,7 +81,7 @@ listed as (
 
 by_situation as (
 
-    -- object_construct leaves out null values, so a play counts only where the
+    -- key_values leaves out null values, so a play counts only where the
     -- situation is known
     select
         entity, role, entity_id, season,
@@ -93,7 +93,7 @@ by_situation as (
             else s.value::varchar
         end as value,
         listed.*exclude (entity, role, entity_id, season, situations)
-    from listed, lateral flatten(input => situations) s
+    from listed {{ each_key_value('situations', 's') }}
 
 )
 

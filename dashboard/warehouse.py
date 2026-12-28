@@ -1,6 +1,6 @@
-"""Data for every page, from Snowflake or from the weekly snapshot.
+"""Data for every page, from the warehouse or from the weekly snapshot.
 
-GRIDIRON_DATA_SOURCE picks the source: `snowflake` (the default, for local use) runs
+GRIDIRON_DATA_SOURCE picks the source: `warehouse` (the default, for local use) runs
 the queries in queries.py; `snapshot` reads the same queries' results from the parquet
 files the pipeline publishes, and never imports the connector or reads a secret.
 Either way a page gets the same frames, sliced the same way.
@@ -33,11 +33,11 @@ import teamstats
 pd.options.mode.copy_on_write = True
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("snowflake", "snapshot")
+SOURCES = ("warehouse", "snapshot")
 
 
 def _source() -> str:
-    s = os.environ.get("GRIDIRON_DATA_SOURCE", "snowflake").strip().lower()
+    s = os.environ.get("GRIDIRON_DATA_SOURCE", "warehouse").strip().lower()
     if s not in SOURCES:
         raise ValueError(f"GRIDIRON_DATA_SOURCE must be one of {SOURCES}, got {s!r}")
     return s
@@ -64,19 +64,19 @@ def _shared(df: pd.DataFrame) -> pd.DataFrame:
     return df.copy(deep=False)
 
 
-# --- snowflake ---------------------------------------------------------------------
+# --- warehouse ---------------------------------------------------------------------
 
 @st.cache_resource(show_spinner=False)
 def _connection():
-    """One key-pair connection per server process, shared by every session's queries."""
+    """One connection per server process, shared by every session's queries."""
     # imported here, not at module level, so snapshot mode never loads the connector
-    # or reads .env. ingest/ is a plain directory: reuse its key-pair connect()
+    # or reads .env. ingest/ is a plain directory: reuse its connect()
     sys.path.append(str(REPO_ROOT / "ingest"))
     from dotenv import load_dotenv
     # db.py's own load_dotenv() resolves against the working directory; load the repo .env
     load_dotenv(REPO_ROOT / ".env")
     from db import connect
-    return connect()
+    return connect(read_only=True)
 
 
 def _should_reconnect(conn, err: Exception) -> bool:
@@ -223,7 +223,7 @@ def _from_snapshot(key: str, whole: str, only: tuple[str, str] | None = None) ->
 
 def data_version() -> str:
     """Changes when the data does: the cache key for frames derived from a dataset."""
-    if SOURCE == "snowflake":
+    if SOURCE == "warehouse":
         return ""
     m = snapshot_status().manifest
     return m["exported_at"] if m else ""
@@ -235,7 +235,7 @@ def dataset(name: str, season: int | None = None) -> pd.DataFrame | None:
     None means "not published": a predictions table never written, or a dataset newer
     than the snapshot being served. Pages say so rather than failing.
     """
-    if SOURCE == "snowflake":
+    if SOURCE == "warehouse":
         sql = queries.DATASETS[name] if season is None else queries.season_sql(name, season)
         try:
             return query(sql)
@@ -505,7 +505,7 @@ def last_updated() -> pd.Timestamp | None:
     if d.empty:
         return None
     ts = pd.Timestamp(d["last_altered"].max())
-    # LAST_ALTERED arrives in the Snowflake session's time zone; the pages print UTC
+    # LAST_ALTERED arrives in the session's time zone; the pages print UTC
     return ts.tz_convert("UTC") if ts.tzinfo else ts
 
 

@@ -39,7 +39,7 @@ ui.section("How it's built", "" if played.empty else
 ui.steps([
     ("Sources", "nflverse's public data: play-by-play and player stats since 1999, rosters, schedules, snap counts, coverage "
                 "stats, injuries and the draft."),
-    ("Ingest", "Python loads them into Snowflake. A weekly run reloads this season and last, checks the rows and columns, "
+    ("Ingest", "Python loads them into the warehouse: Snowflake until December 2026, DuckDB since. Each run checks the rows and columns, "
                "then swaps the data in one transaction, so a failed load changes nothing."),
     ("Layers", "dbt cleans each source in a staging view, then builds tables at one grain each, such as a row per player "
                "per game."),

@@ -18,6 +18,9 @@ dbt/
 ingest/
 projections/
 
+# the local warehouse and exports: mounted at runtime too
+data/
+
 # not used by any Airflow container
 dashboard/
 docs/

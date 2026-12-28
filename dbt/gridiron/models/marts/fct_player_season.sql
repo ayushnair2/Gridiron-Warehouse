@@ -40,7 +40,7 @@ teams as (
     select
         player_id,
         season,
-        listagg(team, '/') within group (order by first_week) as teams,
+        {{ list_in_order('team', 'first_week') }} as teams,
         -- main team (qualifiers, leaderboard): most games, a tie goes to the later team
         max_by(team, games * 100 + last_week) as team,
         -- where the player finished, for the header

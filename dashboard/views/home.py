@@ -24,7 +24,7 @@ season, week = teamstats.current_week(games)
 ui.page("NFL analytics since 1999",
         "Every offence, skill player and game, measured by how much each play helped a team score "
         "([[EPA]]). Ask a question, find a player, or start with the leaders below.",
-        "A portfolio project by Ayush Nair: nflverse play-by-play → Snowflake → dbt → this app. "
+        "A portfolio project by Ayush Nair: nflverse play-by-play → Snowflake, now DuckDB → dbt → this app. "
         f'<a href="methods" target="_self">How it\'s built</a> · <a href="{ui.REPO_URL}" target="_blank">Code</a><br>'
         f"Now showing: the <b>{season}</b> regular season through <b>{week_words()}</b>")
 

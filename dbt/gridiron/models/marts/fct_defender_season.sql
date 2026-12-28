@@ -21,7 +21,7 @@ teams as (
     select
         player_id,
         season,
-        listagg(team, '/') within group (order by first_week) as teams,
+        {{ list_in_order('team', 'first_week') }} as teams,
         -- the rule fct_player_season uses: most games, a tie goes to the later team
         max_by(team, games * 100 + last_week) as team,
         max_by(team, last_week) as last_team
@@ -66,7 +66,9 @@ totals as (
         sum(tds_allowed) as tds_allowed,
         sum(pressures) as pressures,
         sum(missed_tackles) as missed_tackles,
-        avg(snap_share) as snap_share
+        -- rounded: the last digits of an average depend on the order it was added up in, which
+        -- could print a share of exactly 91.5% as 91 one week and 92 the next
+        round(avg(snap_share), 6) as snap_share
     from games
     group by 1, 2
 
