@@ -5,7 +5,8 @@ them, so a new model version supersedes the old one instead of sitting beside it
 
   1. each table's rows go to a staging table first (that is DDL,
      and DDL in Snowflake commits any open transaction, so it must happen before 3)
-  2. each target table is created from its staging table's shape if it doesn't exist
+  2. each target table is created from its staging table's shape if it doesn't exist, and
+     gains any column the new rows have and it lacks (also DDL)
   3. one transaction deletes the week's old rows from every table and inserts the
      new ones; any failure rolls all of it back, so the old snapshot stays whole
 """
@@ -47,6 +48,21 @@ def _prepare(df: pd.DataFrame, season: int, as_of_week: int, model_version: str,
     return out.reset_index(drop=True)
 
 
+def _match_columns(cur, table: str) -> None:
+    """Published history sets a table's shape, so give it any column the new rows bring, and room for
+    fractions where it only had whole numbers: an insert would round them without a word."""
+    def columns(name):
+        cur.execute("select upper(column_name), data_type from information_schema.columns "
+                    f"where table_schema = '{SCHEMA}' and table_name = '{name}'")
+        return dict(cur.fetchall())
+    have = columns(table)
+    for name, kind in columns(f"{table}_STAGE").items():
+        if name not in have:
+            cur.execute(f"alter table {DATABASE}.{SCHEMA}.{table} add column {name} {kind}")
+        elif (have[name], kind) == ("BIGINT", "DOUBLE"):
+            cur.execute(f"alter table {DATABASE}.{SCHEMA}.{table} alter column {name} set data type double")
+
+
 def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: int,
               model_version: str) -> dict[str, int]:
     """Replace the (season, as_of_week) snapshot in every table, in one transaction."""
@@ -63,6 +79,7 @@ def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: in
     for table in staged:
         cur.execute(f"create table if not exists {DATABASE}.{SCHEMA}.{table} "
                     f"as select * from {DATABASE}.{SCHEMA}.{table}_STAGE where false")
+        _match_columns(cur, table)
 
     inserted = {}
     try:

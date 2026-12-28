@@ -54,11 +54,14 @@ last, so a failure leaves the release as it was. Running apps look for new data 
 an hour; rebooting the app from Streamlit's dashboard does it at once. When the cause
 is fixed, `gh workflow enable weekly-pipeline.yml`.
 
-## Snowflake
+## The warehouse
 
-Nothing needs undoing for the site, which never reads Snowflake. After a code revert the next
-weekly run rebuilds `ANALYTICS` with the old models. The tables the new code added (`SNAP_COUNTS`,
-`PFR_DEFENSE`, `INJURIES` and `DRAFT_PICKS` in `RAW`, and the marts built on them) stay behind
-unused. To undo a bad load, `RAW` tables can be read as they were with Snowflake Time Travel, for
-as long as the account keeps it (one day by default):
-`select * from NFL_ANALYTICS.RAW.<TABLE> at(timestamp => '<before the run>'::timestamp_tz)`.
+Nothing needs undoing. The weekly run builds it from nflverse in a DuckDB file on the runner and
+throws it away. The one thing carried over is the history of predictions, the `history/` files in the
+release. **Restoring an older release takes that history back to its date**, and the next runs then
+delete the newer files. So download the current release first, as above: its `history/` files can be
+published again with the older data. A copy from before 28 December 2026 has no history files, and
+its newest week then starts the history.
+
+If a publish dies halfway, the release may hold `manifest.next.json` and no `manifest.json`. The site
+keeps its last good copy, and the next weekly run repairs it. To repair it at once, run the failed job again.

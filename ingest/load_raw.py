@@ -7,7 +7,8 @@ coverage and pressure stats, injury reports, players and draft picks.
 A season finishes changing soon after it ends, so a weekly run downloads only the
 current and previous seasons. Any season a table is missing is added to that table's
 batch, which makes the first run a backfill with no special case. nflverse does revise old seasons
-occasionally; --full-refresh (or INGEST_FULL_REFRESH=true) picks those up.
+occasionally; --full-refresh picks those up.
+The scheduled run starts with an empty warehouse, so it loads every season anyway.
 
 Publishing is atomic across all the tables: the batch lands in staging tables, is
 checked, and then one transaction deletes each table's loaded seasons from RAW and inserts the
@@ -42,9 +43,9 @@ SCHEMA = _schema()
 # table -> the first season nflverse has it for, measured from the files (docs/datasets.md)
 SEASON_TABLES = {"PBP": 1999, "PLAYER_STATS": 1999, "ROSTERS": 1999, "SCHEDULES": 1999,
                  "SNAP_COUNTS": 2012, "PFR_DEFENSE": 2018, "INJURIES": 2009}
-# published some days after the games, so in week 1 the new season may not exist yet. RAW
-# then keeps what it has; every other season is still required
-LATE_TABLES = {"SNAP_COUNTS", "PFR_DEFENSE", "INJURIES"}
+# published some days after the games, so in the first weeks the new season may not exist yet.
+# later than that a missing file is a fault: publishing without it would drop the season so far
+LATE_TABLES, LATE_WEEKS = {"SNAP_COUNTS", "PFR_DEFENSE", "INJURIES"}, 2
 # small, and replaced whole every run
 WHOLE_TABLES = ["PLAYERS", "DRAFT_PICKS"]
 TABLES = [*SEASON_TABLES, *WHOLE_TABLES]
@@ -141,7 +142,7 @@ def load_late(conn, table, seasons, read):
         except ConnectionError as err:
             if season != CURRENT_SEASON or "404" not in str(err):
                 raise
-            print(f"{table}: nflverse has no {season} file yet, keeping what {SCHEMA} holds")
+            print(f"{table}: nflverse has no {season} file yet")
     return write(conn, pl.concat(frames, how="diagonal_relaxed"), staging(table))
 
 
@@ -175,6 +176,12 @@ def load_draft_picks(conn):
     return write(conn, nfl.load_draft_picks(True).rename({"to": "last_season"}), staging("DRAFT_PICKS"))
 
 
+def weeks_played(cur):
+    cur.execute(f"select count(distinct week) from {DATABASE}.{SCHEMA}.{staging('SCHEDULES')} "
+                f"where season = {CURRENT_SEASON} and home_score is not null")
+    return cur.fetchone()[0]
+
+
 def verify(cur, expected, batch):
     """Every staging table must hold exactly the rows its loader reported writing, and
     every season of its batch: publishing deletes a season before inserting it,
@@ -193,7 +200,7 @@ def verify(cur, expected, batch):
         cur.execute(f"select distinct season from {DATABASE}.{SCHEMA}.{staging(table)}")
         staged = {int(r[0]) for r in cur.fetchall()}
         gone = set(batch[table]) - staged
-        if table in LATE_TABLES:
+        if table in LATE_TABLES and weeks_played(cur) <= LATE_WEEKS:
             gone -= {CURRENT_SEASON}
         if gone:
             raise RuntimeError(f"{staging(table)} has no rows for {sorted(gone)}; RAW left unchanged")
@@ -273,9 +280,7 @@ def publish(cur, tables, replace, added=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--full-refresh", action="store_true",
-                        default=os.environ.get("INGEST_FULL_REFRESH", "").lower() == "true",
-                        help="reload every season since 1999")
+    parser.add_argument("--full-refresh", action="store_true", help="reload every season since 1999")
     args = parser.parse_args()
     # the default in-memory cache would hold every downloaded season until the end
     nfl.config.update_config(cache_mode="off")

@@ -68,6 +68,20 @@ def test_a_warehouse_with_predictions_is_left_alone(tmp_path, conn):
     assert len(read(conn, f"select * from {P}.AWARD_PROBABILITIES")) == 2
 
 
+def test_a_publish_that_died_before_its_last_step_doesn_t_block_the_next_run(tmp_path, conn):
+    url = release(tmp_path / "r", {"history/AWARD_PROBABILITIES": week(14)})
+    (tmp_path / "r" / "manifest.json").rename(tmp_path / "r" / "manifest.next.json")
+    assert history.restore(conn, url) == {"AWARD_PROBABILITIES": 2}
+
+
+def test_nothing_is_written_until_every_file_has_arrived(tmp_path, conn):
+    url = release(tmp_path / "r", {"history/PLAYER_PROJECTIONS": week(14), "history/AWARD_PROBABILITIES": week(14)})
+    (tmp_path / "r" / "history.AWARD_PROBABILITIES.parquet").unlink()
+    with pytest.raises(OSError):
+        history.restore(conn, url)
+    assert read(conn, f"select count(*) as n from information_schema.tables where table_schema = '{history.SCHEMA}'")["N"][0] == 0
+
+
 def test_an_unreadable_or_damaged_release_stops_the_run(tmp_path, conn):
     with pytest.raises(OSError):
         history.restore(conn, (tmp_path / "gone").as_uri())

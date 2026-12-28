@@ -16,8 +16,6 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pandas as pd
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "dashboard"), str(ROOT / "ingest")]
 
@@ -39,9 +37,6 @@ def export(conn, out: Path, now: datetime | None = None) -> dict:
     files, frames = {}, {}
 
     def write(key: str, df, **extra) -> None:
-        # each whole-number column as narrow as its values allow: the site keeps these in memory
-        ints = df.select_dtypes("int64")
-        df = df.assign(**ints.apply(pd.to_numeric, downcast="integer"))
         tmp = out / "writing.parquet"
         df.to_parquet(tmp, index=False)
         digest = snapshot.sha256(tmp)

@@ -318,8 +318,22 @@ def test_a_column_s_type_does_not_depend_on_the_season_s_file(conn):
 def test_results_come_back_as_snowflake_returned_them(conn):
     conn.write(pl.DataFrame({"a": [1, 2], "x": [0.5, 1.5]}), "RAW", "T", True)
     df = conn.cursor().execute("select sum(a) as total, sum(x) as part, %s as word from NFL_ANALYTICS.RAW.T", ("hi",)).fetch_pandas_all()
-    assert df.columns.tolist() == ["TOTAL", "PART", "WORD"] and df["TOTAL"].dtype == "int64"
+    assert df.columns.tolist() == ["TOTAL", "PART", "WORD"] and df["TOTAL"].dtype == "int32"
     assert df.iloc[0].tolist() == [3, 2.0, "hi"]
+    big = conn.cursor().execute("select sum(a) * 3000000000 as total from NFL_ANALYTICS.RAW.T").fetch_pandas_all()
+    assert big["TOTAL"].tolist() == [9_000_000_000]  # too big for 32 bits, so it keeps 64
+
+
+def test_a_late_file_missing_in_mid_season_stops_the_run(conn):
+    # on the weekly runner RAW starts empty, so carrying on would publish a season without injuries
+    def staged(weeks):
+        load_raw.write(conn, pl.DataFrame({"season": [NOW] * 4, "week": [1, 2, 3, 4],
+                                           "home_score": [20.0 if w <= weeks else None for w in (1, 2, 3, 4)]}), "SCHEDULES__LOADING")
+        load_raw.write(conn, pl.DataFrame({"season": [NOW - 1]}), "INJURIES__LOADING")
+        return load_raw.verify(conn.cursor(), {"INJURIES": 1}, {"INJURIES": [NOW - 1, NOW]})
+    assert staged(weeks=2) == {"INJURIES": [NOW - 1]}
+    with pytest.raises(RuntimeError, match=str(NOW)):
+        staged(weeks=3)
 
 
 def test_an_unknown_warehouse_is_an_error(monkeypatch):

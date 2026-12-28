@@ -971,6 +971,14 @@ def test_top_players_need_a_minimum_of_plays_and_say_so(run_app):
     assert "at least 2 plays per team game" in _words(at) and "Solo Back" not in _html(at)
 
 
+def test_the_attempts_a_passer_needs_survive_a_column_stored_in_8_bits(run_app, monkeypatch):
+    real = _warehouse
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", lambda: (d := real()) | {"qbs": d["qbs"].assign(TEAM_GAMES=lambda q: q["TEAM_GAMES"].astype("int8"))})
+    at = run_app("views/qb.py")
+    needed = 14 * int(real()["qbs"]["TEAM_GAMES"].max())
+    assert needed > 127 and f"{needed} attempts" in _words(at)
+
+
 def test_qb_efficiency_shows_the_bar_before_cpoe_on_a_phone(run_app):
     html = _html(run_app("views/qb.py"))
     heads = re.findall(r'<th class="([^"]*)">', html)

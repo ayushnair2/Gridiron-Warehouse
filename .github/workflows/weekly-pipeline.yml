@@ -44,7 +44,7 @@ jobs:
             -v "$RUNNER_TEMP/export:/usr/local/airflow/export" \
             --entrypoint bash gridiron-airflow \
             -c 'airflow db migrate && airflow dags test gridiron_pipeline; status=$?
-                echo "peak memory: $(($(cat /sys/fs/cgroup/memory.peak) / 1048576)) MB"; exit $status'
+                echo "peak memory: $(($(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576)) MB"; exit $status'
 
       # the export task only runs if every earlier task succeeded, and this step only
       # runs if the DAG did; publish.py then refuses an export whose manifest is

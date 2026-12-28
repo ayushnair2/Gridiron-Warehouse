@@ -68,14 +68,21 @@ class DuckCursor:
         return self._con.fetchall()
 
     def fetch_pandas_all(self) -> pd.DataFrame:
-        """Column names in upper case, and sums of integers as integers, as Snowflake returns them."""
+        """Column names in upper case, as Snowflake returns them. Integers come as 32 bits where they
+        fit: half the memory on the site, and wide enough that a page's sums can't overflow."""
         import pyarrow as pa
         with warnings.catch_warnings():  # it suggests an API that takes no parameters
             warnings.simplefilter("ignore", UserWarning)
             t = self._con.to_arrow_table()
         for i, f in enumerate(t.schema):
-            if pa.types.is_decimal(f.type):
-                t = t.set_column(i, f.name, t.column(i).cast(pa.int64() if f.type.scale == 0 else pa.float64()))
+            whole = pa.types.is_integer(f.type) or pa.types.is_decimal(f.type) and f.type.scale == 0
+            if whole:  # a sum of integers arrives as a decimal
+                try:
+                    t = t.set_column(i, f.name, t.column(i).cast(pa.int32()))
+                except pa.ArrowInvalid:
+                    t = t.set_column(i, f.name, t.column(i).cast(pa.int64()))
+            elif pa.types.is_decimal(f.type):
+                t = t.set_column(i, f.name, t.column(i).cast(pa.float64()))
         return t.rename_columns([c.upper() for c in t.column_names]).to_pandas()
 
     def close(self):

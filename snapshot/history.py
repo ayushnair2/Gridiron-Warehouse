@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import tempfile
+import urllib.error
 from pathlib import Path
 
 import pandas as pd
@@ -24,6 +25,7 @@ sys.path[:0] = [str(ROOT / "dashboard"), str(ROOT / "ingest")]
 import queries  # noqa: E402
 import snapshot  # noqa: E402
 from db import connect, write_table  # noqa: E402
+from publish import STAGED  # noqa: E402
 
 URL = os.environ.get("GRIDIRON_SNAPSHOT_URL",
                      "https://github.com/ayushnair2/Gridiron-Warehouse/releases/download/data-latest")
@@ -36,14 +38,28 @@ def restore(conn, url: str = URL) -> dict[str, int]:
     cur.execute(f"select count(*) from information_schema.tables where table_schema = '{SCHEMA}'")
     if cur.fetchone()[0]:
         return {}
-    files = snapshot.check_manifest(json.loads(snapshot._get(f"{url.rstrip('/')}/{snapshot.MANIFEST}")))["files"]
-    loaded = {}
+    files = _manifest(url)["files"]
     with tempfile.TemporaryDirectory() as tmp:
+        frames = {}
         for table in queries.PREDICTION_TABLES:
             entry = files.get(f"history/{table}") or files.get(table)
             if entry:  # a table the release predates starts this week
-                loaded[table] = write_table(conn, pd.read_parquet(snapshot.fetch(url, Path(tmp), entry)), SCHEMA, table)
-    return loaded
+                frames[table] = pd.read_parquet(snapshot.fetch(url, Path(tmp), entry))
+    # written only once every file has arrived: half a history would look like a whole one next time
+    return {table: write_table(conn, df, SCHEMA, table) for table, df in frames.items()}
+
+
+def _manifest(url: str) -> dict:
+    """The live manifest or, if a publish died between its last two steps, the one about to replace
+    it, whose files are all in place (publish.py). Without this no later run could repair it."""
+    base = url.rstrip("/")
+    try:
+        raw = snapshot._get(f"{base}/{snapshot.MANIFEST}")
+    except (urllib.error.HTTPError, urllib.error.URLError) as err:
+        if getattr(err, "code", None) != 404 and not isinstance(getattr(err, "reason", None), FileNotFoundError):
+            raise
+        raw = snapshot._get(f"{base}/{STAGED}")
+    return snapshot.check_manifest(json.loads(raw))
 
 
 def main() -> None:
