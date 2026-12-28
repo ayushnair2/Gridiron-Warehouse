@@ -9,10 +9,10 @@ inside the answer that needs one.
 Never guess: a name resolves only by exact full name, or by a last name that leaves one
 player after narrowing by the stated season, the position in play, and qualification
 (each narrowing is reported). Otherwise the options are listed. Misspelled names get
-"did you mean", not an answer. Stat phrases are a closed vocabulary, so a near-miss
-there ("pasing yards") is corrected and the correction shown. The newer question types
+"did you mean", not an answer. Search's own words are a closed vocabulary, so a near-miss
+there ("pasing yards") is corrected and the correction shown (_respelt). The newer question types
 (everything but one season of offence, compares and team rankings) refuse when a word is
-left over; the older ones answer and list the words they didn't use.
+left over; the older ones answer, and open with the words they didn't use (_say_unused).
 
 One word can mean two stats: "interceptions" are caught by defenders and thrown by
 quarterbacks. The position, the player or the wording decides; without any, the usual
@@ -156,7 +156,7 @@ AWARDS = {p: key for key, phrases in {
     "SBMVP": ("super bowl mvp", "sb mvp", "super bowl most valuable player")}.items() for p in phrases}
 AWARD_NAMES = {key: name for key, (name, _) in hub.AWARDS.items()}
 AWARD_FILLER = {"will", "race", "races", "odds", "favourite", "favorite", "favourites", "favorites", "award", "awards", "going",
-                "should", "candidates", "chances", "predictions", "prediction", "past", "previous", "list", "nfl", "winners", "named"}
+                "should", "winning", "candidates", "chances", "predictions", "prediction", "past", "previous", "list", "nfl", "winners", "named"}
 
 PLAYOFFS = {"playoff", "playoffs", "postseason"}
 GAME_RANKINGS = {"comeback", "comebacks", "upset", "upsets", "blowout", "blowouts", "closest game",
@@ -1099,7 +1099,7 @@ def _parse(question: str, ctx: Context) -> Answer:
         if stat and stat[0] not in ("total_epa", "epa_per_play"):
             leftover = [stat_word, *leftover]
         won = bool(RECORD_WORDS & set(leftover)) and ctx.load("team_records") is not None
-        _note_unused([w for w in leftover if not won or w not in RECORD_WORDS], notes)
+        _note_unused([w for w in leftover if not won or w not in RECORD_WORDS] + [series] * bool(series), notes)
         a = _team_season(team, season, ctx, notes)
         return _with_record(a, ctx) if won else a
 
