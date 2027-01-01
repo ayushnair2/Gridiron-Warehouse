@@ -13,6 +13,7 @@ from test_app import (ALLEN, _errors, _fake_db, _html, _pane, _words, published,
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dashboard"))
 import seasonhub as hub  # noqa: E402
+import seeding  # noqa: E402
 
 SEASON, MATCHUP, DRAFT = "views/season.py", "views/matchup.py", "views/draft.py"
 GAME = "2026_15_KC_BUF"
@@ -37,18 +38,10 @@ def _game(home, away, hs, as_, kind="REG", season=2020, week=1, ot=False):
             "away_team": away, "home_score": hs, "away_score": as_, "overtime": ot, "has_plays": True}
 
 
-def test_standings_break_ties_by_the_games_between_the_teams_before_anything_else():
-    rows = pd.DataFrame([_team_season("A", 9, 7, diff=150, div=(5, 1)), _team_season("B", 9, 7), _team_season("C", 12, 4)])
-    games = pd.DataFrame([_game("A", "B", 10, 20), _game("B", "A", 17, 14, week=9), _game("C", "B", 40, 0, week=3)])
-    s = hub.standings(rows, games, 2020)
-    assert list(s["team"]) == ["C", "B", "A"]  # B swept A; losing to C doesn't count between the two
-    split = pd.DataFrame([_game("A", "B", 10, 20), _game("B", "A", 14, 17, week=9)])
-    assert list(hub.standings(rows, split, 2020)["team"]) == ["C", "A", "B"]  # then division record
-
-
 def test_a_tie_is_half_a_win_and_shows_in_the_record():
     assert hub.record(8, 5, 1) == "8–5–1" and hub.record(8, 6, 0) == "8–6"
-    assert hub._share(8, 5, 1) == pytest.approx(8.5 / 14) and hub._share(0, 0, 0) == 0
+    assert seeding._share([("B", 1.0, 1, 0)] * 8 + [("B", 0.0, 0, 1)] * 5 + [("B", 0.5, 0, 0)]) == pytest.approx(8.5 / 14)
+    assert seeding._share([]) == 0
 
 
 @pytest.mark.parametrize("season, name", [(2024, "Super Bowl LIX"), (2015, "Super Bowl 50"), (1999, "Super Bowl XXXIV"),
@@ -97,7 +90,7 @@ def test_season_defaults_to_the_running_one_and_does_not_name_a_champion(run_app
     assert "Best record so far Buffalo Bills 12–2 so far" in words
     assert "Champion" not in words and "Playoffs Make graphic" not in words
     assert "The 2026 awards aren't decided yet" in words and 'href="awards"' in _html(at)
-    assert "not a list of division winners or playoff seeds" in words
+    assert "AFC playoff picture" in words and "if the season ended now" in words
 
 
 def test_season_lists_every_season_loaded_and_only_those(run_app):

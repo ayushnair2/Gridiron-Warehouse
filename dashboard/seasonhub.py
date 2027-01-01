@@ -12,6 +12,7 @@ import pandas as pd
 
 import finder
 import gamepage as gp
+import seeding
 import theme
 
 # --- season: standings -----------------------------------------------------------------
@@ -24,47 +25,18 @@ def record(won, lost, tied) -> str:
     return f"{int(won)}–{int(lost)}" + (f"–{int(tied)}" if tied else "")
 
 
-def _share(won, lost, tied) -> float:
-    played = won + lost + tied
-    return (won + tied / 2) / played if played else 0.0
-
-
-def _among_themselves(teams: list[str], games: pd.DataFrame) -> dict[str, float]:
-    """Each team's win share in the games these teams played against each other."""
-    g = games[games["home_team"].isin(teams) & games["away_team"].isin(teams)]
-    out = {}
-    for t in teams:
-        home, away = g[g["home_team"] == t], g[g["away_team"] == t]
-        margin = pd.concat([home["home_score"] - home["away_score"], away["away_score"] - away["home_score"]])
-        out[t] = _share((margin > 0).sum(), (margin < 0).sum(), (margin == 0).sum())
-    return out
-
-
 def standings(team_seasons: pd.DataFrame, games: pd.DataFrame, season: int) -> pd.DataFrame:
-    """One season's teams, by conference and division, best first.
-
-    Win %, then head-to-head among the teams level on it, then division record, conference
-    record and point difference. The NFL goes on to common games and strength of victory, so
-    this is an order and not a claim about who won a division.
-    """
+    """One season's teams, by conference and division, in the order the NFL's tiebreakers put them."""
     s = team_seasons[team_seasons["season"] == season].copy()
     if s.empty:
         return s
-    reg = games[(games["season"] == season) & (games["season_type"] == "REG")] if len(games) else games
-    for name in ("division", "conference"):
-        s[f"{name}_pct"] = [_share(*r) for r in s[[f"{name}_wins", f"{name}_losses", f"{name}_ties"]].to_numpy()]
+    order = [t for winners, others in seeding.seeds(s, games, season).values() for t in winners + others]
     s["diff"] = s["points_for"] - s["points_against"]
-    s["head_to_head"] = 0.0
-    if len(reg):
-        for _, tied in s.groupby(["division", s["win_pct"].round(6)]):
-            if len(tied) > 1:
-                s.loc[tied.index, "head_to_head"] = tied["team"].map(_among_themselves(list(tied["team"]), reg))
     s["record"] = [record(*r) for r in s[["wins", "losses", "ties"]].to_numpy()]
     for name in ("home", "division", "conference"):
         s[f"{name}_record"] = [record(*r) for r in s[[f"{name}_wins", f"{name}_losses", f"{name}_ties"]].to_numpy()]
     s["exit"] = s["playoff_result"].map(EXIT)
-    s = s.sort_values(["conference", "division", "win_pct", "head_to_head", "division_pct", "conference_pct", "diff", "team"],
-                      ascending=[True, True, False, False, False, False, False, True])
+    s = s.sort_values(["conference", "division", "team"], key=lambda c: c.map(order.index) if c.name == "team" else c)
     s["place"] = s.groupby("division").cumcount() + 1
     return s.reset_index(drop=True)
 
@@ -90,19 +62,42 @@ _STANDING = [("record", "W–L", "", True), ("win_pct", "Win %", ".3f", True), (
              ("division_record", "Div", "", False), ("conference_record", "Conf", "", False), ("exit", "Playoffs", "", False)]
 
 
+PICTURE_FROM = 8  # games each; before that most places hang on tiebreakers
+PICTURE = [("seed", "Seed", "", True), ("record", "W–L", "", True), ("first", "First round", "", True)]
+
+
+def playoff_picture(table: pd.DataFrame, games: pd.DataFrame, season: int, nicks: dict[str, str], extra: int = 3) -> pd.DataFrame:
+    """Each conference's seeds if the season ended now, who they would meet first, and the `extra` teams next in line."""
+    rows = []
+    records = table.set_index("team")["record"]
+    for conference, (winners, others) in seeding.seeds(table, games, season).items():
+        teams = winners + others
+        n = min(seeding.places(season), len(teams))
+        for seed, team in enumerate(teams[:n + extra], 1):
+            other = 9 - seed  # 2 plays 7, 3 plays 6, 4 plays 5; with six places nobody is left for 2
+            if seed > n:
+                spot, first = "Next in line", "–"
+            else:
+                spot = "Division winners" if seed <= len(winners) else "Wild cards"
+                first = "bye" if other > n else f"{'v' if seed < other else 'at'} {nicks.get(teams[other - 1], teams[other - 1])}"
+            rows.append({"conference": conference, "spot": spot, "seed": str(seed) if seed <= n else "–", "team": team,
+                         "record": records[team], "first": first})
+    return pd.DataFrame(rows)
+
+
 def standings_html(rows: pd.DataFrame, names: dict[str, str], links: dict[str, str], swatches: dict[str, str],
-                   define=escape) -> str:
-    """One conference: a table with a ruled heading per division, so the columns line up across divisions.
+                   define=escape, group: str = "division", columns: list = _STANDING) -> str:
+    """One conference: a table with a ruled heading per group, so the columns line up across groups.
     Swatches and `define`'s output are trusted markup. The page adds CSS once."""
-    cols = [c for c in _STANDING if c[0] != "exit" or rows["exit"].notna().any()]
+    cols = [c for c in columns if c[0] != "exit" or rows["exit"].notna().any()]
     hidden = sum(not c[3] for c in cols)
 
     def cls(key, phone):
-        return " ".join(x for x in ("" if phone else "wide", "l" if key == "exit" else "") if x)
+        return " ".join(x for x in ("" if phone else "wide", "l" if key in ("exit", "first") else "") if x)
     head = '<th class="l stick">Team</th>' + "".join(f'<th class="{cls(k, p)}">{define(label)}</th>' for k, label, _, p in cols)
     body = []
-    for division, d in rows.groupby("division", sort=False):
-        body.append(f'<tr class="gs-div"><th class="l" colspan="{len(cols) + 1}">{escape(division)}</th></tr>')
+    for heading, d in rows.groupby(group, sort=False):
+        body.append(f'<tr class="gs-div"><th class="l" colspan="{len(cols) + 1}">{escape(heading)}</th></tr>')
         for r in d.to_dict("records"):
             cells = [f'<td class="l stick">{swatches.get(r["team"], "")}<a href="{escape(links[r["team"]])}" target="_self">'
                      f'{escape(names.get(r["team"], r["team"]))}</a></td>']
@@ -118,7 +113,7 @@ def standings_html(rows: pd.DataFrame, names: dict[str, str], links: dict[str, s
                 cells.append(f'<td class="{(cls(key, phone) + extra).strip()}">{text}</td>')
             body.append(f"<tr>{''.join(cells)}</tr>")
     more = (f'<details class="gw-more"><summary><span class="more">+ {hidden} columns</span><span class="less">− fewer columns'
-            '</span></summary><i>slide the table sideways</i></details>')
+            '</span></summary><i>slide the table sideways</i></details>') if hidden else ""
     return (f'<div class="gw-table-wrap gs-stand gw-bleed"><div class="gw-scroll"><table class="gw-table"><thead><tr>{head}</tr>'
             f'</thead><tbody>{"".join(body)}</tbody></table></div>{more}</div>')
 

@@ -61,7 +61,10 @@ weight.
   qualify with 0.75 returns per team game: the league's own 1.25 would leave two kickoff
   returners in 2023 and in 2024.
 - **Season:** any season's standings in that season's divisions, playoffs, leaders and award
-  winners. It doesn't name division winners, because the NFL's tiebreakers aren't applied.
+  winners. The order comes from the NFL's tiebreakers ([dashboard/seeding.py](../dashboard/seeding.py)),
+  which give the real playoff field and the right home team in all 282 conference playoff games
+  from 1999 to 2025. From eight games each it also shows who would be in the playoffs if the
+  season ended now. It doesn't work out who has clinched.
 - **Matchups:** each upcoming game, with one side's strengths against the other's weaknesses
   as ranks of 32, injuries, form and past meetings. The game model's estimate of who wins is shown
   above, with what drives it and how the betting line did better in the tests.
