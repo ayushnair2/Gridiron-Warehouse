@@ -504,8 +504,21 @@ def test_a_season(q):
 
 def test_a_divisions_standings():
     a = ask("afc west standings 2021")
-    assert a.table["name"].tolist() == ["Kansas City Chiefs", "Las Vegas Raiders"] and "The AFC West in 2021" in a.headline
+    assert a.table["name"].tolist() == ["Kansas City Chiefs", "Las Vegas Raiders"] and "The AFC West in 2021. Won by the Kansas City Chiefs at" in a.headline
+    assert "NFL's tiebreakers" in interp(a) and a.table["rank"].tolist() == [1, 2]
     assert "13" not in ask("chiefs record 2021").headline and ask("chiefs record 2021").headline.startswith("Record: 12–5, lost conference championship.")
+
+
+def test_the_playoff_picture_lists_seeds_only_once_half_a_season_is_played():
+    records = FRAMES["team_records"].assign(is_complete=False, playoff_result=None)
+    games = FRAMES["games"][FRAMES["games"]["game_type"] == "REG"]
+    early, late = (_context(**{**LOADERS, "games": lambda: games, "upcoming_games": lambda: FRAMES["upcoming_games"].iloc[:0],
+                               "team_records": lambda n=n: records.assign(games=n)}) for n in (5, 12))
+    for q in ("playoff picture 2021", "playoff teams 2021"):
+        assert ask(q, late).headline.startswith("If the 2021 season ended now, the playoff seeds, first to last, would be AFC: ")
+        assert "; NFC: " in ask(q, late).headline and "ended now" not in ask(q, early).headline
+    assert "NFC: " not in ask("afc playoff picture 2021", late).headline
+    assert "ended now" not in ask("afc west playoff picture 2021", late).headline
 
 
 def test_past_award_winners():
@@ -731,7 +744,7 @@ def test_a_part_finished_postseason(played, scheduled):
     ctx = _postseason(played, scheduled)
     a = ask("2021 season", ctx)
     assert a.headline.startswith("The 2021 regular season is over and the playoffs are still being played. Best record: ") and "so far" not in a.headline
-    assert ask("afc west standings 2021", ctx).headline == "The AFC West in 2021. Best record: the Kansas City Chiefs at 12–5."
+    assert ask("afc west standings 2021", ctx).headline == "The AFC West in 2021. Won by the Kansas City Chiefs at 12–5."
 
 
 def test_a_regular_season_under_way_still_says_so():

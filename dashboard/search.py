@@ -390,7 +390,7 @@ FINDER_FILLER = {"players", "player", "careers", "single", "list", "number", "to
 
 # --- seasons and drafts -------------------------------------------------------------------
 STANDINGS = {"standings", "best record", "best records", "best team record", "league table", "champion", "champions",
-             "season recap", "season summary", "playoff bracket", "playoff picture", "playoff teams"}
+             "season recap", "season summary", "playoff bracket", "playoff picture", "playoff teams", "playoff seeds"}
 DIVISION = re.compile(r"\b(?P<conf>afc|nfc)(?: (?P<div>east|west|north|south|central))?\b")
 DRAFT = re.compile(r"\b(?:nfl )?draft(?:s|ed)?(?: (?:class|classes|picks?))?\b")
 DRAFT_FILLER = {"pick", "picks", "class", "biggest", "steals", "steal", "value", "round", "drafted", "history", "who", "bust", "busts", "went"}
@@ -2458,6 +2458,8 @@ def _season(text: str, ctx: Context) -> Answer | None:
     called = {c: _name_then(c, season) or ctx.teams["team_name"].get(c, c) for c in d["team"]}
     d = d.sort_values(["win_pct", "diff", "team"], ascending=[False, False, True])
     d = d.assign(name=d["team"].map(called), rank=d["win_pct"].round(6).rank(method="min", ascending=False).astype(int)).set_index("team", drop=False)
+    if div:
+        d = d.sort_values("place").assign(rank=lambda x: x["place"])
     top = d[d["rank"] == 1]
     best = f"{'the ' + top['name'].iloc[0] if len(top) == 1 else _names_text(['the ' + x for x in top['name']]) if len(top) <= 3 else f'{len(top)} teams'} at {top['record'].iloc[0]}"
     post = hub.playoffs(season, played, ahead)
@@ -2465,7 +2467,8 @@ def _season(text: str, ctx: Context) -> Answer | None:
     # is_complete waits for the Super Bowl; playoff games played or scheduled mean the regular season is over
     done = bool(d["is_complete"].all()) or len(post) > 0
     if place:
-        head = f"The {place} in {season}{'' if done else f' through {hub.progress(season, played, ahead)}'}. Best record: {best}."
+        said = "Best record:" if not div else "Won by" if done else "First place:"
+        head = f"The {place} in {season}{'' if done else f' through {hub.progress(season, played, ahead)}'}. {said} {best}."
     elif won:
         full = lambda c: _name_then(c, season) or ctx.teams["team_name"].get(c, c)  # noqa: E731
         head = (f"The {full(won['team'])} won the {season} season, beating the {full(won['loser'])} {won['score']} in {won['name']}"
@@ -2473,9 +2476,14 @@ def _season(text: str, ctx: Context) -> Answer | None:
     else:
         head = (f"The {season} regular season is through {hub.progress(season, played, ahead)}. Best record so far: {best}." if not done else
                 f"The {season} regular season is over and the playoffs are still being played. Best record: {best}.")
+    if not done and not div and {"playoff picture", "playoff teams", "playoff seeds"} & set(words) and d["games"].min() >= hub.PICTURE_FROM:
+        picture = hub.playoff_picture(hub.standings(records, played, season), played, season, {}, extra=0)
+        seeds = [f"{c}: {', '.join(called[t] for t in rows['team'])}" for c, rows in picture.groupby("conference") if conf in ("", c)]
+        head = f"If the {season} season ended now, the playoff seeds, first to last, would be {'; '.join(seeds)}."
     if any(_name_then(c, season) for c in d.index):
         notes.append(f"franchises are shown by their {season} names")
-    notes.append("ordered by win %, then point difference; the NFL's tiebreakers can differ")
+    notes.append("in the order the NFL's tiebreakers put them" if div else
+                 "ordered by win %, then point difference; the Season page has each division's order by the NFL's tiebreakers")
     cols = [("name", "Team", ""), ("record", "W–L", ""), ("win_pct", "Win %", ".3f"), ("diff", "Point difference", "+.0f")]
     return Answer("season", interpretation=notes, headline=head, table=d if place else d.head(10), links=links, ranked=(d, "win_pct", False),
                   columns=cols + ([("exit", "Playoffs", "")] if d["exit"].notna().any() else []))
