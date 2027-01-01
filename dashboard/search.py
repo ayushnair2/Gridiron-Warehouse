@@ -1970,8 +1970,64 @@ def _finder_answer(q: finder.Query, n: int, total: bool, ctx: Context, notes: li
 
 # --- defenders and the kicking game, one season at a time --------------------------------------------
 
+@dataclass
+class SpecialistQuestion:
+    """What a question says, once every phrase about defenders, kickers, punters and returners has been found in it."""
+    text: str
+    asked: list[str]  # the phrases that belong to them: "field goals", "punters"
+    stats: list[tuple[str, str]]  # (table, key) of each stat among those
+    groups: list[str]  # positions among those: "P"
+    stat_words: list[str]  # stats of the offence: "passing yards", and "interceptions", which could be either's
+    offence: str | None  # a position of the offence
+    teams: list[str]
+    sides: list[str]  # "defense", "offense"
+    players: list[tuple[str, set]]  # (the words, the ids they fit)
+    unused: list[str]
+    per_game: bool
+    season: int | None
+    series: str | None  # "by season"
+    notes: list[str]
+
+    @property
+    def team(self) -> str | None:
+        return self.teams[0] if self.teams else None
+
+    @property
+    def table(self) -> str | None:
+        """Where the numbers are, by the stat or the position named: "defence", "kicking", "punting" or "return"."""
+        return self.stats[0][0] if self.stats else defence.GROUP_RULES[self.groups[0]] if self.groups else None
+
+    @property
+    def defends(self) -> bool:
+        return bool(set(self.sides) & {"defense", "defence"})
+
+    @property
+    def caught(self) -> bool:
+        """The first offensive stat is "interceptions", which a defender has too."""
+        return bool(self.stat_words) and self.stat_words[0] in INTERCEPTIONS
+
+
 def _specialist_question(text, season, series, n, ctx, notes) -> Answer | None:
     """A question about defenders, kickers, punters or returners, or a name that belongs to one. None leaves it to the offence."""
+    q = _read_specialists(text, season, series, ctx, list(notes))
+    if q is None:
+        return None
+    if len(q.players) > 1 or len(q.teams) > 1:
+        return None if not q.asked else _unsupported("One player or team at a time for defenders, kickers, punters and returners.", q.notes)
+    if len(q.stats) > 1 or q.stats and q.stat_words:
+        return _unsupported("Ask for one stat at a time: that names "
+                            + " and ".join(f"'{p}'" for p in [*[a for a in q.asked if a in SPECIALIST_STATS], *q.stat_words]) + ".", q.notes)
+    if not q.players:
+        return _specialist_ranking(q, n, ctx)
+    a = _specialist_player(q, ctx)
+    if a and q.per_game and a.kind.startswith("specialist"):
+        return _unsupported("Defenders, kickers, punters and returners are shown on season totals here, not per game.", q.notes,
+                            [(re.sub(r" +", " ", PER_GAME_WORDS.sub(" ", text)).strip() + (f" {season}" if season else ""), "the season's total")])
+    return a
+
+
+def _read_specialists(text: str, season: int | None, series: str | None, ctx: Context, notes: list[str]) -> SpecialistQuestion | None:
+    """Take out of the text, one kind of phrase after another, what it says. None when it compares, or only ranks the offence."""
     if VS.search(f" {text} "):
         return None
     # one pass over every phrase, longest first, so "sacks taken" isn't read as sacks
@@ -1980,92 +2036,98 @@ def _specialist_question(text, season, series, n, ctx, notes) -> Answer | None:
     if all(p in STATS and p not in INTERCEPTIONS for p in words) and not [
             w for w in _take(plain, {**POSITIONS, **ctx.team_words, **TEAM_SIDES}, ctx)[1].split() if w not in FILLER]:
         return None  # an offensive ranking: no need to know who plays defence
-    quiet = list(notes)
     names = ctx.everyone
     words, rest = _take(text, vocabulary, names)
     asked, stat_words = [p for p in words if p not in STATS], [p for p in words if p in STATS]
     stats = list(dict.fromkeys(SPECIALIST_STATS[p] for p in asked if p in SPECIALIST_STATS))
     groups = list(dict.fromkeys(SPECIALISTS[p] for p in asked if p in SPECIALISTS))
     positions, rest = _take(rest, POSITIONS, names)
-    offence = POSITIONS[positions[0]] if positions else None
-    per_game = PER_GAME_WORDS.search(rest)
-    rest = PER_GAME_WORDS.sub(" ", rest)
-    codes, rest = _take_teams(rest, ctx, quiet)
-    team = codes[0] if codes else None
+    per_game = bool(PER_GAME_WORDS.search(rest))
+    teams, rest = _take_teams(PER_GAME_WORDS.sub(" ", rest), ctx, notes)
     sides, rest = _take(rest, TEAM_SIDES, names)
-    mentions, leftover = _player_mentions(rest, names)
-    leftover = [w for w in leftover if w not in {"leads", "thrown", "caught", "player", "players", "career", "through"}]
-    thrown = bool(THROWN.search(text))
-    clash = bool(stat_words) and stat_words[0] in INTERCEPTIONS
-    if not (asked or stat_words or mentions) and leftover:  # "feild goals 2023"
-        p, _ = _find_phrase(rest, SPECIALIST_STATS, quiet)
+    players, unused = _player_mentions(rest, names)
+    unused = [w for w in unused if w not in {"leads", "thrown", "caught", "player", "players", "career", "through"}]
+    if not (asked or stat_words or players) and unused:  # "feild goals 2023"
+        p, _ = _find_phrase(rest, SPECIALIST_STATS, notes)
         if p and not _find_phrase(rest, STATS, [])[0]:
-            stats, asked, leftover = [SPECIALIST_STATS[p]], [p], []
-
-    if mentions and not stats and not stat_words and "safeties" in asked:  # one player's: the score, not the position
+            stats, asked, unused = [SPECIALIST_STATS[p]], [p], []
+    if players and not stats and not stat_words and "safeties" in asked:  # one player's: the score, not the position
         stats, groups = [("defence", "safeties")], []
-        quiet.append("safeties read as the two-point score, not the position")
-    if len(mentions) > 1 or len(codes) > 1:
-        return None if not asked else _unsupported("One player or team at a time for defenders, kickers, punters and returners.", quiet)
-    if len(stats) > 1 or stats and stat_words:
-        return _unsupported("Ask for one stat at a time: that names "
-                            + " and ".join(f"'{p}'" for p in [*[a for a in asked if a in SPECIALIST_STATS], *stat_words]) + ".", quiet)
-    leftover += [w for w in rest.split() if w.isdigit()]
-    if mentions:
-        a = _specialist_player(mentions[0], stats, groups, stat_words, offence, sides, season, series, team, leftover, ctx, quiet)
-        if a and per_game and a.kind.startswith("specialist"):
-            return _unsupported("Defenders, kickers, punters and returners are shown on season totals here, not per game.", quiet,
-                                [(re.sub(r" +", " ", PER_GAME_WORDS.sub(" ", text)).strip() + (f" {season}" if season else ""), "the season's total")])
-        return a
+        notes.append("safeties read as the two-point score, not the position")
+    return SpecialistQuestion(text=text, asked=asked, stats=stats, groups=groups, stat_words=stat_words,
+                              offence=POSITIONS[positions[0]] if positions else None, teams=teams, sides=sides, players=players,
+                              unused=unused + [w for w in rest.split() if w.isdigit()], per_game=per_game, season=season, series=series, notes=notes)
 
-    # --- a ranking
-    toks = _direction(text)
-    side, key = stats[0] if stats else (None, None)
-    if not asked:
-        reads = clash and not offence and not thrown and not toks & DOWN and not per_game
-        if not reads or ctx.load("defender_seasons") is None:
-            return None
+
+def _specialist_ranking(q: SpecialistQuestion, n: int, ctx: Context) -> Answer | None:
+    """A season's leaders in the stat named, or in the one that says most about the position named."""
+    words, notes, when = _direction(q.text), q.notes, f" {q.season}" if q.season else ""
+    # "most interceptions" is about defenders unless something in it points to the quarterbacks who throw them
+    if not q.asked and (not q.caught or q.offence or THROWN.search(q.text) or words & DOWN or q.per_game or ctx.load("defender_seasons") is None):
+        return None
+    side, key = q.stats[0] if q.stats else (None, None)
+    if q.offence:
+        if key == "sacks" and q.offence == "QB":
+            notes.append("a quarterback's sacks are the ones taken")
+            return _leaders(STATS["sacks taken"], q.season, "QB", n, bool(words & DOWN), ctx, notes)
+        return _unsupported(f"{defence.STATS[key].label if key else 'That'} is held for {SIDES[q.table][2]}, "
+                            f"not {metrics.GROUP_NAMES[q.offence]}.", notes)
+    if q.caught:
         side, key = "defence", "interceptions"
-    if offence:
-        if key == "sacks" and offence == "QB":
-            quiet.append("a quarterback's sacks are the ones taken")
-            return _leaders(STATS["sacks taken"], season, "QB", n, bool(toks & DOWN), ctx, quiet)
-        return _unsupported(f"{defence.STATS[key].label if key else 'That'} is held for {SIDES[side or defence.GROUP_RULES[groups[0]]][2]}, not {metrics.GROUP_NAMES[offence]}.", quiet)
-    if side == "return" and (not groups or defence.GROUP_RULES[groups[0]] == side):  # the stat says which kind
-        groups = [_kind(key)]
-    group = groups[0] if groups else {"kicking": "K", "punting": "P"}.get(side, "ALL")
-    if not stats and any(p in ("returner", "returners") for p in asked):
-        quiet.append("returner read as punt returner: ask for kick returners to rank kickoffs")
-    if clash:
-        side, key = "defence", "interceptions"
-    if side and defence.GROUP_RULES[group] != side or stat_words and not clash:
-        return _unsupported("That stat and that position don't go together: "
-                            + f"{SIDES[defence.GROUP_RULES[group]][2]} have {SIDES[defence.GROUP_RULES[group]][3]}.", quiet)
-    if per_game or series:
-        return _unsupported("Defenders, kickers, punters and returners are ranked on season totals here, for example 'most sacks 2024'."
-                            if per_game else f"Name a player for season by season, for example '{ {'K': 'justin tucker field goals by season', 'P': 'johnny hekker punts by season', 'PR': 'devin hester punt return yards by season', 'KR': 'devin hester kick return yards by season'}.get(group, 'myles garrett sacks by season')}'.", quiet)
-    if sides and not team:
-        return _unsupported(f"Teams aren't ranked by {_say(defence.STATS[key]) if key else 'that'} here. Ask for a team's players, for example 'eagles sacks 2024'.", quiet)
-    if leftover:
-        return _unsupported("I couldn't use " + ", ".join(f"'{w}'" for w in leftover) + ", so I won't guess. Try "
-                            f"'{f'best {GROUP_WORDS[group]} 2024' if group in GROUP_WORDS else 'most sacks 2024'}'.", quiet)
+    if side == "return" and (not q.groups or defence.GROUP_RULES[q.groups[0]] == side):
+        group = _kind(key)  # the stat says which kind
+    else:
+        group = q.groups[0] if q.groups else {"kicking": "K", "punting": "P"}.get(side, "ALL")
+    if not q.stats and any(p in ("returner", "returners") for p in q.asked):
+        notes.append("returner read as punt returner: ask for kick returners to rank kickoffs")
+    refused = _refuse_ranking(q, side, key, group, words)
+    if refused:
+        return refused
     if key is None:
-        if not toks & {"best", "top", "worst", "leading", "leader", "leaders"}:
-            what = SIDES[defence.GROUP_RULES[group]]
-            return _unsupported(f"Say what to rank {what[2]} by, for example '{what[4]}', or name one.", quiet)
         side, key = defence.GROUP_RULES[group], BEST[group]
-        quiet.append(f"no stat named: read as {_say(defence.STATS[key])}, the first thing the {PAGES[side].capitalize()} page ranks by")
-    if any(p in FINER for p in asked):
-        quiet.append(f"{next(p for p in asked if p in FINER)} read as {defence.GROUP_NAMES[group]}: positions are grouped")
+        notes.append(f"no stat named: read as {_say(defence.STATS[key])}, the first thing the {PAGES[side].capitalize()} page ranks by")
+    finer = next((p for p in q.asked if p in FINER), None)
+    if finer:
+        notes.append(f"{finer} read as {defence.GROUP_NAMES[group]}: positions are grouped")
     readings = []
-    if key == "interceptions" and clash:
-        quiet.append("read as interceptions caught by defenders, not the ones quarterbacks throw")
-        readings = [(f"most interceptions thrown{f' {season}' if season else ''}", f"interceptions thrown by quarterbacks{f', {season}' if season else ''}")]
-    if key == "sacks" and group == "ALL" and not team:
-        readings = [(f"most sacks taken{f' {season}' if season else ''}", f"sacks taken by quarterbacks{f', {season}' if season else ''}")]
-    low = True if toks & (DOWN - {"worst"}) else defence.STATS[key].better >= 0 if "worst" in toks else \
-        False if toks & {"most", "highest", "more", "max"} else defence.STATS[key].better < 0 and bool(toks & UP)  # bare "touchbacks 2023" asks for the most
-    return _specialist_leaders(side, key, group, season, n, low, team, ctx, quiet, readings)
+    if q.caught:
+        notes.append("read as interceptions caught by defenders, not the ones quarterbacks throw")
+        readings = [(f"most interceptions thrown{when}", f"interceptions thrown by quarterbacks{',' * bool(when)}{when}")]
+    if key == "sacks" and group == "ALL" and not q.team:
+        readings = [(f"most sacks taken{when}", f"sacks taken by quarterbacks{',' * bool(when)}{when}")]
+    return _specialist_leaders(side, key, group, q.season, n, _lowest_first(defence.STATS[key], words), q.team, ctx, notes, readings)
+
+
+def _refuse_ranking(q: SpecialistQuestion, side: str | None, key: str | None, group: str, words: set[str]) -> Answer | None:
+    """What to say when part of the question can't be used: a ranking without that part would answer another question."""
+    plays = SIDES[defence.GROUP_RULES[group]]
+    if side and defence.GROUP_RULES[group] != side or q.stat_words and not q.caught:
+        return _unsupported(f"That stat and that position don't go together: {plays[2]} have {plays[3]}.", q.notes)
+    if q.per_game:
+        return _unsupported("Defenders, kickers, punters and returners are ranked on season totals here, for example 'most sacks 2024'.", q.notes)
+    if q.series:
+        one = {"K": "justin tucker field goals", "P": "johnny hekker punts", "PR": "devin hester punt return yards",
+               "KR": "devin hester kick return yards"}.get(group, "myles garrett sacks")
+        return _unsupported(f"Name a player for season by season, for example '{one} by season'.", q.notes)
+    if q.sides and not q.team:
+        return _unsupported(f"Teams aren't ranked by {_say(defence.STATS[key]) if key else 'that'} here. Ask for a team's players, for example 'eagles sacks 2024'.", q.notes)
+    if q.unused:
+        return _unsupported("I couldn't use " + ", ".join(f"'{w}'" for w in q.unused) + ", so I won't guess. Try "
+                            f"'{f'best {GROUP_WORDS[group]} 2024' if group in GROUP_WORDS else 'most sacks 2024'}'.", q.notes)
+    if key is None and not words & {"best", "top", "worst", "leading", "leader", "leaders"}:
+        return _unsupported(f"Say what to rank {plays[2]} by, for example '{plays[4]}', or name one.", q.notes)
+    return None
+
+
+def _lowest_first(stat: finder.Stat, words: set[str]) -> bool:
+    """Which end of a ranking is asked for. "worst" and "best" depend on the stat; "fewest" and "most" don't."""
+    if words & (DOWN - {"worst"}):
+        return True
+    if "worst" in words:
+        return stat.better >= 0
+    if words & {"most", "highest", "more", "max"}:
+        return False
+    return stat.better < 0 and bool(words & UP)  # bare "touchbacks 2023" asks for the most
 
 
 def _specialists_compared(parts: list[str], season: int | None, ctx: Context, notes: list[str]) -> Answer | None:
@@ -2100,62 +2162,71 @@ def _kind(key: str) -> str:
     return "PR" if key.startswith("punt") else "KR"
 
 
-def _specialist_player(mention, stats, groups, stat_words, offence, sides, season, series, team, leftover, ctx, notes) -> Answer | None:
-    word, ids = mention
-    special = bool(stats or groups)
+def _specialist_player(q: SpecialistQuestion, ctx: Context) -> Answer | None:
+    """One person's season, or seasons: who the name means, then which of their jobs is asked about. None leaves it to the offence."""
+    word, ids = q.players[0]
+    notes, season = q.notes, q.season
     if not ids:
-        return _unknown_name(word, ctx, notes) if special else None
-    if leftover and len(ids) > 1:  # "myles garet": a last name, or a first name beside a misspelled one?
-        whole = f"{word} {leftover[0]}"
+        return _unknown_name(word, ctx, notes) if q.table else None
+    if q.unused and len(ids) > 1:  # "myles garet": a last name, or a first name beside a misspelled one?
+        whole = f"{word} {q.unused[0]}"
         if difflib.get_close_matches(whole, list(ctx.everyone.full), n=1, cutoff=0.8):
             return _unknown_name(whole, ctx, notes)
-    stat = STATS[stat_words[0]] if stat_words else None
-    same = stat and stat[0] in SAME_WORD
-    if offence or stat and not same:  # the question is about offence: only someone who plays it can answer
-        ids = _offence_only(ids, ctx)
-    if stats and stats[0][1] != "sacks" or groups or sides and set(sides) & {"defense", "defence"}:
-        side = stats[0][0] if stats else defence.GROUP_RULES[groups[0]] if groups else "defence"
-        those = ctx.who_has(side, ids) if side == "return" else {p for p in ids if side in ctx.roles.get(p, ())}
-        if those and len(those) < len(ids):
-            ids = those
-            notes.append(f"'{word}' looked up among {SIDES[side][2]}")
-    elif stats or stat and stat[0] == "interceptions":  # sacks and interceptions belong to defenders and quarterbacks
-        those = {p for p in ids if "defence" in ctx.roles.get(p, ()) or p in ctx.latest.index and ctx.latest.at[p, "group"] == "QB"}
-        if those and len(those) < len(ids):
-            ids = those
-            notes.append(f"'{word}' looked up among defenders and quarterbacks")
-    ids = _narrow(ids, ctx, season, offence or (groups[0] if groups else None), notes, word, team)
+    stat = STATS[q.stat_words[0]] if q.stat_words else None
+    ids = _who_it_fits(q, stat, word, ids, ctx)
+    ids = _narrow(ids, ctx, season, q.offence or (q.groups[0] if q.groups else None), notes, word, q.team)
     if len(ids) > 1:
         return _ambiguous(word, ids, ctx, notes, season)
     pid = next(iter(ids))
-    side = ctx.side(pid, season)
-    asked = stats[0][0] if stats else defence.GROUP_RULES[groups[0]] if groups else side
-    if asked in ("kicking", "punting", "return") and ctx.who_has(asked, [pid]):
-        side = asked  # a receiver's returns, or the kick a punter made
-    if side == "offence" and not stats and not (sides and set(sides) & {"defense", "defence"}):
+    name, side = ctx.name(pid), ctx.side(pid, season)
+    if q.table in ("kicking", "punting", "return") and ctx.who_has(q.table, [pid]):
+        side = q.table  # a receiver's returns, or the kick a punter made
+    if side == "offence" and not q.stats and not q.defends:
         return None
-    if leftover:
-        return _unsupported("I couldn't use " + ", ".join(f"'{w}'" for w in leftover) + f" with {ctx.name(pid)}, so I won't guess. "
+    if q.unused:
+        return _unsupported("I couldn't use " + ", ".join(f"'{w}'" for w in q.unused) + f" with {name}, so I won't guess. "
                             f"Ask for a stat, a season or 'by season'.", notes)
+    key = q.stats[0][1] if q.stats else None
     if side == "offence":
-        key = stats[0][1] if stats else None
-        if key == "sacks" and (ctx.latest.at[pid, "group"] == "QB"):
+        if key == "sacks" and ctx.latest.at[pid, "group"] == "QB":
             notes.append("a quarterback's sacks are the ones taken")
-            return (_player_seasons if series else _player_season)(*([pid] if series else [pid, season]), STATS["sacks taken"], ctx, notes)
-        if not ctx.who_has(stats[0][0] if stats else "defence", [pid], season):
+            taken = STATS["sacks taken"]
+            return _player_seasons(pid, taken, ctx, notes) if q.series else _player_season(pid, season, taken, ctx, notes)
+        side = q.stats[0][0] if q.stats else "defence"
+        if not ctx.who_has(side, [pid], season):
             a = _player_season(pid, season, None, ctx, notes)
-            a.headline = f"{ctx.name(pid)} has no {_say(defence.STATS[key]) if key else SIDES[asked][0] if groups else 'defensive stats'} here. {a.headline}"
+            a.headline = f"{name} has no {_say(defence.STATS[key]) if key else SIDES[q.table][0] if q.groups else 'defensive stats'} here. {a.headline}"
             return a
-        notes.append(f"{ctx.name(pid)} is listed on offence, so this isn't ranked")
-        side = stats[0][0] if stats else "defence"
-    key, missing = None, ""
-    if stats:
-        key, missing = (stats[0][1], "") if stats[0][0] == side else (None, _say(defence.STATS[stats[0][1]]))
+        notes.append(f"{name} is listed on offence, so this isn't ranked")
+    # a stat their job doesn't have is said to be missing
+    missing = ""
+    if key and q.table != side:
+        key, missing = None, _say(defence.STATS[key])
     elif stat:
-        key, missing = (SAME_WORD[stat[0]], "") if same and side == "defence" else (None, stat[1])
-    _note_other_team(pid, team, season, ctx, notes)
-    kind = _kind(key) if key and side == "return" else next((g for g in groups if g in ("PR", "KR")), None)
-    return _specialist(pid, side, season, key, series, missing, ctx, notes, kind)
+        key = SAME_WORD.get(stat[0]) if side == "defence" else None
+        missing = "" if key else stat[1]
+    _note_other_team(pid, q.team, season, ctx, notes)
+    kind = _kind(key) if key and side == "return" else next((g for g in q.groups if g in ("PR", "KR")), None)
+    return _specialist(pid, side, season, key, q.series, missing, ctx, notes, kind)
+
+
+def _who_it_fits(q: SpecialistQuestion, stat: tuple | None, word: str, ids: set, ctx: Context) -> set:
+    """Of the people who share a name, the ones who could have what is asked about, or all of them if none could."""
+    if q.offence or stat and stat[0] not in SAME_WORD:  # only someone who plays offence can answer
+        ids = _offence_only(ids, ctx)
+    if q.stats and q.stats[0][1] != "sacks" or q.groups or q.defends:
+        side = q.table or "defence"
+        fits = ctx.who_has(side, ids) if side == "return" else {p for p in ids if side in ctx.roles.get(p, ())}
+        among = SIDES[side][2]
+    elif q.stats or stat and stat[0] == "interceptions":  # sacks and interceptions belong to both
+        fits = {p for p in ids if "defence" in ctx.roles.get(p, ()) or p in ctx.latest.index and ctx.latest.at[p, "group"] == "QB"}
+        among = "defenders and quarterbacks"
+    else:
+        return ids
+    if not fits or len(fits) == len(ids):
+        return ids
+    q.notes.append(f"'{word}' looked up among {among}")
+    return fits
 
 
 def _names_text(names: list[str]) -> str:
