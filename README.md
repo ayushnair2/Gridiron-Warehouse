@@ -126,7 +126,8 @@ training. Bold is the better one.
 
 - **The betting line was better in all ten seasons.** It knows injuries, the starting quarterback and
   the weather; this model doesn't.
-- **For the offensive rookie, most EPA also wins from weeks 9 and 12** (6 and 7 of 10, against 2 and 3).
+- **For the offensive rookie, most EPA also wins from weeks 9 and 12 (6 and 7 of 10, against 2 and 3), and for MVP from
+  week 6** (3 of 10, against 2).
 - **The offensive award scores are development scores.** That model is the fourth version scored on
   the same 2014–2025 races, so next season's result is likely to be worse than 8 of 12.
 - **These specifications were committed before their tests were run**, and the results were added

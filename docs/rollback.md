@@ -22,6 +22,10 @@ Take only the files the manifest names: the release also holds the previous week
 
 ## Code
 
+First save the current release as above, or run `gh workflow disable weekly-pipeline.yml`. Code from before
+January 2027 doesn't know the game forecasts, so its weekly runs would drop their history from the release, which
+holds the only copy.
+
 ```bash
 git switch main && git pull
 git log --merges --oneline -3          # find the merge
