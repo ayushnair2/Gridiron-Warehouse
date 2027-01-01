@@ -315,7 +315,7 @@ def _rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, extras: bool = T
         grow = min(1.55, max(1.0, (box.h - 40 * u * (len(rows) - leaders)) / (40 * u * leaders)))
     r = box.h / (len(rows) + (grow - 1) * leaders)
 
-    # few rows in a tall image get the number on a line of its own, or the bar; otherwise a row is one band
+    # the taller the rows, the more goes on lines of its own: the number and the bar, only the bar, or neither
     if r >= 250 * u and not p.wide:
         _tall_rows(c, p, box, rows, lead, r, grow, scale)
         return
@@ -1410,7 +1410,7 @@ def _quarters(c: Canvas, p: Page, plot: Box, starts) -> None:
 def _tag_spots(points, steps, plot: Box, tag: float, u: float) -> list[tuple[float, float] | None]:
     """A centre for each point's numbered tag, None where there's no room. 96 spots in six rings around the
     point are tried: one outside the plot or on another tag is out, and of the rest the cheapest wins. Distance
-    costs a little; covering the line, a point or another tag's lead costs more than any distance saves."""
+    costs 1 for each tag's width, covering the line or a point 6, and crossing another tag's lead 4."""
     half = tag / 2 + 5 * u  # a tag with some air around it
     near = lambda a, b, d: abs(a[0] - b[0]) < d and abs(a[1] - b[1]) < d  # noqa: E731
     ring = [(d * tag * math.cos(k * math.pi / 8), d * tag * math.sin(k * math.pi / 8))
