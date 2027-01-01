@@ -36,7 +36,9 @@ git push origin main
 Streamlit redeploys within a couple of minutes. To merge the branch again later, revert the
 revert first, or git will treat its commits as already merged.
 
-If the live site still shows old code about 15 minutes after a push, reboot it at [share.streamlit.io](https://share.streamlit.io).
+After a push, "Updated app!" in the app's log does not mean it restarted: the old process can keep
+serving old modules. If the site still shows old code, reboot it from **Manage app** and confirm a new
+"Starting up repository" line in the log.
 
 ## Data
 
