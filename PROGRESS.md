@@ -1068,5 +1068,11 @@ jobs and can't be cancelled; it is harmless.)
   - The full chain from an empty warehouse, with the new checks: 177 of 177 dbt steps, 148 files, 285 s on the laptop.
 - **Owner's decisions waiting:** merge feature/next; the Usage rank fix on main; how AI use is described; whether the
   weekly graphics should drop anything matched in more than half of weeks (two reviewers say yes, the brief said five).
-- **Next steps:** a playoff picture on Season (seeds if the season ended today); then simplify studio/templates.py
-  (`winprob`, `_rows`), views/defenders.py (`player`) and search.py's `_specialist_question`.
+- **2026-12-31:** the first scheduled DuckDB run on main (Dec 29) succeeded unattended in 7 min 40 s.
+- **Playoff picture and real standings order:** dashboard/seeding.py applies the NFL's published tiebreakers. Checked on every
+  finished season: 27 of 27 playoff fields and the right home team in all 282 conference playoff games. The old order had eight
+  divisions wrong, two of them at the top (2002 AFC East, 2011 AFC West); **main still has it**. Season and Search use it.
+- **Simplified:** `winprob`, `_rows`, the defender page (now built from the same steps as specialists.py) and
+  `_specialist_question`. Nothing changed in 5,760 graphics, 419 page states and 8,010 Search answers.
+- **Next steps:** audit round 4 (25 random players, teams and games; a fan and a hiring manager); then the leaderboard in
+  views/defenders.py and `trend` in studio/templates.py, the longest functions left.
