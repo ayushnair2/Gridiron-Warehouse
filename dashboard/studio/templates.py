@@ -1227,137 +1227,166 @@ def _zone(c: Canvas, p: Page, b: Box, z: Zone | None, near: float, far: float) -
 # --- win probability -------------------------------------------------------------------------------
 
 def winprob(c: Canvas, p: Page, body: Box) -> None:
-    u, t, g = p.u, c.t, p.content.game
+    """The final score, the home side's chance play by play, and the plays that moved it most."""
+    g = p.content.game
     assert g is not None
-    # the final score, the largest thing on the page
+    line = [(x, min(max(v, 0), 1)) for x, v in g.line if real(x) and real(v)]
+    moments = [q for q in g.moments if real(q[0]) and real(q[1])]
+    top = _scoreboard(c, p, body)
+    chart, key = _chart_and_key(p, Box(0, top, c.w, body.y1), len(moments))
+    # drawn first: only the moments that fit in words get a number on the line
+    fitted = _moments(c, p, key, moments) if moments and key.h > 0 else 0
+    status = g.status if g.status != "Final" else ""
+    y = _bar(c, p, 0, chart.x1, top, "Win probability",
+             status if fitted or not moments else f"no room for {len(moments)} numbered moments")
+    chart = replace(chart, y0=y)
+    if line:
+        _chances(c, p, chart, line, moments[:fitted])
+    else:
+        _empty(c, p, chart, "No win probability for this game")
+
+
+def _scoreboard(c: Canvas, p: Page, body: Box) -> float:
+    """Both names and scores on one line, mirrored about the middle, the winner's score in the accent.
+    Returns where it ends."""
+    u, t, g = p.u, c.t, p.content.game
     points = [int(s) if (s := glyphs(v)).isascii() and s.isdigit() else None for v in (g.away_score, g.home_score)]
     won = -1 if None in points or points[0] == points[1] else int(points[1] > points[0])
     h = min((150 if p.story else 116) * u, body.h * 0.24)
-    c.hline(0, c.w, body.y0, t.border)
-    cy = body.y0 + 16 * u + h / 2
-    half = c.w / 2
+    cy, half, small = body.y0 + 16 * u + h / 2, c.w / 2, round(22 * u)
+    # the scores share one size, and each name gets what its score leaves
     scores = [said(g.away_score), said(g.home_score)]
     size = common(scores, half * 0.42, h * 1.15, 40 * u, True)
-    sides = ((g.away, g.away_color, "away"), (g.home, g.home_color, "home"))
     nums = [fit(s, half * 0.42, size, 30 * u, True) for s in scores]
     rooms = [half - 34 * u - n.width - 28 * u - p.m for n in nums]
-    team, deep = min(fit(s[0] or "–", r, 52 * u, 24 * u, True).size for s, r in zip(sides, rooms)), 1
+    names = [g.away or "–", g.home or "–"]
+    # so do the names: on one line if that stays readable, else on two
+    team, deep = min(fit(s, r, 52 * u, 24 * u, True).size for s, r in zip(names, rooms)), 1
     if team < 30 * u:
         most = min(44 * u, (h - 36 * u) / (1.22 + CAP))
-        team, deep = min(fit(s[0] or "–", r, most, 24 * u, True, 2, True).size for s, r in zip(sides, rooms)), 2
-    small = round(22 * u)
-    if g.neutral:
-        sides = tuple((name, color, "neutral field") for name, color, _ in sides)
-    for i, (name, color, where) in enumerate(sides):  # each name stands beside its score, mirrored
-        ink = t.text2 if won in (0, 1) and won != i else t.text
-        away = i == 0
-        x = half - 34 * u if away else half + 34 * u
-        c.mid(x, cy, nums[i], t.accent if won == i else ink, "r" if away else "l")
-        x += -(nums[i].width + 28 * u) if away else nums[i].width + 28 * u
-        f = fit(name or "–", rooms[i], team, team, True, deep, deep == 2)
-        top = cy - (f.height + 20 * u + small * CAP) / 2
-        c.put(x, top, f, ink, "r" if away else "l")
-        y = top + f.height + 20 * u + small * CAP / 2
-        sw = 18 * u
-        shift = sw + 10 * u if c.swatch(x - sw if away else x, y, sw, color) else 0
-        c.text(x - shift if away else x + shift, y + small * CAP / 2, where, small, t.text2, False, "r" if away else "l")
+        team, deep = min(fit(s, r, most, 24 * u, True, 2, True).size for s, r in zip(names, rooms)), 2
+
+    c.hline(0, c.w, body.y0, t.border)
     c.hline(half - 14 * u, half + 14 * u, cy, t.axis, 4)
-    top = body.y0 + h + 32 * u
+    for i, (color, where) in enumerate(((g.away_color, "away"), (g.home_color, "home"))):
+        out, align = (-1, "r") if i == 0 else (1, "l")  # which way is outward from the middle
+        ink = t.text2 if won == 1 - i else t.text
+        x = half + out * 34 * u
+        c.mid(x, cy, nums[i], t.accent if won == i else ink, align)
+        x += out * (nums[i].width + 28 * u)
+        name = fit(names[i], rooms[i], team, team, True, deep, deep == 2)
+        top = cy - (name.height + 20 * u + small * CAP) / 2
+        c.put(x, top, name, ink, align)
+        y, sw = top + name.height + 20 * u + small * CAP / 2, 18 * u
+        if c.swatch(x - sw if i == 0 else x, y, sw, color):
+            x += out * (sw + 10 * u)
+        c.text(x, y + small * CAP / 2, "neutral field" if g.neutral else where, small, t.text2, False, align)
+    return body.y0 + h + 32 * u
 
-    line = [(x, min(max(v, 0), 1)) for x, v in g.line if real(x) and real(v)]
-    moments = [q for q in g.moments if real(q[0]) and real(q[1])]
-    # moments get the right third of a wide image, or the lower part of the others
+
+def _chart_and_key(p: Page, box: Box, moments: int) -> tuple[Box, Box]:
+    """Where the line goes and where its moments do: the right of a wide image, else the lower part."""
+    u = p.u
     if p.wide:
-        chart = Box(0, top, c.w * 0.54 if moments else c.w, body.y1)
-        key = Box(c.w * 0.54, top, c.w, body.y1)
-    else:
-        rest = body.y1 - top
-        want = min(rest * (0.48 if p.story else 0.46), (50 + len(moments) * (130 if p.story else 80)) * u) if moments else 0
-        if rest - want < 270 * u:  # the line comes first; what's left may hold a moment or two
-            want = max(rest - 270 * u, 0)
-            want = want if want >= 120 * u else 0
-        chart = Box(0, top, c.w, body.y1 - want)
-        key = Box(0, body.y1 - want, c.w, body.y1)
-    fitted = _moments(c, p, key, moments) if moments and key.h > 0 else 0
-    y0 = _bar(c, p, 0, chart.x1, top, "Win probability", f"no room for {len(moments)} numbered moments" if moments and not fitted else "" if g.status == "Final" else g.status)
-    if not line:
-        _empty(c, p, Box(0, y0, chart.x1, chart.y1), "No win probability for this game")
-        return
+        split = box.x1 * 0.54
+        return replace(box, x1=split if moments else box.x1), replace(box, x0=split)
+    want = min(box.h * (0.48 if p.story else 0.46), (50 + moments * (130 if p.story else 80)) * u) if moments else 0
+    if box.h - want < 270 * u:  # the line comes first; what's left may hold a moment or two
+        want = max(box.h - 270 * u, 0)
+        want = want if want >= 120 * u else 0
+    return replace(box, y1=box.y1 - want), replace(box, y0=box.y1 - want)
 
-    left = p.m + width("100%", small) + 14 * u
-    right = chart.x1 - (p.m if chart.x1 == c.w else 30 * u)
+
+def _chances(c: Canvas, p: Page, box: Box, line, moments) -> None:
+    """The home side's chance as a stepped line over the quarters, filled toward the likelier winner, with
+    each moment's number beside it."""
+    u, t, g, small = p.u, c.t, p.content.game, round(22 * p.u)
     # each team's name is on the side of the line that means it is winning
-    f_home = fit(f"↑ {g.home} more likely", right - left, 24 * u, 22 * u, True)
-    f_away = fit(f"↓ {g.away} more likely", right - left, 24 * u, 22 * u, True)
-    c.put(left, y0 + 14 * u, f_home)
-    plot_top = y0 + 14 * u + f_home.height + 18 * u
-    base = chart.y1 - 14 * u - f_away.height - 14 * u - small * CAP - 14 * u
-    c.put(left, chart.y1 - 14 * u - f_away.height, f_away)
-    xs = [x for x, _ in line]
-    marks = [(x, glyphs(s)) for x, s in g.quarters if real(x)]
-    xlo, xhi = min([*xs, *(x for x, _ in marks)]), max([*xs, *(x for x, _ in marks)])
-    xhi = xhi if xhi > xlo else xlo + 1
-    X = lambda x: left + (x - xlo) / (xhi - xlo) * (right - left)  # noqa: E731
-    Y = lambda v: base - v * (base - plot_top)  # noqa: E731
-    path = []
-    for x, v in line:  # a chance holds until the next play changes it
-        if path:
-            path.append((X(x), path[-1][1]))
-        path.append((X(x), Y(v)))
+    left, right = p.m + width("100%", small) + 14 * u, box.x1 - (p.m if box.x1 == c.w else 30 * u)
+    home = fit(f"↑ {g.home} more likely", right - left, 24 * u, 22 * u, True)
+    away = fit(f"↓ {g.away} more likely", right - left, 24 * u, 22 * u, True)
+    c.put(left, box.y0 + 14 * u, home)
+    c.put(left, box.y1 - 14 * u - away.height, away)
+    plot = Box(left, box.y0 + 14 * u + home.height + 18 * u, right, box.y1 - 14 * u - away.height - 14 * u - small * CAP - 14 * u)
+
+    quarters = [(x, glyphs(s)) for x, s in g.quarters if real(x)]
+    times = [x for x, _ in [*line, *quarters]]
+    lo, hi = min(times), max(times)
+    hi = hi if hi > lo else lo + 1
+    X = lambda x: left + (x - lo) / (hi - lo) * (right - left)  # noqa: E731
+    Y = lambda v: plot.y1 - v * plot.h  # noqa: E731
+
+    # a chance holds until the next play changes it, so the line goes across and then up or down
+    path = [(X(line[0][0]), Y(line[0][1]))]
+    for x, v in line[1:]:
+        path += [(X(x), path[-1][1]), (X(x), Y(v))]
     steps = list(zip(path, path[1:]))
-    for (a, y), (b, _) in steps:  # filled toward the likelier winner
+    for (a, y), (b, _) in steps:
         c.rect(a, min(y, Y(0.5)), b, max(y, Y(0.5)), t.grid)
-    for v in (0, 0.25, 0.5, 0.75, 1):
+    for v, least in ((0, 30), (0.25, 120), (0.5, 60), (0.75, 120), (1, 30)):  # the height each label needs
         c.hline(left, right, Y(v), t.axis if v == 0.5 else t.grid, 2 if v == 0.5 else 1)
-        if (base - plot_top) * 0.25 > 30 * u or v in (0, 1) and base - plot_top > 30 * u or v == 0.5 and base - plot_top > 60 * u:
+        if plot.h > least * u:
             c.text(left - 14 * u, Y(v) + small * CAP / 2, f"{v:.0%}", small, t.text2, False, "r")
-    edge = -math.inf
-    for i, (x, s) in enumerate(marks):
-        if x > xlo:
-            c.dotted(X(x), plot_top, X(x), base, t.axis, 2, 10)
-        nxt = X(marks[i + 1][0]) if i + 1 < len(marks) else right
-        w = width(s, small)
-        a = min(max((X(x) + nxt) / 2 - w / 2, left), right - w)
-        if a > edge + 10 * u:
-            c.text(a, base + 14 * u + small * CAP, s, small, t.text2)
-            edge = a + w
+    _quarters(c, p, plot, [(X(x), s) for x, s in quarters])
     r = 2.5 * u
     for (a, y), (b, z) in steps or [(path[0], path[0])]:
         c.rect(min(a, b) - r, min(y, z) - r, max(a, b) + r, max(y, z) + r, t.accent)
 
-    # numbered tags just off the line, each in the nearest spot that covers neither the line nor another
-    taken: list[tuple[float, float]] = []
     tag = 30 * u
-    half = tag / 2 + 5 * u
-    leads: list[tuple[float, float]] = []  # points along the lines from tags to their moments
-    at = [(X(min(max(x, xlo), xhi)), Y(min(max(v, 0), 1))) for x, v, _, _ in moments[:fitted]]
-    ring = [(d * tag * math.cos(k * math.pi / 8), d * tag * math.sin(k * math.pi / 8)) for d in (1.3, 1.9, 2.6, 3.4, 4.4, 5.6) for k in range(16)]
-    for i, (px, py) in enumerate(at):
+    at = [(X(min(max(x, lo), hi)), Y(min(max(v, 0), 1))) for x, v, _, _ in moments]
+    for i, (point, spot) in enumerate(zip(at, _tag_spots(at, steps, plot, tag, u)), 1):
+        if spot:
+            x, y = spot
+            c.lines([[point, spot]], t.text2, 2)
+            c.dots([point], 7 * u, t.text)
+            c.rect(x - tag / 2, y - tag / 2, x + tag / 2, y + tag / 2, t.text)
+            c.text(x, y + small * CAP / 2, str(i), small, t.bg, True, "m")
+
+
+def _quarters(c: Canvas, p: Page, plot: Box, starts) -> None:
+    """A dotted line where each quarter starts and its name under the middle of it, if it clears the one before."""
+    u, small = p.u, round(22 * p.u)
+    edge = -math.inf
+    for (x, s), (end, _) in zip(starts, [*starts[1:], (plot.x1, "")]):
+        if x > plot.x0:
+            c.dotted(x, plot.y0, x, plot.y1, c.t.axis, 2, 10)
+        w = width(s, small)
+        a = min(max((x + end) / 2 - w / 2, plot.x0), plot.x1 - w)
+        if a > edge + 10 * u:
+            c.text(a, plot.y1 + 14 * u + small * CAP, s, small, c.t.text2)
+            edge = a + w
+
+
+def _tag_spots(points, steps, plot: Box, tag: float, u: float) -> list[tuple[float, float] | None]:
+    """A centre for each point's numbered tag, None where there's no room. 96 spots in six rings around the
+    point are tried: one outside the plot or on another tag is out, and of the rest the cheapest wins. Distance
+    costs a little; covering the line, a point or another tag's lead costs more than any distance saves."""
+    half = tag / 2 + 5 * u  # a tag with some air around it
+    near = lambda a, b, d: abs(a[0] - b[0]) < d and abs(a[1] - b[1]) < d  # noqa: E731
+    ring = [(d * tag * math.cos(k * math.pi / 8), d * tag * math.sin(k * math.pi / 8))
+            for d in (1.3, 1.9, 2.6, 3.4, 4.4, 5.6) for k in range(16)]
+    spots, leads = [], []  # leads: points along the lines from tags to their moments
+    for x, y in points:
+        taken = [s for s in spots if s]
         best = None
         for dx, dy in ring:
-            q = (px + dx, py + dy)
-            if not (left + half <= q[0] <= right - tag / 2 and plot_top + half <= q[1] <= base - half):
+            spot = (x + dx, y + dy)
+            if not (plot.x0 + half <= spot[0] <= plot.x1 - tag / 2 and plot.y0 + half <= spot[1] <= plot.y1 - half):
                 continue
-            if any(abs(q[0] - a) < tag + 6 and abs(q[1] - b) < tag + 6 for a, b in taken):
+            if any(near(spot, s, tag + 6) for s in taken):
                 continue
-            cost = math.hypot(dx, dy) / tag
-            cost += 6 * any(min(a[0], b[0]) < q[0] + half and max(a[0], b[0]) > q[0] - half
-                            and min(a[1], b[1]) < q[1] + half and max(a[1], b[1]) > q[1] - half for a, b in steps)
-            cost += 6 * sum(abs(q[0] - a) < half + 7 * u and abs(q[1] - b) < half + 7 * u for a, b in at)
-            lead = [(px + dx * s / 12, py + dy * s / 12) for s in range(13)]
-            cost += 4 * any(abs(a - e) < half and abs(b - f) < half for a, b in lead for e, f in taken)
-            cost += 4 * any(abs(a - q[0]) < half and abs(b - q[1]) < half for a, b in leads)
+            lead = [(x + dx * k / 12, y + dy * k / 12) for k in range(13)]
+            on_line = any(min(a[0], b[0]) < spot[0] + half and max(a[0], b[0]) > spot[0] - half
+                          and min(a[1], b[1]) < spot[1] + half and max(a[1], b[1]) > spot[1] - half for a, b in steps)
+            on_points = sum(near(spot, q, half + 7 * u) for q in points)
+            crosses = any(near(q, s, half) for q in lead for s in taken)
+            crossed = any(near(q, spot, half) for q in leads)
+            cost = math.hypot(dx, dy) / tag + 6 * on_line + 6 * on_points + 4 * crosses + 4 * crossed
             if best is None or cost < best[0]:
-                best = (cost, q, lead)
-        if best is None:
-            continue
-        q = best[1]
-        leads += best[2]
-        taken.append(q)
-        c.lines([[(px, py), q]], t.text2, 2)
-        c.dots([(px, py)], 7 * u, t.text)
-        c.rect(q[0] - tag / 2, q[1] - tag / 2, q[0] + tag / 2, q[1] + tag / 2, t.text)
-        c.text(q[0], q[1] + small * CAP / 2, str(i + 1), small, t.bg, True, "m")
+                best = (cost, spot, lead)
+        spots.append(best[1] if best else None)
+        leads += best[2] if best else []
+    return spots
 
 
 def _moments(c: Canvas, p: Page, box: Box, moments) -> int:
