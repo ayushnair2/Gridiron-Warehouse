@@ -6,6 +6,8 @@
 Every NFL play since 1999, turned into tested tables, predictions and a public website, and
 refreshed by an automatic weekly job.
 
+Built by Ayush Nair with Claude Code, which wrote most of the code.
+
 **The warehouse was built and run on Snowflake.** Since December 28, 2026 the scheduled pipeline runs
 on DuckDB, inside the GitHub Actions runner, so it costs nothing and needs no account. One set of dbt
 models, tests and queries serves both. The Snowflake target can no longer be tested, because the
@@ -242,8 +244,9 @@ uv run pytest
 Code in this repository is MIT licensed — see [LICENSE](LICENSE).
 
 Data from [nflverse](https://github.com/nflverse), used under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No nflverse data is committed
-to this repository; `ingest/load_raw.py` downloads it at runtime. The weekly files on
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The only nflverse data
+committed to this repository is a test fixture, the final scores of 783 games; `ingest/load_raw.py`
+downloads the rest at runtime. The weekly files on
 the [`data-latest` release](https://github.com/ayushnair2/Gridiron-Warehouse/releases/tag/data-latest)
 are derived from nflverse data (aggregated and transformed by the dbt models, plus the
 models' predictions) and are shared under the same CC BY 4.0 terms with that

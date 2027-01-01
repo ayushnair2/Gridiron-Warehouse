@@ -10,7 +10,7 @@ old data (its new pages say what isn't loaded).
 The weekly run replaces the release files, so save them first.
 
 ```bash
-B=~/Desktop/gridiron-backup/data-latest-before-studio/snapshot   # must be empty
+B=~/Desktop/gridiron-backup/release-2027-01-01/snapshot   # must be empty
 mkdir -p "$B" && cd "$B"
 gh release download data-latest -R ayushnair2/Gridiron-Warehouse -p manifest.json
 python3 -c "import json; [print(f['file']) for f in json.load(open('manifest.json'))['files'].values()]" \
@@ -46,7 +46,7 @@ Then, from the repo root:
 
 ```bash
 export GH_REPO=ayushnair2/Gridiron-Warehouse
-python3 snapshot/publish.py ~/Desktop/gridiron-backup/data-latest-before-studio/snapshot --tag data-latest
+python3 snapshot/publish.py ~/Desktop/gridiron-backup/release-2027-01-01/snapshot --tag data-latest
 ```
 
 It checks every file against the manifest, uploads what is missing and switches the manifest
