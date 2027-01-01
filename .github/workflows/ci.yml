@@ -12,7 +12,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -20,6 +20,9 @@ jobs:
 
       - name: Install dependencies
         run: uv sync
+
+      - name: Install the browser the page width test uses
+        run: uv run playwright install --with-deps chromium
 
       - name: Unit tests
         run: uv run pytest

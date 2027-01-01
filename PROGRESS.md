@@ -1066,13 +1066,29 @@ jobs and can't be cancelled; it is harmless.)
     result and next game, whole careers, and the award favourite; it corrects typos, counts everyone, and says in the headline when it
     couldn't use a word. The player page has a career row. 42 of 447 recorded answers changed, each on purpose.
   - The full chain from an empty warehouse, with the new checks: 177 of 177 dbt steps, 148 files, 285 s on the laptop.
-- **Owner's decisions waiting:** merge feature/next; the Usage rank fix on main; how AI use is described; whether the
-  weekly graphics should drop anything matched in more than half of weeks (two reviewers say yes, the brief said five).
 - **2026-12-31:** the first scheduled DuckDB run on main (Dec 29) succeeded unattended in 7 min 40 s.
 - **Playoff picture and real standings order:** dashboard/seeding.py applies the NFL's published tiebreakers. Checked on every
   finished season: 27 of 27 playoff fields and the right home team in all 282 conference playoff games. The old order had eight
-  divisions wrong, two of them at the top (2002 AFC East, 2011 AFC West); **main still has it**. Season and Search use it.
+  divisions wrong, two of them at the top (2002 AFC East, 2011 AFC West); fixed on main on January 1. Season and Search use it.
 - **Simplified:** `winprob`, `_rows`, the defender page (now built from the same steps as specialists.py) and
   `_specialist_question`. Nothing changed in 5,760 graphics, 419 page states and 8,010 Search answers.
-- **Next steps:** audit round 4 (25 random players, teams and games; a fan and a hiring manager); then the leaderboard in
-  views/defenders.py and `trend` in studio/templates.py, the longest functions left.
+
+## Merged to main, 2027-01-01
+
+- feature/next is on main as `b9f8609` and live. An agent that wrote none of it reviewed the diff: no blockers; its two
+  documentation findings were fixed first. CI: 1,703 tests.
+- Weekly graphics now leave out a best that more than half of weeks matched. This week has three, not five.
+- README says Claude Code wrote most of the code, and the operating mode in CLAUDE.md matches how the work is done.
+- **First production run** (53179649106): 8 min 2 s, 5.9 GB peak, 177 of 177 dbt steps (32 models, 139 tests), 2,466,867 raw rows,
+  28 seasons, 148 files, every hash right, the week 15 predictions kept.
+- **Live check** at 1440 and 390 px: 54 page views, 20 searches, 16 graphics, Back with one press in 8 cases, eight Usage ranks
+  equal to ones worked out separately, and the 2002 AFC East and 2011 AFC West in the right order. One fault:
+- **Explorer was 22 px too wide at 390 px** (52 at 360), from before this merge. Fixed next, in the shared pane heading: on a phone a
+  long name wraps and "Make graphic" drops below it. tests/dashboard/test_phone.py now opens every page in Chromium at 360 and
+  390 px and fails if one is wider than the screen. It found a second case, a last axis label on Projections that could leave the
+  screen; fixed too. At 1440 px Explorer, Home and a player page are pixel for pixel as before. 1,753 tests.
+- **Smaller things noticed:** Jaxon Smith-Njigba's season total was dropped from the weekly graphics because its words don't
+  fit; a week with no graphics at all would print the same workflow warning as a failure; Search calls a running season
+  "records and the champion".
+- **Rollback:** the release from before the run is in ~/Desktop/gridiron-backup/release-2027-01-01/snapshot; steps in docs/rollback.md.
+- **Next step:** none agreed.
