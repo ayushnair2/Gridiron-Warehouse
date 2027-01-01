@@ -36,6 +36,8 @@ git push origin main
 Streamlit redeploys within a couple of minutes. To merge the branch again later, revert the
 revert first, or git will treat its commits as already merged.
 
+If the live site still shows old code about 15 minutes after a push, reboot it at [share.streamlit.io](https://share.streamlit.io).
+
 ## Data
 
 First make sure no weekly run is active, and stop the next one from publishing over the
