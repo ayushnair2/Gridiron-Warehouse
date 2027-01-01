@@ -259,8 +259,8 @@ def test_without_the_official_stats_nothing_is_published(tmp_path):
 def test_a_playoff_week_may_use_one_game_for_several(tmp_path):
     d = run(tmp_path / "rel", league(playoffs=True))
     assert set(d["label"]) == {"Wild Card round, 2026"} and (d["week"] == 5).all()
-    # all from KC at BUF: 8 team games in the playoffs of two seasons
-    assert len(d) == 5 and d["title"].tolist()[:4] == ["Bills QB threw for 600 yards against the Chiefs", "Bills TE had 500 receiving yards against the Chiefs",
+    # all from KC at BUF: 8 team games in the playoffs of two seasons. what both seasons' playoffs matched is left out
+    assert d["title"].tolist() == ["Bills QB threw for 600 yards against the Chiefs", "Bills TE had 500 receiving yards against the Chiefs",
                                    "Chiefs DE had 7 sacks against the Bills", "Bills K made a 70-yard field goal against the Chiefs"]
     assert d["subtitle"].iloc[0] == "Wild Card round, 2026 · most of 8 playoff games with 15+ pass attempts since 1999"
 
@@ -283,7 +283,8 @@ def test_ties_go_by_the_fixed_order_and_interest_comes_first(monkeypatch):
         at = weekly.Place(0.0, 1, 0, 10, round(10 * interest), 10)
         return weekly.Pick(kind, f"{kind} {player}", "", "", "", "", at, {}, tuple, bool, player, game)
     rules = {"a": pick("x", 0.2, "p1"), "b": pick("x", 0.1, "p2"), "c": pick("x", 0.2, "p3"), "d": pick("x", 0.1, "p4"),
-             "e": pick("y", 0.3, "p2"), "f": pick("y", 0.3, "p5", "g1"), "g": pick("z", 0.4, "p6", "g1"), "h": None, "i": pick("w", 0.6, "p7")}
+             "e": pick("y", 0.3, "p2"), "f": pick("y", 0.3, "p5", "g1"), "g": pick("z", 0.4, "p6", "g1"), "h": None, "i": pick("w", 0.5, "p7"),
+             "j": pick("v", 0.6, "p8")}
     monkeypatch.setattr(weekly, "RULES", {k: (lambda wk, p=p: p) for k, p in rules.items()})
     monkeypatch.setattr(weekly, "Week", lambda w, official: SimpleNamespace(label="", season=2026, week=1, type="REG"))
     monkeypatch.setattr(weekly, "check", lambda wk, p: (b"", weekly.model.Spec(), "f"))
@@ -291,8 +292,8 @@ def test_ties_go_by_the_fixed_order_and_interest_comes_first(monkeypatch):
     lines = []
     d = weekly.choose(SimpleNamespace(games=lambda: pd.DataFrame({"x": [1]})), None, lines.append)
     # b and d are the rarest; a and c are a third and fourth of a kind; e repeats p2 and g repeats g1
-    assert d["title"].tolist() == ["x p2", "x p4", "y p5", "w p7"]  # a common one still fills a quiet week
-    assert any("h: no data" in s for s in lines)
+    assert d["title"].tolist() == ["x p2", "x p4", "y p5", "w p7"]  # half of weeks is still in, more is not
+    assert any("h: no data" in s for s in lines) and any("j: v p8: too common (60.0%)" in s for s in lines)
 
     def broken(wk):
         raise KeyError("column")
@@ -331,6 +332,7 @@ def test_home_shows_each_graphic_with_its_words_button_link_and_alt_text(home, p
     assert html.count("data:image/webp;base64,") == html.count(' alt="') == len(rows)
     assert 'alt="A &quot;quoted&quot; &lt;b&gt; title"' in html and "<script>" not in html
     assert "15+ pass attempts in the game" in html and html.count("Open in Studio") == len(rows)
+    assert "up to five standouts" in html and "more than half of weeks since 1999 matched is left out" in html
     assert re.search(r'<b>The Bills offence averaged \+0.50 <span class="gw-def"[^>]*>EPA per play<span class="gw-tip"', html)
     assert "studio?src=" in html and html.index("Graphics of the week") > html.index("Rising")
     assert [b.label for b in at.get("download_button")] == ["Download PNG"] * len(rows)

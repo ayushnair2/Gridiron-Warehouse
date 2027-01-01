@@ -33,7 +33,7 @@ weight.
   risers: the biggest change in EPA-per-play percentile over the last four weeks,
   ranked among players at the same position who cleared a volume floor in both spans
   (plays per week: QB 25, RB 10, WR 6, TE 5), with both sample sizes shown. Below them, up to five
-  **graphics of the week**, picked by fixed rules, each saying how rare its number is, with a
+  **graphics of the week**, picked by fixed rules, none of them matched in more than half of weeks, each saying how rare its number is, with a
   download button ([how they are chosen and checked](engineering.md#publishing-the-snapshot)).
 - **Search:** plain questions, answered with a sentence and a table or chart. It covers
   leaders ("most passing yards 2024"), a player's season or career ("Lamar Jackson EPA by

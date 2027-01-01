@@ -166,7 +166,9 @@ def weekly_graphics() -> pd.DataFrame:
 
 picks = weekly_graphics()
 if not picks.empty:
-    ui.section("Graphics of the week", f"{picks['label'].iloc[0]} · this week's standouts, rarest first, picked by fixed rules")
+    ui.section("Graphics of the week", f"{picks['label'].iloc[0]} · up to five standouts, rarest first, picked by fixed rules")
+    ui.note("A best that more than half of weeks since 1999 matched is left out, so an ordinary week shows fewer than five. "
+            "A season total is compared with past seasons at the same week instead.")
     for i, (box, r) in enumerate(zip(st.columns(max(len(picks), 3)), picks.itertuples())):
         with box:
             studio = escape(f"studio?{r.query}")

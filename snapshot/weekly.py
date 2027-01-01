@@ -5,7 +5,8 @@
 export.py runs this in a process of its own, over the files it has just written. Each rule in RULES
 names the week's best at one thing, and how rare that is: the share of weeks since 1999 whose best
 was at least this good. A 400-yard passing game and a 4-sack game can't be compared by size, but
-"how often does a week give us one of these?" is the same question for both.
+"how often does a week give us one of these?" is the same question for both. A best that more than
+half of weeks matched is an ordinary one and is left out, even if that leaves fewer than five.
 
 A pick is published only if
   - a player's number is the one in nflverse's official player stats, which the offence on this site
@@ -38,6 +39,7 @@ import theme  # noqa: E402
 from studio import model, sources, templates  # noqa: E402
 
 PICKS, PER_KIND = 5, 2
+COMMON = 0.5           # matched in more of the weeks than this: not a standout
 SEASON_FROM_WEEK = 4   # season totals and paces mean little before this
 TEAM_PLAYS = 40
 EPA_FROM = 2001        # EPA runs on a wider scale in 1999-2000
@@ -411,7 +413,7 @@ def small(png: bytes) -> bytes:
 
 
 def choose(w, official: pd.DataFrame, log=print) -> pd.DataFrame:
-    """Up to PICKS rows, rarest first: one per player, PER_KIND of a kind and, in the regular season, one
+    """Up to PICKS rows, rarest first, none COMMON: one per player, PER_KIND of a kind and, in the regular season, one
     per game. A playoff week has too few games for that."""
     wk, found = Week(w, official), []
     for name, rule in RULES.items():
@@ -427,6 +429,9 @@ def choose(w, official: pd.DataFrame, log=print) -> pd.DataFrame:
     rows, kinds, used = [], Counter(), set()
     for interest, name, p in sorted(found, key=lambda x: x[0]):  # sorted() keeps the order of RULES when equal
         mine = {x for x in (p.player, p.game if wk.type == "REG" else "") if x}
+        if interest > COMMON:
+            log(f"  {name}: {p.title}: too common ({interest:.1%})")
+            continue
         if len(rows) == PICKS or kinds[p.kind] == PER_KIND or mine & used:
             log(f"  {name}: {p.title}: not needed ({interest:.1%})")
             continue

@@ -21,7 +21,7 @@ Once a week, a job on GitHub Actions runs four steps in order:
 | `ingest` | Python downloads nine nflverse datasets, every season since 1999, into the warehouse's `RAW` schema | `ingest/load_raw.py` |
 | `dbt_build` | dbt builds clean tables in `ANALYTICS` and tests each one | `dbt/gridiron/` |
 | `project` | Past predictions are loaded back, then regression models train on those tables and add this week's estimates to `PREDICTIONS` | `snapshot/history.py`, `projections/` |
-| `export` | The site's own queries are saved as parquet files, and five graphics of the week are drawn. A separate job publishes them to a GitHub Release | `snapshot/` |
+| `export` | The site's own queries are saved as parquet files, and up to five graphics of the week are drawn. A separate job publishes them to a GitHub Release | `snapshot/` |
 
 The public website is a Streamlit app that reads those files. It never connects to a database, so it
 needs no password and costs nothing to host.
@@ -289,7 +289,7 @@ still unexplained.
 
 Not a model either. Fourteen fixed rules each name the week's best at one thing: passing yards, sacks, a
 comeback. A 400-yard game and a 4-sack game can't be compared by size, so each is judged by one question: in how many
-weeks since 1999 was the best at least this good? The five rarest are drawn. A player's number must match nflverse's
+weeks since 1999 was the best at least this good? Up to five of the rarest are drawn, and nothing that more than half of weeks matched. A player's number must match nflverse's
 official stats, its rank is counted again by separate code, and anything that disagrees is dropped.
 
 ## 6. Bugs worth telling

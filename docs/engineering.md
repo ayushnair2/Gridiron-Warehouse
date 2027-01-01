@@ -131,7 +131,8 @@ with the latest Snowflake week, because older releases held only their newest on
 Last, the same task draws the **graphics of the week** for Home
 ([snapshot/weekly.py](../snapshot/weekly.py)). Fourteen fixed rules each name the week's best at one
 thing, such as passing yards, sacks or a comeback. They are ordered by how rarely a week since 1999
-had one at least that good, and the five rarest are drawn, at most two of a kind. A player's number
+had one at least that good, and up to five of the rarest are drawn, at most two of a kind. A
+best that more than half of weeks matched is left out, so an ordinary week has fewer. A player's number
 must equal the one in nflverse's official player stats, its rank is counted a second time by other
 code from the exported file, and the drawn image must show it. A pick that fails any check is
 dropped. If the step itself fails, the rest of the export is published without graphics and the
