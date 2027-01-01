@@ -235,12 +235,21 @@ def _bars(rows, lower_better: bool = False) -> str:
     return "up"
 
 
-def _bar_mark(c: Canvas, p: Page, x0: float, x1: float, y: float, h: float, v, top: float, low: float, kind: str, color: str) -> None:
-    if not kind or not real(v):
+@dataclass(frozen=True)
+class Scale:
+    """What every bar of a list shares: how bars read, as in _bars, and the values they run between."""
+    kind: str
+    low: float
+    high: float
+
+
+def _bar_mark(c: Canvas, x0: float, x1: float, y: float, h: float, v, scale: Scale, color: str) -> None:
+    if not scale.kind or not real(v):
         return
-    zero = x0 + (x1 - x0) * (-low / (top - low))
-    x = zero + (x1 - x0) * v / (top - low)
-    if kind == "both":
+    span = scale.high - scale.low
+    zero = x0 + (x1 - x0) * (-scale.low / span)
+    x = zero + (x1 - x0) * v / span
+    if scale.kind == "both":
         c.rect(min(x, zero), y - h / 2, max(x, zero), y + h / 2, c.t.pos if v >= 0 else c.t.neg)
         c.vline(zero, y - h / 2 - 6, y + h / 2 + 6, c.t.axis, 2)
     else:
@@ -248,153 +257,201 @@ def _bar_mark(c: Canvas, p: Page, x0: float, x1: float, y: float, h: float, v, t
         c.rect(x0, y - h / 2, max(x, x0 + 3), y + h / 2, color)
 
 
+def _ink(c: Canvas, row, first: bool, scale: Scale) -> str:
+    """A number's colour: its sign where the bars show signs, else the accent for a leader."""
+    if scale.kind == "both":
+        return c.t.pos if real(row.value) and row.value > 0 else c.t.neg
+    return c.t.accent if first else c.t.text
+
+
+def _with_extras(c: Canvas, p: Page, row, extra, room: float, size: float) -> str:
+    """A row's detail, then as many of its other figures as the line still has room for."""
+    line = _whole(c, row.detail, room, 22 * p.u)
+    for label, text in extra:
+        more = " · ".join(filter(None, [line, _said_after(label, text)]))
+        if width(more, size) > room:
+            break
+        line = more
+    return line
+
+
+@dataclass(frozen=True)
+class RowType:
+    """A row's height and text sizes. Leaders have a larger one, every other row shares one."""
+    h: float
+    rank: int
+    name: float
+    detail: int
+    number: int
+    two: bool  # the detail has a line of its own under the name
+
+
+@dataclass(frozen=True)
+class Columns:
+    """Where the parts of a list's rows stand, when a row is one band: name, bar, other figures, number."""
+    name_w: float  # the name's, where the detail follows it on the same line
+    text_w: float  # the name's and detail's together
+    bar: tuple[float, float] | None  # None without room for one
+    figures: list[float]  # right edges
+    figure_size: int
+
+
 def _rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, extras: bool = True, among=None) -> None:
     """Rows of rank, swatch, name, detail, bar and number filling `box`. Rows ranked `lead` are drawn
     in the accent and larger. `among` is every row when these are one column of two: both columns
     then share one scale and one set of sizes."""
-    u, t = p.u, c.t
-    every = among or rows
-    top_tied = sum(r.rank == lead for r in rows)
-    boost = among is None and 0 < top_tied <= 2 and len(rows) > top_tied
+    u, every = p.u, among or rows
+    values = [x.value for x in every if real(x.value)]
+    scale = Scale(_bars(every, p.content.rows_lower_better), min([*values, 0]), max([*values, 0]))
+    labels = [label for label, _ in rows[0].extra] if extras else []
+    if any([label for label, _ in x.extra] != labels for x in rows):
+        labels = []
+
     # leaders get a row half as tall again, unless that squeezes the rest below what can be read
-    grow = min(1.55, max(1.0, (box.h - 40 * u * (len(rows) - top_tied)) / (40 * u * top_tied))) if boost else 1.0
-    r = box.h / (len(rows) + (grow - 1) * top_tied if boost else len(rows))
-    kind = _bars(every, p.content.rows_lower_better)
-    vals = [x.value for x in every if real(x.value)]
-    high, low = max([*vals, 0]), min([*vals, 0])
+    leaders, grow = sum(x.rank == lead for x in rows), 1.0
+    if among is not None or leaders > 2 or leaders == len(rows):
+        leaders = 0
+    if leaders:
+        grow = min(1.55, max(1.0, (box.h - 40 * u * (len(rows) - leaders)) / (40 * u * leaders)))
+    r = box.h / (len(rows) + (grow - 1) * leaders)
+
+    # the taller the rows, the more goes on lines of its own: the number and the bar, only the bar, or neither
     if r >= 250 * u and not p.wide:
-        _tall_rows(c, p, box, rows, lead, r, grow if boost else 1.0, kind, high, low)
+        _tall_rows(c, p, box, rows, lead, r, grow, scale)
         return
-    stack = r >= 112 * u and not p.wide  # tall rows carry their bar underneath, across the full width
-    # the header names the extra columns
-    labels = [e[0] for e in rows[0].extra] if extras and all([e[0] for e in x.extra] == [e[0] for e in rows[0].extra] for x in rows) else []
-
-    rank_size = round(max(22 * u, min(r * 0.42, 34 * u)))
-    rank_w = max(width(str(x.rank), round(rank_size * (1.3 if boost else 1)), True) for x in every) + 16 * u
-    sw = 16 * u if any(x.color for x in every) else 0
-    x_text = box.x0 + rank_w + (sw + 14 * u if sw else 0)
-    texts = [said(x.text) for x in rows]
-    room = box.x1 - x_text
-    all_texts = [said(x.text) for x in every]
-    num_size = common(all_texts, room * 0.4, min(r * 0.52, 66 * u), 22 * u, True)
-    num_top = common(texts[:top_tied], room * 0.42, min(r * grow * 0.52, 92 * u), 22 * u, True) if boost else num_size
-    num_w = max(width(s, num_top if i < top_tied and boost else num_size, True) for i, s in enumerate(all_texts))
-    names = [glyphs(x.name) or "–" for x in every]  # for sizes only
-    details = [glyphs(x.detail) for x in every]
-
-    def sizes(h: float) -> tuple[float, float, bool]:
-        """(largest name size, detail size, two lines) for a row `h` tall."""
-        if h >= 60 * u:
-            return min(h * (0.31 if stack else 0.40), 64 * u), max(22 * u, min(h * (0.17 if stack else 0.24), 32 * u)), True
-        return max(22 * u, min(h * 0.6, 30 * u)), max(22 * u, min(h * 0.5, 24 * u)), False
-
-    name_hi, det_size, two = sizes(r)
-    det_size = round(det_size)
-    text_room = room - num_w - 24 * u
-    # a row's text: names share a size, and one much longer than the rest shrinks alone
-    name_size = common(names, text_room if two else text_room * 0.62, name_hi, max(22 * u, name_hi * 0.72), True)
-    if two:
-        need = max(max(width(n, name_size, True) for n in names), max(width(d, det_size) for d in details))
-        name_w = need
-    else:
-        name_w = min(max(width(n, name_size, True) for n in names), text_room * 0.62)
-        need = name_w + 18 * u + max(width(d, det_size) for d in details) + 1  # or rounding cuts the longest
-    if boost and two and not stack:  # the leaders' larger name may widen the column a little
-        need = max(need, min(need * 1.2, max(width(n, round(name_size * 1.2), True) for n in names[:top_tied])))
-    need = min(need, text_room)
-
-    cols: list[tuple[int, float]] = []  # (index of the extra, its right edge)
-    bar = (0.0, 0.0)
-    if stack:
-        text_w = text_room
-    else:
-        x = box.x1 - num_w - 30 * u
-        spare = x - (x_text + need) - 24 * u
-        col_size = round(max(22 * u, min(r * 0.42, 28 * u)))
-        for i, label in enumerate(labels if p.wide else []):
-            w = max(width(glyphs(label), round(22 * u)), max(width(said(q.extra[i][1]), col_size) for q in rows)) + 30 * u
-            if spare - w < (190 * u if kind else 0):
-                break
-            cols.append((i, w))
-            spare -= w
-        end = x
-        for j in range(len(cols) - 1, -1, -1):
-            i, w = cols[j]
-            cols[j] = (i, end)
-            end -= w
-        if spare < 110 * u:
-            kind = ""
-        text_w = min(text_room, end - x_text - 8 * u) if not kind else need
-        bar = (x_text + need + 24 * u, end - (6 * u if cols else 0))
-        if cols:
-            size, y = round(22 * u), box.y0 - 13 * u
-            for i, right in cols:
-                c.text(right, y, glyphs(labels[i]), size, t.text2, False, "r")
-
+    stacked = r >= 112 * u and not p.wide
+    large, plain, x, num_w = _row_types(p, box, every, leaders, r, grow, stacked)
+    if not stacked:
+        cols = _columns(p, box, rows, every, leaders, plain, x, num_w, labels if p.wide else [], bool(scale.kind))
+        if not cols.bar:
+            scale = replace(scale, kind="")
+        for right, label in zip(cols.figures, labels):
+            c.text(right, box.y0 - 13 * u, glyphs(label), round(22 * u), c.t.text2, False, "r")
     y = box.y0
     for i, row in enumerate(rows):
         first = row.rank == lead
-        h = r * (grow if boost and i < top_tied else 1)
-        big = boost and i < top_tied
-        hi, ds, lines2 = sizes(h) if big else (name_size, det_size, two)
-        ds = round(ds)
-        color = t.accent if first else t.text
-        ink = t.pos if real(row.value) and row.value > 0 else t.neg
-        fill = t.accent if first else t.field
-        ns = num_top if big else num_size
-        c.hline(box.x0, box.x1, y, t.line, 1) if i else None
-        rs = round(rank_size * 1.3) if big else rank_size
-        if stack:
-            bh = max(8 * u, min(h * 0.11, 26 * u)) if kind else 0
-            under = max(14 * u, hi * 0.32)
-            block = hi * CAP + under + ds * CAP + (20 * u + bh if kind else 0)
-            ty = y + (h - block) / 2
-            c.text(box.x0, ty + hi * CAP, str(row.rank), min(rs, round(hi)), color if first else t.text2, True)
-            c.swatch(x_text - sw - 14 * u, ty + hi * CAP / 2, sw, row.color)
-            f = fit(row.name or "–", box.x1 - x_text - width(texts[i], ns, True) - 24 * u, hi, 22 * u, True)
-            c.mid(x_text, ty + hi * CAP / 2, f)
-            across = ty + (hi * CAP + under + ds * CAP) / 2 if row.detail else ty + hi * CAP / 2
-            c.text(box.x1, across + ns * CAP / 2, texts[i], ns, color if kind != "both" else ink, True, "r")
-            dy = ty + hi * CAP + under
-            free = box.x1 - x_text - width(texts[i], ns, True) - 24 * u
-            line = _whole(c, row.detail, free, 22 * u)
-            for label, text in row.extra if labels else ():
-                more = " · ".join(filter(None, [line, _said_after(label, text)]))
-                if width(more, ds) > free:
-                    break
-                line = more
-            if line:
-                c.put(x_text, dy, fit(line, free, ds, 22 * u), t.text2)
-            _bar_mark(c, p, x_text, box.x1, dy + ds * CAP + 20 * u + bh / 2, bh, row.value, high, low, kind, fill)
+        size = large if first else plain
+        if i:
+            c.hline(box.x0, box.x1, y, c.t.line)
+        if stacked:
+            _stacked_row(c, p, box, x, y, row, size, first, scale, row.extra if labels else ())
         else:
-            cy = y + h / 2
-            c.text(box.x0, cy + rs * CAP / 2, str(row.rank), rs, color if first else t.text2, True)
-            c.swatch(x_text - sw - 14 * u, cy, sw, row.color)
-            if lines2:
-                f = fit(row.name or "–", text_w, hi, 22 * u, True)
-                df = fit(_whole(c, row.detail, text_w, 22 * u), text_w, ds, 22 * u) if row.detail else None
-                # a "g" above and a "/" below reach into the space between
-                block = f.height + (max(h * 0.13, f.tail + 4 * u) + df.height if df else 0)
-                c.put(x_text, cy - block / 2, f)
-                if df:
-                    c.put(x_text, cy + block / 2 - df.height, df, t.text2)
-            else:
-                f = fit(row.name or "–", name_w, name_size, 22 * u, True)
-                c.mid(x_text, cy, f)
-                left = text_w - name_w - 18 * u
-                if row.detail and left > 60 * u:
-                    df = fit(_whole(c, row.detail, left, 22 * u), left, ds, 22 * u)
-                    c.text(x_text + name_w + 18 * u, cy + f.size * CAP / 2, df.lines[0], df.size, t.text2)
-                    if df.cut:
-                        c.drawn.shortened.append(df.cut)
-            _bar_mark(c, p, *bar, cy, max(10 * u, min(h * 0.36, 40 * u)), row.value, high, low, kind, fill)
-            for j, right in cols:
-                c.text(right, cy + col_size * CAP / 2, said(row.extra[j][1]), col_size, t.text, False, "r")
-            c.text(box.x1, cy + ns * CAP / 2, texts[i], ns, color if kind != "both" else ink, True, "r")
-        y += h
+            _band_row(c, p, box, x, y, row, size, first, scale, cols)
+        y += size.h
 
 
-def _tall_rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, r: float, grow: float, kind: str, high: float, low: float) -> None:
+def _row_types(p: Page, box: Box, every, leaders: int, r: float, grow: float, stacked: bool) -> tuple[RowType, RowType, float, float]:
+    """The leaders' type and everyone else's, where the names start and how wide the numbers are. Each size
+    is the largest the row's height allows at which the longest text fits, so a column is in one size."""
+    u = p.u
+
+    def by_height(h: float) -> tuple[float, int, bool]:
+        """(largest name, detail, two lines)"""
+        if h < 60 * u:
+            return max(22 * u, min(h * 0.6, 30 * u)), round(max(22 * u, min(h * 0.5, 24 * u))), False
+        return min(h * (0.31 if stacked else 0.40), 64 * u), round(max(22 * u, min(h * (0.17 if stacked else 0.24), 32 * u))), True
+
+    rank = round(max(22 * u, min(r * 0.42, 34 * u)))
+    rank_w = max(width(str(x.rank), round(rank * (1.3 if leaders else 1)), True) for x in every) + 16 * u
+    x0 = box.x0 + rank_w + (16 * u + 14 * u if any(x.color for x in every) else 0)
+    room = box.x1 - x0
+    texts = [said(x.text) for x in every]
+    number = common(texts, room * 0.4, min(r * 0.52, 66 * u), 22 * u, True)
+    largest = common(texts[:leaders], room * 0.42, min(r * grow * 0.52, 92 * u), 22 * u, True) if leaders else number
+    num_w = max(width(s, largest if i < leaders else number, True) for i, s in enumerate(texts))
+
+    hi, detail, two = by_height(r)
+    left = room - num_w - 24 * u
+    # one name much longer than the rest shrinks alone when it is drawn
+    name = common([glyphs(x.name) or "–" for x in every], left if two else left * 0.62, hi, max(22 * u, hi * 0.72), True)
+    plain = RowType(r, rank, name, detail, number, two)
+    hi, detail, two = by_height(r * grow)
+    large = RowType(r * grow, round(rank * 1.3), hi if two else name, detail, largest, two) if leaders else plain
+    return large, plain, x0, num_w
+
+
+def _columns(p: Page, box: Box, rows, every, leaders: int, plain: RowType, x0: float, num_w: float, labels, bars: bool) -> Columns:
+    """Share out a band's width. Names and details get what the longest needs, then the other figures as long
+    as a bar still fits, and the bar the rest."""
+    u = p.u
+    room = box.x1 - x0 - num_w - 24 * u
+    names = [glyphs(x.name) or "–" for x in every]
+    name_w = max(width(n, plain.name, True) for n in names)
+    detail_w = max(width(glyphs(x.detail), plain.detail) for x in every)
+    if plain.two:
+        need = max(name_w, detail_w)
+        if leaders:  # their larger name may widen the column a little
+            need = max(need, min(need * 1.2, max(width(n, round(plain.name * 1.2), True) for n in names[:leaders])))
+    else:
+        name_w = min(name_w, room * 0.62)
+        need = name_w + 18 * u + detail_w + 1  # or rounding cuts the longest
+    need = min(need, room)
+
+    end = box.x1 - num_w - 30 * u
+    spare = end - (x0 + need) - 24 * u
+    size, widths, figures = round(max(22 * u, min(plain.h * 0.42, 28 * u))), [], []
+    for i, label in enumerate(labels):
+        w = max(width(glyphs(label), round(22 * u)), max(width(said(x.extra[i][1]), size) for x in rows)) + 30 * u
+        if spare - w < (190 * u if bars else 0):
+            break
+        widths.append(w)
+        spare -= w
+    for w in reversed(widths):
+        figures.insert(0, end)
+        end -= w
+    if bars and spare >= 110 * u:
+        return Columns(name_w, need, (x0 + need + 24 * u, end - (6 * u if figures else 0)), figures, size)
+    return Columns(name_w, min(room, end - x0 - 8 * u), None, figures, size)
+
+
+def _stacked_row(c: Canvas, p: Page, box: Box, x: float, y: float, row, size: RowType, first: bool, scale: Scale, extra) -> None:
+    """A tall row: name over detail on the left, the number on the right, the bar underneath across the full width."""
+    u, t, text = p.u, c.t, said(row.text)
+    bar = max(8 * u, min(size.h * 0.11, 26 * u)) if scale.kind else 0
+    under = max(14 * u, size.name * 0.32)
+    words = size.name * CAP + under + size.detail * CAP
+    top = y + (size.h - (words + (20 * u + bar if scale.kind else 0))) / 2
+    middle = top + size.name * CAP / 2  # of the name
+    free = box.x1 - x - width(text, size.number, True) - 24 * u
+    c.text(box.x0, top + size.name * CAP, str(row.rank), min(size.rank, round(size.name)), t.accent if first else t.text2, True)
+    c.swatch(x - 16 * u - 14 * u, middle, 16 * u, row.color)
+    c.mid(x, middle, fit(row.name or "–", free, size.name, 22 * u, True))
+    beside = top + words / 2 if row.detail else middle
+    c.text(box.x1, beside + size.number * CAP / 2, text, size.number, _ink(c, row, first, scale), True, "r")
+    line = _with_extras(c, p, row, extra, free, size.detail)
+    if line:
+        c.put(x, top + size.name * CAP + under, fit(line, free, size.detail, 22 * u), t.text2)
+    _bar_mark(c, x, box.x1, top + words + 20 * u + bar / 2, bar, row.value, scale, t.accent if first else t.field)
+
+
+def _band_row(c: Canvas, p: Page, box: Box, x: float, y: float, row, size: RowType, first: bool, scale: Scale, cols: Columns) -> None:
+    """A row in one band: everything centred on one line, the detail under the name where the row is tall enough for two."""
+    u, t, cy = p.u, c.t, y + size.h / 2
+    c.text(box.x0, cy + size.rank * CAP / 2, str(row.rank), size.rank, t.accent if first else t.text2, True)
+    c.swatch(x - 16 * u - 14 * u, cy, 16 * u, row.color)
+    if size.two:
+        name = fit(row.name or "–", cols.text_w, size.name, 22 * u, True)
+        detail = fit(_whole(c, row.detail, cols.text_w, 22 * u), cols.text_w, size.detail, 22 * u) if row.detail else None
+        # a "g" above and a "/" below reach into the space between
+        block = name.height + (max(size.h * 0.13, name.tail + 4 * u) + detail.height if detail else 0)
+        c.put(x, cy - block / 2, name)
+        if detail:
+            c.put(x, cy + block / 2 - detail.height, detail, t.text2)
+    else:
+        name = fit(row.name or "–", cols.name_w, size.name, 22 * u, True)
+        c.mid(x, cy, name)
+        left = cols.text_w - cols.name_w - 18 * u
+        if row.detail and left > 60 * u:  # on the name's baseline
+            detail = fit(_whole(c, row.detail, left, 22 * u), left, size.detail, 22 * u)
+            c.put(x + cols.name_w + 18 * u, cy + name.size * CAP / 2 - detail.size * CAP, detail, t.text2)
+    if cols.bar:
+        _bar_mark(c, *cols.bar, cy, max(10 * u, min(size.h * 0.36, 40 * u)), row.value, scale, t.accent if first else t.field)
+    for right, (_, text) in zip(cols.figures, row.extra):
+        c.text(right, cy + cols.figure_size * CAP / 2, said(text), cols.figure_size, t.text, False, "r")
+    c.text(box.x1, cy + size.number * CAP / 2, said(row.text), size.number, _ink(c, row, first, scale), True, "r")
+
+
+def _tall_rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, r: float, grow: float, scale: Scale) -> None:
     """A few rows with a tall image to themselves: the number gets a line of its own under the name."""
     u, t = p.u, c.t
     rank_w = max(width(str(x.rank), round(56 * u), True) for x in rows) + 26 * u
@@ -406,25 +463,18 @@ def _tall_rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, r: float, g
     for i, row in enumerate(rows):
         first = row.rank == lead
         h = r * (grow if first else 1)
-        color = t.accent if first else t.text
-        ink = color if kind != "both" else t.pos if real(row.value) and row.value > 0 else t.neg
         name = fit(row.name or "–", room - 44 * u, name_size * (1.12 if first and grow > 1 else 1), 24 * u, True, 2)
         num = fit(texts[i], room, num_size * (1.25 if first and grow > 1 else 1), 40 * u, True)
         ds = round(min(36 * u, r * 0.13))
-        line = _whole(c, row.detail, room, 22 * u)
-        for label, text in row.extra:
-            more = " · ".join(filter(None, [line, _said_after(label, text)]))
-            if width(more, ds) > room:
-                break
-            line = more
+        line = _with_extras(c, p, row, row.extra, room, ds)
         det = fit(line, room, ds, 22 * u) if line else None
-        bh = 26 * u if kind else 0
+        bh = 26 * u if scale.kind else 0
         gap = min(34 * u, r * 0.09)
-        block = name.height + (gap + det.height if det else 0) + gap * 1.3 + num.height + (max(gap, num.tail + 8 * u) + bh if kind else 0)
+        block = name.height + (gap + det.height if det else 0) + gap * 1.3 + num.height + (max(gap, num.tail + 8 * u) + bh if scale.kind else 0)
         ty = y + (h - block) / 2
         if i:
             c.hline(box.x0, box.x1, y, t.line)
-        c.text(box.x0, ty + name.size * CAP, str(row.rank), min(name.size, round(56 * u)), color if first else t.text2, True)
+        c.text(box.x0, ty + name.size * CAP, str(row.rank), min(name.size, round(56 * u)), t.accent if first else t.text2, True)
         sw = 28 * u if c.swatch(x0, ty + name.size * CAP / 2, 28 * u, row.color) else 0
         c.put(x0 + (sw + 16 * u if sw else 0), ty, name)
         ty += name.height + gap
@@ -432,9 +482,9 @@ def _tall_rows(c: Canvas, p: Page, box: Box, rows, lead: int | None, r: float, g
             c.put(x0, ty, det, t.text2)
             ty += det.height + gap
         ty += gap * 0.3
-        c.put(x0, ty, num, ink)
+        c.put(x0, ty, num, _ink(c, row, first, scale))
         ty += num.height + max(gap, num.tail + 8 * u)
-        _bar_mark(c, p, x0, box.x1, ty + bh / 2, bh, row.value, high, low, kind, t.accent if first else t.field)
+        _bar_mark(c, x0, box.x1, ty + bh / 2, bh, row.value, scale, t.accent if first else t.field)
         y += h
 
 
@@ -1227,137 +1277,166 @@ def _zone(c: Canvas, p: Page, b: Box, z: Zone | None, near: float, far: float) -
 # --- win probability -------------------------------------------------------------------------------
 
 def winprob(c: Canvas, p: Page, body: Box) -> None:
-    u, t, g = p.u, c.t, p.content.game
+    """The final score, the home side's chance play by play, and the plays that moved it most."""
+    g = p.content.game
     assert g is not None
-    # the final score, the largest thing on the page
+    line = [(x, min(max(v, 0), 1)) for x, v in g.line if real(x) and real(v)]
+    moments = [q for q in g.moments if real(q[0]) and real(q[1])]
+    top = _scoreboard(c, p, body)
+    chart, key = _chart_and_key(p, Box(0, top, c.w, body.y1), len(moments))
+    # drawn first: only the moments that fit in words get a number on the line
+    fitted = _moments(c, p, key, moments) if moments and key.h > 0 else 0
+    status = g.status if g.status != "Final" else ""
+    y = _bar(c, p, 0, chart.x1, top, "Win probability",
+             status if fitted or not moments else f"no room for {len(moments)} numbered moments")
+    chart = replace(chart, y0=y)
+    if line:
+        _chances(c, p, chart, line, moments[:fitted])
+    else:
+        _empty(c, p, chart, "No win probability for this game")
+
+
+def _scoreboard(c: Canvas, p: Page, body: Box) -> float:
+    """Both names and scores on one line, mirrored about the middle, the winner's score in the accent.
+    Returns where it ends."""
+    u, t, g = p.u, c.t, p.content.game
     points = [int(s) if (s := glyphs(v)).isascii() and s.isdigit() else None for v in (g.away_score, g.home_score)]
     won = -1 if None in points or points[0] == points[1] else int(points[1] > points[0])
     h = min((150 if p.story else 116) * u, body.h * 0.24)
-    c.hline(0, c.w, body.y0, t.border)
-    cy = body.y0 + 16 * u + h / 2
-    half = c.w / 2
+    cy, half, small = body.y0 + 16 * u + h / 2, c.w / 2, round(22 * u)
+    # the scores share one size, and each name gets what its score leaves
     scores = [said(g.away_score), said(g.home_score)]
     size = common(scores, half * 0.42, h * 1.15, 40 * u, True)
-    sides = ((g.away, g.away_color, "away"), (g.home, g.home_color, "home"))
     nums = [fit(s, half * 0.42, size, 30 * u, True) for s in scores]
     rooms = [half - 34 * u - n.width - 28 * u - p.m for n in nums]
-    team, deep = min(fit(s[0] or "–", r, 52 * u, 24 * u, True).size for s, r in zip(sides, rooms)), 1
+    names = [g.away or "–", g.home or "–"]
+    # so do the names: on one line if that stays readable, else on two
+    team, deep = min(fit(s, r, 52 * u, 24 * u, True).size for s, r in zip(names, rooms)), 1
     if team < 30 * u:
         most = min(44 * u, (h - 36 * u) / (1.22 + CAP))
-        team, deep = min(fit(s[0] or "–", r, most, 24 * u, True, 2, True).size for s, r in zip(sides, rooms)), 2
-    small = round(22 * u)
-    if g.neutral:
-        sides = tuple((name, color, "neutral field") for name, color, _ in sides)
-    for i, (name, color, where) in enumerate(sides):  # each name stands beside its score, mirrored
-        ink = t.text2 if won in (0, 1) and won != i else t.text
-        away = i == 0
-        x = half - 34 * u if away else half + 34 * u
-        c.mid(x, cy, nums[i], t.accent if won == i else ink, "r" if away else "l")
-        x += -(nums[i].width + 28 * u) if away else nums[i].width + 28 * u
-        f = fit(name or "–", rooms[i], team, team, True, deep, deep == 2)
-        top = cy - (f.height + 20 * u + small * CAP) / 2
-        c.put(x, top, f, ink, "r" if away else "l")
-        y = top + f.height + 20 * u + small * CAP / 2
-        sw = 18 * u
-        shift = sw + 10 * u if c.swatch(x - sw if away else x, y, sw, color) else 0
-        c.text(x - shift if away else x + shift, y + small * CAP / 2, where, small, t.text2, False, "r" if away else "l")
+        team, deep = min(fit(s, r, most, 24 * u, True, 2, True).size for s, r in zip(names, rooms)), 2
+
+    c.hline(0, c.w, body.y0, t.border)
     c.hline(half - 14 * u, half + 14 * u, cy, t.axis, 4)
-    top = body.y0 + h + 32 * u
+    for i, (color, where) in enumerate(((g.away_color, "away"), (g.home_color, "home"))):
+        out, align = (-1, "r") if i == 0 else (1, "l")  # which way is outward from the middle
+        ink = t.text2 if won == 1 - i else t.text
+        x = half + out * 34 * u
+        c.mid(x, cy, nums[i], t.accent if won == i else ink, align)
+        x += out * (nums[i].width + 28 * u)
+        name = fit(names[i], rooms[i], team, team, True, deep, deep == 2)
+        top = cy - (name.height + 20 * u + small * CAP) / 2
+        c.put(x, top, name, ink, align)
+        y, sw = top + name.height + 20 * u + small * CAP / 2, 18 * u
+        if c.swatch(x - sw if i == 0 else x, y, sw, color):
+            x += out * (sw + 10 * u)
+        c.text(x, y + small * CAP / 2, "neutral field" if g.neutral else where, small, t.text2, False, align)
+    return body.y0 + h + 32 * u
 
-    line = [(x, min(max(v, 0), 1)) for x, v in g.line if real(x) and real(v)]
-    moments = [q for q in g.moments if real(q[0]) and real(q[1])]
-    # moments get the right third of a wide image, or the lower part of the others
+
+def _chart_and_key(p: Page, box: Box, moments: int) -> tuple[Box, Box]:
+    """Where the line goes and where its moments do: the right of a wide image, else the lower part."""
+    u = p.u
     if p.wide:
-        chart = Box(0, top, c.w * 0.54 if moments else c.w, body.y1)
-        key = Box(c.w * 0.54, top, c.w, body.y1)
-    else:
-        rest = body.y1 - top
-        want = min(rest * (0.48 if p.story else 0.46), (50 + len(moments) * (130 if p.story else 80)) * u) if moments else 0
-        if rest - want < 270 * u:  # the line comes first; what's left may hold a moment or two
-            want = max(rest - 270 * u, 0)
-            want = want if want >= 120 * u else 0
-        chart = Box(0, top, c.w, body.y1 - want)
-        key = Box(0, body.y1 - want, c.w, body.y1)
-    fitted = _moments(c, p, key, moments) if moments and key.h > 0 else 0
-    y0 = _bar(c, p, 0, chart.x1, top, "Win probability", f"no room for {len(moments)} numbered moments" if moments and not fitted else "" if g.status == "Final" else g.status)
-    if not line:
-        _empty(c, p, Box(0, y0, chart.x1, chart.y1), "No win probability for this game")
-        return
+        split = box.x1 * 0.54
+        return replace(box, x1=split if moments else box.x1), replace(box, x0=split)
+    want = min(box.h * (0.48 if p.story else 0.46), (50 + moments * (130 if p.story else 80)) * u) if moments else 0
+    if box.h - want < 270 * u:  # the line comes first; what's left may hold a moment or two
+        want = max(box.h - 270 * u, 0)
+        want = want if want >= 120 * u else 0
+    return replace(box, y1=box.y1 - want), replace(box, y0=box.y1 - want)
 
-    left = p.m + width("100%", small) + 14 * u
-    right = chart.x1 - (p.m if chart.x1 == c.w else 30 * u)
+
+def _chances(c: Canvas, p: Page, box: Box, line, moments) -> None:
+    """The home side's chance as a stepped line over the quarters, filled toward the likelier winner, with
+    each moment's number beside it."""
+    u, t, g, small = p.u, c.t, p.content.game, round(22 * p.u)
     # each team's name is on the side of the line that means it is winning
-    f_home = fit(f"↑ {g.home} more likely", right - left, 24 * u, 22 * u, True)
-    f_away = fit(f"↓ {g.away} more likely", right - left, 24 * u, 22 * u, True)
-    c.put(left, y0 + 14 * u, f_home)
-    plot_top = y0 + 14 * u + f_home.height + 18 * u
-    base = chart.y1 - 14 * u - f_away.height - 14 * u - small * CAP - 14 * u
-    c.put(left, chart.y1 - 14 * u - f_away.height, f_away)
-    xs = [x for x, _ in line]
-    marks = [(x, glyphs(s)) for x, s in g.quarters if real(x)]
-    xlo, xhi = min([*xs, *(x for x, _ in marks)]), max([*xs, *(x for x, _ in marks)])
-    xhi = xhi if xhi > xlo else xlo + 1
-    X = lambda x: left + (x - xlo) / (xhi - xlo) * (right - left)  # noqa: E731
-    Y = lambda v: base - v * (base - plot_top)  # noqa: E731
-    path = []
-    for x, v in line:  # a chance holds until the next play changes it
-        if path:
-            path.append((X(x), path[-1][1]))
-        path.append((X(x), Y(v)))
+    left, right = p.m + width("100%", small) + 14 * u, box.x1 - (p.m if box.x1 == c.w else 30 * u)
+    home = fit(f"↑ {g.home} more likely", right - left, 24 * u, 22 * u, True)
+    away = fit(f"↓ {g.away} more likely", right - left, 24 * u, 22 * u, True)
+    c.put(left, box.y0 + 14 * u, home)
+    c.put(left, box.y1 - 14 * u - away.height, away)
+    plot = Box(left, box.y0 + 14 * u + home.height + 18 * u, right, box.y1 - 14 * u - away.height - 14 * u - small * CAP - 14 * u)
+
+    quarters = [(x, glyphs(s)) for x, s in g.quarters if real(x)]
+    times = [x for x, _ in [*line, *quarters]]
+    lo, hi = min(times), max(times)
+    hi = hi if hi > lo else lo + 1
+    X = lambda x: left + (x - lo) / (hi - lo) * (right - left)  # noqa: E731
+    Y = lambda v: plot.y1 - v * plot.h  # noqa: E731
+
+    # a chance holds until the next play changes it, so the line goes across and then up or down
+    path = [(X(line[0][0]), Y(line[0][1]))]
+    for x, v in line[1:]:
+        path += [(X(x), path[-1][1]), (X(x), Y(v))]
     steps = list(zip(path, path[1:]))
-    for (a, y), (b, _) in steps:  # filled toward the likelier winner
+    for (a, y), (b, _) in steps:
         c.rect(a, min(y, Y(0.5)), b, max(y, Y(0.5)), t.grid)
-    for v in (0, 0.25, 0.5, 0.75, 1):
+    for v, least in ((0, 30), (0.25, 120), (0.5, 60), (0.75, 120), (1, 30)):  # the height each label needs
         c.hline(left, right, Y(v), t.axis if v == 0.5 else t.grid, 2 if v == 0.5 else 1)
-        if (base - plot_top) * 0.25 > 30 * u or v in (0, 1) and base - plot_top > 30 * u or v == 0.5 and base - plot_top > 60 * u:
+        if plot.h > least * u:
             c.text(left - 14 * u, Y(v) + small * CAP / 2, f"{v:.0%}", small, t.text2, False, "r")
-    edge = -math.inf
-    for i, (x, s) in enumerate(marks):
-        if x > xlo:
-            c.dotted(X(x), plot_top, X(x), base, t.axis, 2, 10)
-        nxt = X(marks[i + 1][0]) if i + 1 < len(marks) else right
-        w = width(s, small)
-        a = min(max((X(x) + nxt) / 2 - w / 2, left), right - w)
-        if a > edge + 10 * u:
-            c.text(a, base + 14 * u + small * CAP, s, small, t.text2)
-            edge = a + w
+    _quarters(c, p, plot, [(X(x), s) for x, s in quarters])
     r = 2.5 * u
     for (a, y), (b, z) in steps or [(path[0], path[0])]:
         c.rect(min(a, b) - r, min(y, z) - r, max(a, b) + r, max(y, z) + r, t.accent)
 
-    # numbered tags just off the line, each in the nearest spot that covers neither the line nor another
-    taken: list[tuple[float, float]] = []
     tag = 30 * u
-    half = tag / 2 + 5 * u
-    leads: list[tuple[float, float]] = []  # points along the lines from tags to their moments
-    at = [(X(min(max(x, xlo), xhi)), Y(min(max(v, 0), 1))) for x, v, _, _ in moments[:fitted]]
-    ring = [(d * tag * math.cos(k * math.pi / 8), d * tag * math.sin(k * math.pi / 8)) for d in (1.3, 1.9, 2.6, 3.4, 4.4, 5.6) for k in range(16)]
-    for i, (px, py) in enumerate(at):
+    at = [(X(min(max(x, lo), hi)), Y(min(max(v, 0), 1))) for x, v, _, _ in moments]
+    for i, (point, spot) in enumerate(zip(at, _tag_spots(at, steps, plot, tag, u)), 1):
+        if spot:
+            x, y = spot
+            c.lines([[point, spot]], t.text2, 2)
+            c.dots([point], 7 * u, t.text)
+            c.rect(x - tag / 2, y - tag / 2, x + tag / 2, y + tag / 2, t.text)
+            c.text(x, y + small * CAP / 2, str(i), small, t.bg, True, "m")
+
+
+def _quarters(c: Canvas, p: Page, plot: Box, starts) -> None:
+    """A dotted line where each quarter starts and its name under the middle of it, if it clears the one before."""
+    u, small = p.u, round(22 * p.u)
+    edge = -math.inf
+    for (x, s), (end, _) in zip(starts, [*starts[1:], (plot.x1, "")]):
+        if x > plot.x0:
+            c.dotted(x, plot.y0, x, plot.y1, c.t.axis, 2, 10)
+        w = width(s, small)
+        a = min(max((x + end) / 2 - w / 2, plot.x0), plot.x1 - w)
+        if a > edge + 10 * u:
+            c.text(a, plot.y1 + 14 * u + small * CAP, s, small, c.t.text2)
+            edge = a + w
+
+
+def _tag_spots(points, steps, plot: Box, tag: float, u: float) -> list[tuple[float, float] | None]:
+    """A centre for each point's numbered tag, None where there's no room. 96 spots in six rings around the
+    point are tried: one outside the plot or on another tag is out, and of the rest the cheapest wins. Distance
+    costs 1 for each tag's width, covering the line or a point 6, and crossing another tag's lead 4."""
+    half = tag / 2 + 5 * u  # a tag with some air around it
+    near = lambda a, b, d: abs(a[0] - b[0]) < d and abs(a[1] - b[1]) < d  # noqa: E731
+    ring = [(d * tag * math.cos(k * math.pi / 8), d * tag * math.sin(k * math.pi / 8))
+            for d in (1.3, 1.9, 2.6, 3.4, 4.4, 5.6) for k in range(16)]
+    spots, leads = [], []  # leads: points along the lines from tags to their moments
+    for x, y in points:
+        taken = [s for s in spots if s]
         best = None
         for dx, dy in ring:
-            q = (px + dx, py + dy)
-            if not (left + half <= q[0] <= right - tag / 2 and plot_top + half <= q[1] <= base - half):
+            spot = (x + dx, y + dy)
+            if not (plot.x0 + half <= spot[0] <= plot.x1 - tag / 2 and plot.y0 + half <= spot[1] <= plot.y1 - half):
                 continue
-            if any(abs(q[0] - a) < tag + 6 and abs(q[1] - b) < tag + 6 for a, b in taken):
+            if any(near(spot, s, tag + 6) for s in taken):
                 continue
-            cost = math.hypot(dx, dy) / tag
-            cost += 6 * any(min(a[0], b[0]) < q[0] + half and max(a[0], b[0]) > q[0] - half
-                            and min(a[1], b[1]) < q[1] + half and max(a[1], b[1]) > q[1] - half for a, b in steps)
-            cost += 6 * sum(abs(q[0] - a) < half + 7 * u and abs(q[1] - b) < half + 7 * u for a, b in at)
-            lead = [(px + dx * s / 12, py + dy * s / 12) for s in range(13)]
-            cost += 4 * any(abs(a - e) < half and abs(b - f) < half for a, b in lead for e, f in taken)
-            cost += 4 * any(abs(a - q[0]) < half and abs(b - q[1]) < half for a, b in leads)
+            lead = [(x + dx * k / 12, y + dy * k / 12) for k in range(13)]
+            on_line = any(min(a[0], b[0]) < spot[0] + half and max(a[0], b[0]) > spot[0] - half
+                          and min(a[1], b[1]) < spot[1] + half and max(a[1], b[1]) > spot[1] - half for a, b in steps)
+            on_points = sum(near(spot, q, half + 7 * u) for q in points)
+            crosses = any(near(q, s, half) for q in lead for s in taken)
+            crossed = any(near(q, spot, half) for q in leads)
+            cost = math.hypot(dx, dy) / tag + 6 * on_line + 6 * on_points + 4 * crosses + 4 * crossed
             if best is None or cost < best[0]:
-                best = (cost, q, lead)
-        if best is None:
-            continue
-        q = best[1]
-        leads += best[2]
-        taken.append(q)
-        c.lines([[(px, py), q]], t.text2, 2)
-        c.dots([(px, py)], 7 * u, t.text)
-        c.rect(q[0] - tag / 2, q[1] - tag / 2, q[0] + tag / 2, q[1] + tag / 2, t.text)
-        c.text(q[0], q[1] + small * CAP / 2, str(i + 1), small, t.bg, True, "m")
+                best = (cost, spot, lead)
+        spots.append(best[1] if best else None)
+        leads += best[2] if best else []
+    return spots
 
 
 def _moments(c: Canvas, p: Page, box: Box, moments) -> int:

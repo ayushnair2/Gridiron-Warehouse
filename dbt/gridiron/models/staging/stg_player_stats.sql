@@ -2,7 +2,7 @@
 -- downstream can average a missing value: air yards and YAC before 2006 (receiving ones
 -- before 2009), and targets in 2003-2008, when play-by-play named no receiver on
 -- incompletions. tackles for loss are 0 for 2003-2011 and QB hits for 2003-2005, seasons
--- with about 2,000 of each on either side
+-- with about 2,000 of each on either side. punts and returns are recorded in every season
 select
     player_id,
     player_name,

@@ -8,10 +8,10 @@ import components as ui
 import finder
 import seasonhub as hub
 from components import Col
-from warehouse import (ONE_AT_A_TIME, all_games, award_winners, data_version, defender_seasons, games, kicker_seasons, season_table, team_seasons, team_then,
+from warehouse import (ONE_AT_A_TIME, all_games, award_winners, data_version, games, ids_by_page, team_seasons, team_then,
                        teams_in, upcoming_games)
 
-LEAD = "How a season went: who won it, how far each team got, where every team finished and who led the league."
+LEAD = "How a season went, or is going: where every team stands, how far each one got and who led the league."
 records = team_seasons()
 if records.empty:
     ui.page("Season", LEAD)
@@ -23,7 +23,7 @@ top = st.container()
 with ui.controls():
     asked = {str(y): y for y in years}.get(st.query_params.get("season"), years[0])
     season = st.selectbox("Season", years, index=years.index(asked), key="sn_season")
-st.query_params["season"] = str(season)
+ui.keep_address(season=season)
 
 played, ahead = games(), upcoming_games()
 info = teams_in(season)
@@ -86,8 +86,18 @@ if len(post):
         ui.note("Straight into the divisional round, without a wild card game: "
                 + ", ".join(nick.get(t, t) for t in sorted(rested, key=lambda t: nick.get(t, t))) + ".")
 
-# --- standings -------------------------------------------------------------------
+# --- playoff picture -------------------------------------------------------------
 team_links = {t: ui.link("teams", team=t, season=season) for t in table["team"]}
+if not done and not len(post) and table["games"].min() >= hub.PICTURE_FROM:
+    picture = hub.playoff_picture(table, played, season, nick)
+    for box, (conference, rows) in zip(st.columns(2), picture.groupby("conference")):
+        with box:
+            ui.section(f"{conference} playoff picture", "if the season ended now")
+            st.markdown(hub.standings_html(rows, name, team_links, swatches, ui.define, "spot", hub.PICTURE), unsafe_allow_html=True)
+    ui.note("Seeds use the [NFL's tiebreakers](https://www.nfl.com/standings/tie-breaking-procedures) on the games played so far. "
+            "This is where teams stand and not a forecast, and it doesn't say who has clinched a place or is out of the running.")
+
+# --- standings -------------------------------------------------------------------
 for box, (conference, rows) in zip(st.columns(2), table.groupby("conference")):
     with box:
         ui.section(f"{conference} standings", "regular season" if done or len(post) else f"through {through}",
@@ -96,14 +106,11 @@ for box, (conference, rows) in zip(st.columns(2), table.groupby("conference")):
 ui.note("W–L is wins and losses, with ties last when there are any. PF and PA are points for and against. Home, Div and Conf are records at "
         "home, against the team's own division and against its own conference."
         + (" Playoffs is the round a team lost in." if table["exit"].notna().any() else ""))
-ui.note("**Order:** [[win %|win_pct]], then the games between the teams level on it, then division record, conference record and "
-        "point difference. The NFL's own tiebreakers go further, so teams level on win % can finish the other way round "
-        "officially. This is not a list of division winners or playoff seeds.")
+ui.note("**Order:** [[win %|win_pct]], then the [NFL's tiebreakers](https://www.nfl.com/standings/tie-breaking-procedures): the games "
+        "between the teams level on it, division record, common games, conference record, and on from there.")
 
 # --- leaders ---------------------------------------------------------------------
-known = {"player": set(season_table()["player_id"])}
-for page, frame in (("defenders", defender_seasons()), ("kickers", kicker_seasons())):
-    known[page] = set(frame["player_id"]) if len(frame) else set()
+known = ids_by_page()
 
 
 @st.cache_resource(max_entries=60, show_spinner=False)

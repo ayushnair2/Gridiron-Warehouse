@@ -30,5 +30,10 @@ enableStaticServing = true
 # from their address, so reconnecting later loses nothing but a half-typed input
 disconnectedSessionTTL = 30
 
+[runner]
+# a full collection after every page run stops every other visitor's page for its length;
+# warehouse.give_back_memory() does one every ten seconds instead
+postScriptGC = false
+
 [client]
 toolbarMode = "minimal"

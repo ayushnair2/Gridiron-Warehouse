@@ -354,7 +354,7 @@ def plays_html(big: pd.DataFrame, names: dict[str, str], home: str, away: str,
 
 TEAM_ROWS = [("First downs", "first_downs", ".0f"), ("Total yards", "total_yards", ",.0f"),
              ("Passing yards", "passing_yards", ",.0f"), ("Rushing yards", "rushing_yards", ",.0f"),
-             ("Plays", "plays", ".0f"), ("Turnovers", "turnovers", ".0f"),
+             ("Plays", "plays", ".0f"), ("Offence's turnovers", "turnovers", ".0f"),
              ("EPA per play", "epa_per_play", "+.3f"), ("Success rate", "success_rate", ".1%")]
 
 

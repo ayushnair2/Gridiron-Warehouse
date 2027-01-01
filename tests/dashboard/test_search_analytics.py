@@ -178,14 +178,13 @@ def test_two_seasons_are_refused_and_last_season_is_read():
 
 # --- names -------------------------------------------------------------------------------
 
-def test_a_common_last_name_lists_the_most_recent_and_counts_the_rest():
+def test_a_common_last_name_lists_who_played_most_and_counts_the_rest():
     a = ask("hill")
     assert a.kind == "ambiguous" and len(a.options) == search.MAX_OPTIONS
     assert "matches 15 players" in a.headline and "3 more match" in a.headline
-    seasons = [int(label[-4:]) for _, label in a.options]
-    assert seasons == sorted(seasons, reverse=True)
-    latest = [pid for pid, label in a.options if label.endswith("2001")]
-    assert latest == ["H14", "H11", "H08", "H05", "H02"]  # most plays first
+    played = CTX.seasons.groupby("player_id")["plays"].sum()
+    ids = [pid for pid, _ in a.options]
+    assert list(played[ids]) == sorted(played[ids], reverse=True) and played[ids].min() >= played[played.index.str.fullmatch(r"H\d\d") & ~played.index.isin(ids)].max()
 
 
 def test_options_for_a_stated_season_are_that_seasons_rows():
@@ -224,9 +223,11 @@ def test_two_players_without_vs_are_not_answered_for_one():
     assert "put 'vs' between" in ask("josh allen saquon barkley 2024").headline
 
 
-def test_words_that_were_ignored_are_listed():
-    assert "not used: 'rookie'" in interp(ask("most rushing yards by a rookie 2024"))
-    assert "not used: 'snow'" in interp(ask("josh allen vs peyton manning in snow 2004"))
+def test_words_that_were_ignored_open_the_headline():
+    assert ask("most rushing yards by a rookie 2024").headline.startswith("I couldn't use 'rookie', so this is without it. ")
+    assert ask("josh allen vs peyton manning in snow 2004").headline.startswith("I couldn't use 'snow'")
+    a = ask("who has the most rushing yards right now")
+    assert "couldn't" not in a.headline and "not used: 'right', 'now'" in interp(a)  # changes nothing
 
 
 def test_existing_kinds_never_load_the_large_datasets():
@@ -531,7 +532,7 @@ EXAMPLE_CTX = search.Context(metrics.prepare(pd.concat([SEASONS[["player_id", "p
 @pytest.mark.parametrize("kind, q", _page_examples())
 def test_page_examples_are_the_kind_they_are_listed_under(kind, q):
     a = ask(q, EXAMPLE_CTX)
-    expected = {"player": {"player_season", "player_seasons"}, "teams": {"team_rank", "team_season"}, "throws": {"passing_map", "leaders"},
+    expected = {"player": {"player_season", "player_seasons", "career"}, "teams": {"team_rank", "team_season"}, "throws": {"passing_map", "leaders"},
                 "situations": {"split"}, "defence": {"specialists", "specialist_seasons"}, "season": {"season", "award"}}.get(kind, {kind})
     assert a.kind in expected, (q, a.kind, a.headline)
 

@@ -4,17 +4,16 @@ Ranks and percentiles are against qualified players of the same season and posit
 edge rusher listed as a linebacker is measured against that year's linebackers.
 """
 
-import re
-
 import pandas as pd
 import streamlit as st
 
-import charts
 import components as ui
 import defence
 import finder
+import specialists
 from components import Col
-from warehouse import all_games, award_winners, data_version, defender_seasons, season_table, team_then, teams_in, teams_then
+from specialists import number, prepared
+from warehouse import all_games, teams_in
 
 LEAD = ("Who rushes the passer, makes the tackles and breaks up throws. Linemen (DL), linebackers (LB) and defensive backs "
         "(DB) each get the stats that suit the job, with a [[percentile]] to say how good a number is.")
@@ -27,17 +26,7 @@ PHONE = {"DL": ("sacks", "tackles_for_loss", "tackles"), "LB": ("tackles", "sack
 TOP = 50
 
 
-@st.cache_resource(ttl=3600, max_entries=2, show_spinner=False)
-def _prepared(version: str) -> pd.DataFrame:
-    return defence.prepare(defender_seasons(), teams_then)
-
-
-def number(name: str) -> int | None:
-    v = st.query_params.get(name) or ""
-    return int(v) if v.isascii() and v.isdigit() and len(v) == 4 else None
-
-
-seasons = _prepared(data_version())
+seasons = prepared("defence")
 if seasons.empty:
     ui.page("Defenders", LEAD)
     st.info("Defensive stats aren't in the data loaded here yet. They arrive with the next weekly update.")
@@ -47,15 +36,7 @@ years = sorted((int(y) for y in seasons["season"].unique()), reverse=True)
 asked = st.query_params.get("player") or ""
 mine = seasons[seasons["player_id"] == asked].sort_values("season", ascending=False)
 if asked and mine.empty:
-    offence = season_table()
-    other = offence[offence["player_id"] == asked]
-    if len(other):
-        ui.note(f"**{other.iloc[0]['player_name']} has no regular-season defensive stats.** "
-                f"[Open the Player page](player?player={asked}) for passing, rushing and receiving.")
-    else:
-        # only show the id back if it looks like one; never echo arbitrary URL text
-        shown = f"id {asked}" if re.fullmatch(r"[\w-]{1,20}", asked, re.ASCII) else "the id in the link"
-        st.warning(f"No player with {shown} has regular-season defensive stats since 1999. Here is the leaderboard instead.")
+    specialists.not_found(asked, "defensive stats")
 
 
 def leaderboard() -> None:
@@ -86,11 +67,8 @@ def leaderboard() -> None:
     chosen = c[0].selectbox("Find a defender", list(picker), index=None, format_func=picker.get, placeholder="type a name",
                             key=f"df_find_{season}")
     if chosen:
-        st.query_params.from_dict({"player": chosen, "season": str(season)})
-        st.rerun()
-    st.query_params.from_dict({k: v for k, v in {
-        "season": str(season), "group": group, "by": sort.key, "team": team,
-        "who": "everyone" if who == "Everyone" else None}.items() if v})
+        ui.go(player=chosen, season=season)
+    ui.keep_address(season=season, group=group, by=sort.key, team=team, who="everyone" if who == "Everyone" else None)
 
     ref = defence.pool(seasons, season, group)
     listed = people if who == "Everyone" else ref
@@ -173,156 +151,104 @@ def leaderboard() -> None:
 
 
 def player(pid: str) -> None:
-    names = mine.iloc[0]["player_name"]
-    have = [int(y) for y in mine["season"]]
-    want = number("season")
-    no_data = want is not None and want not in have
+    def people(year):  # with the player, who can be out of the list: some seasons have them on offence
+        return {**defence.labels(mine[mine["season"] == year]), **defence.labels(defence.everyone(seasons, year, "ALL"))}
     with ui.controls():
-        a, b = st.columns([3, 1], vertical_alignment="bottom")
-    season = b.selectbox("Season", have, index=None if no_data else have.index(want) if want else 0, key=f"df_year_{pid}",
-                         placeholder="choose one")
-    listing = season or want
-    picker = defence.labels(defence.everyone(seasons, listing, "ALL"))
-    if season:
-        picker = {**defence.labels(mine[mine["season"] == season]), **picker}
-    chosen = a.selectbox("Find a defender", list(picker), index=list(picker).index(pid) if pid in picker else None,
-                         format_func=picker.get, placeholder=f"type a name from {listing}", key=f"df_pick_{pid}_{listing}")
-    if chosen and chosen != pid:
-        st.query_params.from_dict({"player": chosen, "season": str(listing)})
-        st.rerun()
+        boxes = st.columns([3, 1], vertical_alignment="bottom")
+    season = specialists.choose_season(boxes, "defenders", "defender", "defensive stats", mine, people)
     if season is None:
-        ui.note(f"**{names} has no regular-season defensive stats in {want}.** Seasons with stats: "
-                + " · ".join(f"[{y}]({ui.link('defenders', player=pid, season=y)})" for y in have))
         return
-    st.query_params.from_dict({"player": pid, "season": str(season)})
+    ui.keep_address(player=pid, season=season)
 
     row = mine[mine["season"] == season].iloc[0]
-    listed = row["position_group"] if pd.notna(row["position_group"]) else None
-    group = listed or "ALL"
-    info = teams_in(season)
-    games = int(row["games"])
-    ui.player_header(
-        row["player_name"], row["jersey_number"], row["last_team"],
-        info.loc[row["last_team"]] if row["last_team"] in info.index else None,
-        f"{defence.position_text(row['position'])} · {season} · {games} game{'s' * (games != 1)}"
-        + (" with a recorded stat" if season < 2012 else "")
-        + (f" · played for {row['teams_then'].replace('/', ', then ')}" if "/" in row["teams"] else ""))
-
+    listed = pd.notna(row["position_group"])
+    group = row["position_group"] if listed else "ALL"
     ref = defence.pool(seasons, season, group) if listed else seasons.iloc[:0]
     main = defence.main_stat(row, ref, group)
     stats = [main, *[s for s in defence.group_metrics(group) if s != main]]
     have_stats = [s for s in stats if finder.recorded(s, season)]
 
-    def tile(s):
-        if not finder.recorded(s, season):
-            return s.label, "–", defence.missing_text(s)
-        if defence.least(s):
-            volume = f"{row[s.over[1]]:.0f} {defence.VOLUME[s.over[1]]}"
-            return s.label, defence.text(s, row[s.key]), defence.rank_text(row, s, ref, group) or volume
-        per = f"{float(row[s.key]) / games:.1f} per game"
-        return s.label, defence.text(s, row[s.key]), defence.rank_text(row, s, ref, group) or per
+    specialists.header(row, group, " with a recorded stat" if season < 2012 else "")
     snaps = ("Snaps", "–", "recorded since 2012") if pd.isna(row["snaps"]) else (
         "Snaps", f"{row['snaps']:,.0f}", f"{row['snap_share']:.0%} of the defence's plays")
-    ui.stat_tiles([tile(s) for s in stats[:5]] + [snaps])
-    won = defence.awards_text(award_winners(), pid)
-    if won:
-        ui.note(f"**Awards since 1999:** {won}")
-    offence = season_table()
-    offence = offence[offence["player_id"] == pid]
-    also = f" [Passing, rushing and receiving](player?player={pid}) are on the Player page." if len(offence) else ""
-    names_g = defence.GROUP_NAMES[group]
-    if not listed:
-        ui.note(f"Listed as {defence.position_text(row['position'])}, not as a defender, so there is no group to rank against.{also}")
-    elif row["is_qualified"]:
-        ui.note(f"Ranks are among the {len(ref)} qualified {names_g} in {season}: {defence.RULES['defence']}. {CREW}{also}")
-    else:
-        ui.note(f"**Below the qualifier**, so no ranks: a stat in {int(row['stat_games'])} of {int(row['team_games'])} team games, "
-                f"and it takes 60%. {CREW}{also}")
+    ui.stat_tiles([tile(s, row, ref, group) for s in stats[:5]] + [snaps])
+    specialists.awards_note(pid)
+    ui.note(standing(row, ref, group, listed) + specialists.offence_link(pid))
 
-    log = all_games("defence")
+    log, names, who = all_games("defence"), defence.GROUP_NAMES[group], defence.FINDER_WHO[group]
+    graphic = {"source": "defender", "player": pid, "season": season}
     left, right = st.columns([54, 46]) if len(ref) else (None, st.container())
-    if left is not None:
+    if left:
         with left:
-            ui.section(f"Against {len(ref)} qualified {defence.SHORT_NAMES[group]}", "one tick = one player, right is better, number = [[percentile]]",
-                       graphic=ui.graphic("defender", player=pid, season=season))
-            rows = []
-            for s in have_stats:
-                p = defence.percentile(row, s, ref)
-                # under a rate's minimum the value is printed but not placed among the others
-                rows.append((defence.short(s) if len(s.label) > 16 else s.label, defence.text(s, row[s.key]),
-                             float("nan") if pd.isna(p) else float(row[s.key]), p, defence.judged(ref, s), s.better > 0))
-            ui.peers(rows)
-            notes = ["**Block = this player**, blue at or above the middle, orange below."]
-            flipped = [defence.short(s) for s in have_stats if s.better < 0]
-            if flipped:
-                notes.append(f"{', '.join(flipped)}: lower is better, so flipped.")
-            floors = defence.minimums_text(have_stats)
-            if floors:
-                notes.append(f"Least to be ranked: {floors}.")
-            if defence.unrecorded_text(stats, [season]):
-                notes.append(f"Left out, not recorded in {season}: {defence.unrecorded_text(stats, [season])}.")
-            if season >= 2018:
-                notes.append(PFR)
-            if len(set(mine["position_group"].dropna())) > 1:
-                notes.append(f"Listed in more than one group over the years; {season} counts as {names_g}.")
-            ui.note(" ".join(notes))
+            ui.section(f"Against {len(ref)} qualified {defence.SHORT_NAMES[group]}",
+                       "one tick = one player, right is better, number = [[percentile]]", graphic=ui.graphic(**graphic))
+            ui.peers([specialists.peer(row, ref, s, defence.short(s) if len(s.label) > 16 else s.label) for s in have_stats])
+            ui.note(peer_notes(stats, have_stats, season, names))
     with right:
-        run = defence.running(log, season, [*ref["player_id"], pid], main.key,
-                              seasons[seasons["season"] == season].set_index("player_id")["player_name"].to_dict()) \
-            if len(log) else log
-        drawn = len(run) and pid in set(run["id"]) and row[main.key]
-        ui.section("Week by week", f"running {defence.lower(main)}" + (f", qualified {names_g} behind" if len(ref) else ""),
-                   graphic=ui.graphic("defender", player=pid, season=season, t="trend") if drawn else "")
-        if run.empty or pid not in set(run["id"]):
-            ui.note("No game-by-game stats are loaded for this season.")
-        elif not row[main.key]:
-            ui.note(f"No {defence.lower(main)} in {season}, so there is nothing to add up.")
-        else:
-            last = int(run["week"].max())
-            best = run[(run["week"] == last) & (run["id"] != pid)].nlargest(1, "cum")["id"].tolist()
-            st.altair_chart(charts.cumulative(run, [pid, *best], last, main.label, 300, fmt=main.fmt.lstrip(",")),
-                            theme=None, width="stretch")
+        specialists.week_by_week(log, row, ref, seasons[seasons["season"] == season], main,
+                                 f", qualified {names} behind" if len(ref) else "", "stats", graphic,
+                                 at_zero=f"No {defence.lower(main)} in {season}, so there is nothing to add up.")
 
-    who = defence.FINDER_WHO[group]
+    def cols(some):
+        return [Col(s.key, defence.short(s), s.fmt, phone=s.key in PHONE[group][:2]) for s in some]
     left, right = st.columns([51, 49])
     with left:
-        q = finder.Query(who=who, level="game", first=season, last=season, season_type="ALL", player=pid)
-        ui.section("Game log", f"W = week, P = playoffs, @ = away · bar = {defence.lower(main)} · a row opens its game",
-                   graphic=ui.graphic("finder", **q.params()))
-        g = defence.game_log(log, pid, season, team_then) if len(log) else log
-        if g.empty:
-            ui.note("No games to list for this season.")
-        else:
-            cols = [s for s in have_stats if not s.is_rate]
-            extra = [Col("targets", "Cov tgt", ".0f"), Col("yards_allowed", "Yds allowed", ".0f")] if group == "DB" and season >= 2018 else []
-            ui.table(g, [Col("game", "Game", left=True, phone=True), Col(main.key, defence.short(main), main.fmt, phone=True),
-                         Col(main.key, "", kind="bar", phone=True)]
-                     + [Col(s.key, defence.short(s), s.fmt, phone=s.key in PHONE[group][:2]) for s in cols if s.key != main.key]
-                     + extra + [Col("snap_share", "Snap %", ".0%", kind="dim")] * (season >= 2012),
-                     links=pd.Series({i: ui.link("games", game=x) for i, x in g["game_id"].items()}))
+        specialists.game_log(
+            who, log, row, hint=f"bar = {defence.lower(main)} · ",
+            cols=[Col(main.key, defence.short(main), main.fmt, phone=True), Col(main.key, "", kind="bar", phone=True)]
+            + cols(s for s in have_stats if not s.is_rate and s != main)
+            + [Col("targets", "Cov tgt", ".0f"), Col("yards_allowed", "Yds allowed", ".0f")] * (group == "DB" and season >= 2018)
+            + [Col("snap_share", "Snap %", ".0%", kind="dim")] * (season >= 2012))
     with right:
-        q = finder.Query(who=who, level="season", player=pid)
-        ui.section("Career", "regular season", graphic=ui.graphic("finder", **q.params()))
-        career = mine.set_index("season", drop=False)
-        shown = stats if group != "ALL" else stats[:6]
-        ui.table(career, [Col("season", "Season", "d", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim"),
-                          Col("position", "Pos", defence.position_text, left=True, kind="dim"),
-                          Col("games", "G", ".0f", kind="dim", phone=True)]
-                 + [Col(s.key, defence.short(s), s.fmt, phone=s.key in PHONE[group][:2]) for s in shown],
-                 links=pd.Series({y: ui.link("defenders", player=pid, season=y) for y in career.index}),
-                 highlight=pd.Series(career.index == season, index=career.index))
-        if len(log):
-            total = finder.run(finder.Query(who=who, level="career", player=pid), log)
-            if len(total.rows):
-                t = total.rows.iloc[0]
-                ui.note(f"**Since 1999:** {', '.join(f'{finder.value_text(s, t[s.key])} {defence.lower(s)}' for s in total.stats if pd.notna(t[s.key]))} "
-                        f"in {t['games']:,.0f} games.")
-        gone = defence.unrecorded_text(shown, have)
-        ui.note(" ".join([f"– = not recorded: {gone}."] * bool(gone) + [OLD_GAMES] * (min(have) < 2012)
-                         + (["The first season here is 1999; earlier ones aren't in the data."] if min(have) == 1999 else [])))
-    board = ui.link("defenders", season=season, group=group, by=main.key)
+        shown = stats if listed else stats[:6]
+        specialists.career("defenders", who, mine, season, [Col("position", "Pos", defence.position_text, left=True, kind="dim"),
+                                                            Col("games", "G", ".0f", kind="dim", phone=True), *cols(shown)])
+        specialists.since_1999(who, log, pid, lambda found: ", ".join(
+            f"{finder.value_text(s, v)} {defence.lower(s)}" for s in found.stats if pd.notna(v := found.rows.iloc[0][s.key])))
+        first, gone = int(mine["season"].min()), defence.unrecorded_text(shown, list(mine["season"]))
+        ui.note(" ".join([f"– = not recorded: {gone}."] * bool(gone) + [OLD_GAMES] * (first < 2012)
+                         + ["The first season here is 1999; earlier ones aren't in the data."] * (first == 1999)))
     q = finder.Query(who=who, level="game", player=pid)
-    ui.note(f"[Back to the {season} {names_g}]({board}) · [Best games since 1999]({q.url()[1:]}) in the Stat Finder")
+    ui.note(f"[Back to the {season} {names}]({ui.link('defenders', season=season, group=group, by=main.key)}) · "
+            f"[Best games since 1999]({q.url()[1:]}) in the Stat Finder")
+
+
+def tile(s: finder.Stat, row: pd.Series, ref: pd.DataFrame, group: str) -> tuple[str, str, str]:
+    """A headline figure over its rank or, without one, what says how much it means: the volume behind a rate,
+    a count per game."""
+    if not finder.recorded(s, row["season"]):
+        return s.label, "–", defence.missing_text(s)
+    about = (f"{row[s.over[1]]:.0f} {defence.VOLUME[s.over[1]]}" if defence.least(s) else
+             f"{float(row[s.key]) / int(row['games']):.1f} per game")
+    return s.label, defence.text(s, row[s.key]), defence.rank_text(row, s, ref, group) or about
+
+
+def standing(row: pd.Series, ref: pd.DataFrame, group: str, listed: bool) -> str:
+    """Who the player is ranked against, or why nobody."""
+    if not listed:
+        return f"Listed as {defence.position_text(row['position'])}, not as a defender, so there is no group to rank against."
+    if row["is_qualified"]:
+        return f"Ranks are among the {len(ref)} qualified {defence.GROUP_NAMES[group]} in {row['season']}: {defence.RULES['defence']}. {CREW}"
+    return (f"**Below the qualifier**, so no ranks: a stat in {int(row['stat_games'])} of {int(row['team_games'])} team games, "
+            f"and it takes 60%. {CREW}")
+
+
+def peer_notes(stats: list[finder.Stat], have_stats: list[finder.Stat], season: int, names: str) -> str:
+    notes = ["**Block = this player**, blue at or above the middle, orange below."]
+    flipped = [defence.short(s) for s in have_stats if s.better < 0]
+    if flipped:
+        notes.append(f"{', '.join(flipped)}: lower is better, so flipped.")
+    floors = defence.minimums_text(have_stats)
+    if floors:
+        notes.append(f"Least to be ranked: {floors}.")
+    gone = defence.unrecorded_text(stats, [season])
+    if gone:
+        notes.append(f"Left out, not recorded in {season}: {gone}.")
+    if season >= 2018:
+        notes.append(PFR)
+    if len(set(mine["position_group"].dropna())) > 1:
+        notes.append(f"Listed in more than one group over the years; {season} counts as {names}.")
+    return " ".join(notes)
 
 
 if mine.empty:

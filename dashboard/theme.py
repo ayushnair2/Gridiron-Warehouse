@@ -198,6 +198,7 @@ h1 {{ font-size: {FS['xxl']}px !important; font-weight: 700 !important; line-hei
 [data-testid="stMarkdownContainer"] a.gw-make {{ display: inline-block; font-size: {FS['xs']}px; font-weight: 400; text-transform: none; letter-spacing: 0;
   color: var(--text) !important; text-decoration: none; border: 1px solid {FIELD}; padding: 1px 8px; margin-left: 12px; white-space: nowrap; }}
 .gw-make-row a.gw-make {{ margin: 6px 0 10px; padding: 6px 12px; }}
+.gw-shot img {{ display: block; width: 100%; height: auto; margin-top: 12px; border: 1px solid var(--border); }}
 /* the one filled button: the page's main action */
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primary"] * {{ color: var(--bg) !important; font-weight: 700; }}
 .st-key-gs_preview img {{ border: 1px solid var(--border); }}

@@ -75,7 +75,7 @@ def test_backtest_trains_only_on_earlier_seasons(league, monkeypatch):
 
 def test_current_season_is_never_training_data(league):
     snaps = _snaps(league)
-    data = train.labeled(snaps, completed_seasons=[2019, 2020, 2021])
+    data = train.finished(snaps, completed_seasons=[2019, 2020, 2021])
     assert IN_PROGRESS not in set(data["season"])
 
 
@@ -172,5 +172,5 @@ def test_a_roster_cache_without_the_fallback_is_refused(tmp_path, league):
         load.load("rosters", str(tmp_path))
 
 
-def test_versions_name_the_1999_models():
-    assert config.SNAPSHOT_VERSION == "proj-ridge-v2+award-logit-v4"
+def test_versions_name_the_current_models():
+    assert config.SNAPSHOT_VERSION == "proj-ridge-v3+award-logit-v4+award-defence-v1"

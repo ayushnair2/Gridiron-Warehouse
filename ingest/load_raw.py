@@ -16,13 +16,15 @@ new rows. A failure at any point leaves RAW as it was.
 """
 
 import argparse
+import json
 import os
 import re
+from pathlib import Path
 
 import nflreadpy as nfl
 import polars as pl
 from nflreadpy.downloader import get_downloader
-from db import DATABASE, connect, write_table
+from db import DATABASE, connect, warehouse, write_table
 
 FIRST_SEASON = 1999  # the first season nflverse has play-by-play for
 # resolved at runtime so a weekly run picks up the season in progress; nflreadpy rolls
@@ -51,6 +53,8 @@ WHOLE_TABLES = ["PLAYERS", "DRAFT_PICKS"]
 TABLES = [*SEASON_TABLES, *WHOLE_TABLES]
 # every source loads here first; RAW is only touched once all of them have loaded and
 # passed their checks
+# {table: {column: type}}; a model that reads a new column adds it here
+EXPECTED = json.loads(Path(__file__).with_name("columns.json").read_text())
 STAGING_SUFFIX = "__LOADING"
 
 # these roster columns are text in some seasons and integers in others. fixed types, so
@@ -220,14 +224,17 @@ def check_columns(cur, tables):
     """A staging table may add columns but not drop or retype one the live table has.
 
     dbt reads these columns by name; a dropped column or a type change (the sparse
-    string columns once landed as NUMBER) would break the marts. Returns the added
-    columns per table.
+    string columns once landed as NUMBER) would break the marts. The weekly warehouse starts
+    empty, so there each table is held against columns.json: the columns staging reads, and
+    their types in DuckDB. Returns the added columns per table.
     """
     added = {}
     for table in tables:
         live, new = columns(cur, table), columns(cur, staging(table))
         if not live:
-            continue  # first load: nothing to compare against
+            live = EXPECTED[table] if warehouse() == "duckdb" else {}
+            # whole numbers or fractions, either is fine in a table nothing is in yet
+            new = {c: live[c] if {t, live[c]} == {"BIGINT", "DOUBLE"} else t for c, t in new.items() if c in live}
         missing = sorted(set(live) - set(new))
         # whole numbers into a column of fractions lose nothing; every other type change stops the run
         changed = sorted(c for c in set(live) & set(new)

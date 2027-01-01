@@ -103,6 +103,9 @@ def publish(export_dir: Path, release) -> dict:
     release.describe()  # the credit must match the files, on a release made long ago too
     assets = release.assets()
     previous = json.loads(release.download(MANIFEST)) if MANIFEST in assets else None
+    lost = [k for k, f in previous["files"].items() if k.startswith("history/") and f.get("weeks", 1) > m["files"].get(k, {}).get("weeks", 0)] if previous else []
+    if lost:  # the release is the only copy
+        raise ValueError(f"this export has fewer weeks of past predictions than the release: {lost}")
 
     new = sorted({f["file"] for f in m["files"].values()} - set(assets))
     release.upload_many([export_dir / name for name in new])  # 1. data

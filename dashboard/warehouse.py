@@ -7,6 +7,7 @@ Either way a page gets the same frames, sliced the same way.
 """
 
 import ctypes
+import gc
 import os
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -122,13 +124,18 @@ _tidied = 0.0
 
 
 def give_back_memory(every: float = 0) -> None:
-    """Return freed memory to the system, at most once in `every` seconds. Arrow and the C
+    """Return freed memory to the system; with `every`, collect garbage too, at most once in that
+    many seconds. Arrow and the C
     allocator both keep what a large load used, several times the size of the table left
     behind, and the host's limit counts it."""
     global _tidied
-    if time.time() - _tidied < every:
-        return
-    _tidied = time.time()
+    if every:
+        if time.time() - _tidied < every:
+            return
+        _tidied = time.time()
+        gc.collect()  # in place of Streamlit's after every page run (.streamlit/config.toml)
+        if not gc.get_freeze_count():
+            gc.freeze()  # the libraries' own objects never go away, so later rounds skip them
     pa.default_memory_pool().release_unused()
     if _LIBC is not None:
         _LIBC.malloc_trim(0)
@@ -383,6 +390,10 @@ def _compact(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out, copy=False)
 
 
+# pages run at once, whoever asks. Python runs one thread at a time anyway: with sixteen going,
+# two fifths of the CPU went on handing turns round, and everyone finished last
+PAGES_AT_ONCE = threading.BoundedSemaphore(3)
+
 # held while a question runs over an all-seasons table. each needs up to 60 MB for a moment, so
 # eight visitors asking at once must take turns
 ONE_AT_A_TIME = threading.Lock()
@@ -406,11 +417,12 @@ def _load_all_seasons(name: str) -> pd.DataFrame:
 
 
 def all_games(table: str) -> pd.DataFrame:
-    """Every player-game since 1999, all season types. table: offence, defence or kicking.
+    """Every player-game since 1999, all season types. table: offence, defence, kicking, punting or return.
 
     Empty if the snapshot being served predates it."""
     return _shared(_all_seasons({"offence": "all_player_games", "defence": "defender_games",
-                                 "kicking": "kicker_games"}[table], data_version()))
+                                 "kicking": "kicker_games", "punting": "punter_games",
+                                 "return": "returner_games"}[table], data_version()))
 
 
 def defender_seasons() -> pd.DataFrame:
@@ -421,9 +433,26 @@ def kicker_seasons() -> pd.DataFrame:
     return _optional("kicker_seasons")
 
 
+def punter_seasons() -> pd.DataFrame:
+    return _optional("punter_seasons")
+
+
+def returner_seasons() -> pd.DataFrame:
+    return _optional("returner_seasons")
+
+
+def ids_by_page() -> dict[str, set]:
+    """Each player page's address -> the ids it has, for seasonhub.player_page()."""
+    frames = {"player": season_table(), "defenders": defender_seasons(), "kickers": kicker_seasons(),
+              "punters": punter_seasons(), "returners": returner_seasons()}
+    return {page: set(d["player_id"]) if len(d) else set() for page, d in frames.items()}
+
+
 def team_seasons() -> pd.DataFrame:
-    """Records and playoff results per team and season."""
-    return _optional("team_seasons")
+    """Records and playoff results per team and season. Win % to three places with halves up, as the NFL
+    prints it: Python's own formatting makes 9-7 (.5625) .562."""
+    t = _optional("team_seasons")
+    return t if t.empty else t.assign(win_pct=np.floor(t["win_pct"].astype(float) * 1000 + 0.5) / 1000)
 
 
 def award_winners() -> pd.DataFrame:

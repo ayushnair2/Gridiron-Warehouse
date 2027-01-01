@@ -22,12 +22,12 @@ APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
 PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
          "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
          "views/methods.py", "views/finder.py", "views/records.py", "views/defenders.py", "views/kickers.py",
-         "views/season.py", "views/matchup.py", "views/draft.py", "views/studio.py"]
+         "views/punters.py", "views/returners.py", "views/season.py", "views/matchup.py", "views/draft.py", "views/studio.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 REPO = "https://github.com/ayushnair2/Gridiron-Warehouse"
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
-                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes", "finder", "finderui", "defence",
+                     "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes", "finder", "finderui", "defence", "specialists",
                      "seasonhub", "studio", "studio.model", "studio.sources", "studio.templates", "studio.draw"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
@@ -268,6 +268,8 @@ def _warehouse() -> dict[str, pd.DataFrame]:
             "PLAYER_PROJECTIONS": proj, "AWARD_PROBABILITIES": awards,
             "PROJECTION_BACKTEST": bt, "PROJECTION_BACKTEST_TOTALS": totals_bt,
             "AWARD_BACKTEST": award_bt, "AWARD_IN_PROGRESS_BACKTEST": award_ip,
+            # empty here: test_game_predictions.py publishes its own
+            **{t: pd.DataFrame(columns=["GAME_ID", *SNAP]) for t in ("GAME_PREDICTIONS", "GAME_BACKTEST", "GAME_CALIBRATION")},
             "season_totals": totals, "team_colors": team_colors,
             "team_names": pd.DataFrame({"TEAM": ["LAC"], "FIRST_SEASON": [2025], "LAST_SEASON": [2025],
                                         "TEAM_NAME": ["San Diego Chargers"], "TEAM_NICK": ["Chargers"]})}
@@ -280,7 +282,8 @@ def _route(sql: str, params, data: dict, predictions_exist: bool,
     if "PREDICTIONS." in sql:
         # check the longer names first: PROJECTION_BACKTEST is a prefix of _TOTALS
         for table in ["AWARD_IN_PROGRESS_BACKTEST", "AWARD_BACKTEST", "AWARD_PROBABILITIES",
-                      "PROJECTION_BACKTEST_TOTALS", "PROJECTION_BACKTEST", "PLAYER_PROJECTIONS"]:
+                      "PROJECTION_BACKTEST_TOTALS", "PROJECTION_BACKTEST", "PLAYER_PROJECTIONS",
+                      "GAME_PREDICTIONS", "GAME_BACKTEST", "GAME_CALIBRATION"]:
             if f"PREDICTIONS.{table}" in sql:
                 if not predictions_exist:
                     raise RuntimeError(f"Object 'NFL_ANALYTICS.PREDICTIONS.{table}' does not exist")
@@ -301,6 +304,7 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
         for name in ["season_totals", "team_games", "player_games", "qbs", "splits", "team_halves", "games",
                      "game_plays", "passing_zones", "receiver_usage", "similar_seasons", "all_player_games",
                      "defender_games", "kicker_games", "defender_seasons", "kicker_seasons", "team_seasons",
+                     "punter_games", "returner_games", "punter_seasons", "returner_seasons",
                      "award_winners", "draft_picks", "upcoming_games", "injuries"]:
             data[name] = data[name].iloc[0:0]
 
@@ -663,7 +667,7 @@ def test_compare_drops_players_from_another_position(run_app):
     at = run_app("views/compare.py", {"pos": "QB", "p": f"{ALLEN}:2026,{WILLIAMS_LAC}:2026,QB1:2026"})
     assert not _errors(at), _errors(at)
     assert any("left out" in w.value for w in at.warning)
-    assert at.query_params["p"] == [f"{ALLEN}:2026,QB1:2026"]
+    assert at.multiselect(key="cmp_sel_QB").value == [f"{ALLEN}:2026", "QB1:2026"]
 
 
 def test_award_races_label_estimates_and_show_factors(run_app):
@@ -1024,6 +1028,30 @@ def test_freed_memory_is_handed_back_without_being_asked_too_often(monkeypatch, 
     assert len(calls) == 1
     warehouse.give_back_memory()
     assert len(calls) == 2
+    # a page that loads files must not keep putting the ten-second collection off
+    monkeypatch.setattr(warehouse, "_tidied", 0.0)
+    collected = []
+    monkeypatch.setattr(warehouse.gc, "collect", lambda: collected.append(1))
+    warehouse.give_back_memory()
+    assert not collected
+    warehouse.give_back_memory(every=10)
+    assert collected
+
+
+def test_only_a_few_pages_run_at_once_and_a_stopped_page_gives_up_its_turn(run_app, monkeypatch):
+    run_app("views/home.py")
+    import warehouse
+    free = warehouse.PAGES_AT_ONCE._value
+    assert free == 3
+    monkeypatch.setattr(warehouse, "games", lambda: warehouse.pd.DataFrame())  # Games stops early with a message
+    run_app("views/games.py")
+    assert warehouse.PAGES_AT_ONCE._value == free
+
+
+def test_the_server_settings_the_load_test_depends_on():
+    import tomllib
+    c = tomllib.loads((Path(__file__).parents[2] / ".streamlit/config.toml").read_text())
+    assert c["runner"]["postScriptGC"] is False and c["server"]["disconnectedSessionTTL"] == 30
 
 
 def test_a_part_played_week_is_worded_the_same_everywhere(run_app, monkeypatch):

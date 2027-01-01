@@ -234,9 +234,23 @@ def test_places_are_given_by_the_printed_value():
     s = teamstats.team_seasons(g).set_index("team")
     assert s["net_rank"].to_dict() == {"AA": 1, "BB": 1, "CC": 3}  # both print +0.100
     ref = pd.DataFrame({"total_epa": [50.04, 50.01, 40.0], "qualified": True})
-    assert [metrics.rank_text(r, "total_epa", ref, "QB") for _, r in ref.iterrows()] == ["1st of 3 QBs", "1st of 3 QBs", "3rd of 3 QBs"]
+    assert [metrics.rank_text(r, "total_epa", ref, "QB", fmt=".1f") for _, r in ref.iterrows()] == ["1st of 3 QBs", "1st of 3 QBs", "3rd of 3 QBs"]
+    # a share prints three digits: rounded to whole numbers, everybody was 1st
+    ref = pd.DataFrame({"target_share": [0.2151, 0.2149, 0.170, 0.310], "qualified": True})
+    assert [metrics.rank_text(r, "target_share", ref, "WR", fmt=".1%") for _, r in ref.iterrows()] == [
+        "2nd of 4 WRs", "2nd of 4 WRs", "4th of 4 WRs", "1st of 4 WRs"]
 
 
 def test_a_player_page_has_a_heading_a_screen_reader_can_find(monkeypatch):
     html = _markup(monkeypatch, lambda: ui.player_header("Al <b>", 9, "KC", None, "QB"))
     assert '<div class="gw-name" role="heading" aria-level="1">Al &lt;b&gt;</div>' in html
+
+
+def test_rows_that_print_level_share_a_place(monkeypatch):
+    drawn = []
+    monkeypatch.setattr(ui, "_html", drawn.append)
+    df = pd.DataFrame({"name": list("abcd"), "ints": [20, 17, 17, 16], "rate": [0.1004, 0.1001, 0.09, 0.08]})
+    cols = [ui.Col("name", "Player", left=True), ui.Col("ints", "INT", ".0f"), ui.Col("rate", "Rate", ".3f")]
+    ui.table(df, cols, rank="ints")
+    ui.table(df, cols, rank="rate")
+    assert [re.findall(r'<td class="rk">(\d+)</td>', h) for h in drawn] == [["1", "2", "2", "4"], ["1", "1", "3", "4"]]

@@ -1,6 +1,6 @@
 name: CI
 
-# runs the unit tests and checks the dbt project compiles for both databases; needs no
+# runs the unit tests and checks that dbt can parse the project for both databases; needs no
 # secrets and connects to nothing
 on:
   push:

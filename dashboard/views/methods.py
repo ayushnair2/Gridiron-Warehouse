@@ -8,6 +8,7 @@ import streamlit as st
 import awardnotes
 import components as ui
 import glossary
+import seasonhub as hub
 import theme
 from components import Col
 from warehouse import latest_snapshot, snapshot_caption, team_games, team_splits
@@ -15,6 +16,7 @@ from warehouse import latest_snapshot, snapshot_caption, team_games, team_splits
 GROUPS = {"QB": "QB", "RB": "RB", "WRTE": "WR/TE"}
 TARGETS = {"epa": "EPA", "yards": "Yards", "tds": "TDs"}
 AWARDS = {"MVP": "MVP", "OPOY": "Offensive player", "OROY": "Offensive rookie"}
+DEFENCE = {"DPOY": "Defensive player", "DROY": "Defensive rookie"}
 # the terms that unlock the rest of the site, by column; every other entry goes under "More terms"
 TERM_COLUMNS = [("Measuring a play", ["epa", "epa_play", "success", "wp"]),
                 ("Comparing players", ["qualified", "percentile", "cpoe", "target_share"]),
@@ -22,13 +24,16 @@ TERM_COLUMNS = [("Measuring a play", ["epa", "epa_play", "success", "wp"]),
 
 bt, totals = latest_snapshot("PROJECTION_BACKTEST"), latest_snapshot("PROJECTION_BACKTEST_TOTALS")
 aw, ip = latest_snapshot("AWARD_BACKTEST"), latest_snapshot("AWARD_IN_PROGRESS_BACKTEST")
+# the defensive awards were added later and are held against other baselines, so they get their own tables
+aw_d, ip_d = (d if d.empty else d[d["AWARD"].isin(DEFENCE)] for d in (aw, ip))
+aw, ip = (d if d.empty else d[d["AWARD"].isin(AWARDS)] for d in (aw, ip))
 old_model = awardnotes.older_model(latest_snapshot("AWARD_PROBABILITIES"))
 splits = team_splits()  # halves split at week 9: see queries.py
 # a team with a nearly empty half would be a high-leverage point built on noise
 fit_df = splits[(splits.early_games >= 3) & (splits.late_games >= 3)].dropna(subset=["early_epa", "late_epa"])
 model = sm.OLS(fit_df.late_epa, sm.add_constant(fit_df.early_epa)).fit() if len(fit_df) >= 3 else None
 
-ui.page("Methods", "How this site is built, how good its models are, and what its numbers mean. The projection and award models were "
+ui.page("Methods", "How this site is built, how good its models are, and what its numbers mean. The projection, award and game models were "
         "tested on seasons they had not seen, and the misses are listed beside the hits.",
         f"Projection and award tests: {snapshot_caption(bt)}" if not bt.empty else "")
 
@@ -63,6 +68,11 @@ if not aw.empty:
     opoy, oroy = (aw[aw["AWARD"] == a].iloc[0] for a in ("OPOY", "OROY"))
     score.append(("Offensive player: top pick won", f"{int(opoy['TOP1_MODEL'])} of {int(opoy['SEASONS'])}",
                   f"offensive rookie: {int(oroy['TOP1_MODEL'])} of {int(oroy['SEASONS'])}"))
+if len(aw_d) == len(DEFENCE):
+    dpoy, droy = (aw_d[aw_d["AWARD"] == a].iloc[0] for a in DEFENCE)
+    score.append(("Defensive player: top pick won", f"{int(dpoy['TOP1_MODEL'])} of {int(dpoy['SEASONS'])}",
+                  f"ranking by sacks alone: {int(dpoy['TOP1_SACKS'])}. Defensive rookie: {int(droy['TOP1_MODEL'])} of {int(droy['SEASONS'])}, "
+                  f"by sacks {int(droy['TOP1_SACKS'])}"))
 if not bt.empty:
     score.append(("Projections beat the simple rule", f"{int(bt['beats'].sum())} of {len(bt)}",
                   "position and stat pairs, per game, against a player's own pace adjusted for few games"))
@@ -141,10 +151,34 @@ with season_totals:
         ui.table(t,
                  [*named, Col("MAE_PRED", "Ridge MAE", ",.1f", phone=True), Col("MAE_SHRUNK", "Shrunk pace MAE", ",.1f"),
                   Col("COVERAGE_80", "80% coverage", ".1%", phone=True),
+                  *([Col("COVERAGE_80_BEFORE", "If no games missed", ".1%")] if "COVERAGE_80_BEFORE" in t else []),
                   Col("MISSED_GAMES_SHARE", "Missed a game", ".0%")],
                  bold=won.to_frame("MAE_PRED"))
         lost = ", ".join(t.loc[~won, "group"] + " " + t.loc[~won, "target"])
-        ui.note((f"Over a season, ridge does not beat shrunk pace on {lost}. " if lost else "") + ui.coverage_note())
+        ui.note((f"Over a season, ridge does not beat shrunk pace on {lost}. " if lost else "") + ui.coverage_note()
+                + (" **If no games missed** is how often the older ranges held on the same rows, when totals assumed every game "
+                   "was played." if "COVERAGE_80_BEFORE" in t else ""))
+
+# --- game tests ------------------------------------------------------------------------------------
+games_bt, games_cal = latest_snapshot("GAME_BACKTEST"), latest_snapshot("GAME_CALIBRATION")
+if not games_bt.empty:
+    every = games_bt[games_bt["GAMES_IN"] == "all"].set_index("METHOD")
+    ui.section("Game estimates", f"{int(every['GAMES'].iloc[0]):,} past games, ties left out · log loss: lower is better")
+    names = {"line": "Betting line", "model": "Model on this site", "record": "Better record", "home": "Home team"}
+    ui.table(every.loc[list(names)].assign(name=list(names.values())), [
+        Col("name", "Method", left=True, phone=True), Col("PICKED_RIGHT", "Picked right", ".1%", phone=True),
+        Col("LOG_LOSS", "Log loss", ".3f", phone=True), Col("BRIER", "Brier score", ".3f")])
+    ui.note(hub.against_the_line(games_bt) + f" The model had the lower log loss in {int(every.at['line', 'SEASONS_LOWER_LOG_LOSS'])} of "
+            f"{int(every.at['line', 'SEASONS'])} seasons against the line, and in {int(every.at['home', 'SEASONS_LOWER_LOG_LOSS'])} "
+            "against always giving the home team its usual chance. Each season was predicted by a model trained only on earlier ones, "
+            "from games before that week. The line is never an input. Log loss and the Brier score punish a confident wrong estimate most. "
+            "Home teams were given a little too much, most of all in close games.")
+    fav = games_cal[games_cal["KIND"] == "favourite"] if not games_cal.empty else games_cal
+    if len(fav):
+        ui.table(fav.assign(given=[f"{lo:.0%} or more" if hi >= 1 else f"{100 * lo:.0f}–{hi:.0%}" for lo, hi in zip(fav["LOW"], fav["HIGH"])]), [
+            Col("given", "Chance given", left=True, phone=True), Col("GAMES", "Games", ",.0f", phone=True),
+            Col("MEAN_ESTIMATE", "Average estimate", ".1%", phone=True), Col("WON_SHARE", "Really won", ".1%", phone=True)])
+        ui.note("For the team the model favoured. Good estimates have the last two columns close together.")
 
 # --- award tests -----------------------------------------------------------------------------------
 full, by_week = st.columns([52, 48])
@@ -164,6 +198,15 @@ with full:
             ui.note(awardnotes.POSITION_RULE)
             if caution := awardnotes.opoy_note(aw):
                 ui.note(caution)
+    if not aw_d.empty:
+        a = aw_d.sort_values("AWARD").reset_index(drop=True).assign(name=lambda d: d["AWARD"].map(DEFENCE))
+        ui.table(a, [Col("name", "Award", left=True, phone=True), Col("TOP1_MODEL", "Winner 1st", ".0f", phone=True),
+                     Col("TOP1_SACKS", "Sacks 1st", ".0f", phone=True), Col("TOP3_MODEL", "Winner top 3", ".0f", phone=True),
+                     Col("TOP3_SACKS", "Sacks top 3", ".0f"), Col("LOGLOSS_MODEL", "Log loss", ".3f"),
+                     Col("LOGLOSS_STAT_SUM", "Six-stat baseline", ".3f", term="logloss"), Col("SEASONS", "Seasons", ".0f")])
+        ui.note("The **sacks** columns rank the same defenders by [[sacks]] alone. The **six-stat baseline** adds up sacks, "
+                "interceptions, forced fumbles, tackles, passes defended and defensive TDs, each against the player's position group. "
+                "The misses are explained on [Award Races](awards?award=DPOY).")
 with by_week:
     ui.section("Awards, during the season", "the same races, called early")
     if ip.empty:
@@ -176,6 +219,13 @@ with by_week:
                      Col("SEASONS", "Seasons", ".0f")])
         ui.note("Each row scores past races from that week's projected totals, using models that never saw that season. "
                 + awardnotes.FEWER_SEASONS)
+    if not ip_d.empty:
+        i = ip_d.sort_values(["AWARD", "WEEK"]).reset_index(drop=True).assign(name=lambda d: d["AWARD"].map(DEFENCE))
+        ui.table(i, [Col("name", "Award", left=True, phone=True), Col("WEEK", "From week", ".0f", phone=True),
+                     Col("TOP1_MODEL", "Winner 1st", ".0f", phone=True), Col("TOP1_SACKS", "Sacks 1st", ".0f", phone=True),
+                     Col("TOP3_MODEL", "Winner top 3", ".0f"), Col("TOP3_SACKS", "Sacks top 3", ".0f"),
+                     Col("SEASONS", "Seasons", ".0f")])
+        ui.note("Defenders are scored on their pace, not a projection, over the same 2016–2025 seasons. The sacks columns rank them by sacks so far.")
 
 # --- does a first half predict a second? --------------------------------------------------------------
 if model is None:

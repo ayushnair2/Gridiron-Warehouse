@@ -13,6 +13,7 @@ from test_app import (ALLEN, _errors, _fake_db, _html, _pane, _words, published,
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dashboard"))
 import seasonhub as hub  # noqa: E402
+import seeding  # noqa: E402
 
 SEASON, MATCHUP, DRAFT = "views/season.py", "views/matchup.py", "views/draft.py"
 GAME = "2026_15_KC_BUF"
@@ -37,18 +38,10 @@ def _game(home, away, hs, as_, kind="REG", season=2020, week=1, ot=False):
             "away_team": away, "home_score": hs, "away_score": as_, "overtime": ot, "has_plays": True}
 
 
-def test_standings_break_ties_by_the_games_between_the_teams_before_anything_else():
-    rows = pd.DataFrame([_team_season("A", 9, 7, diff=150, div=(5, 1)), _team_season("B", 9, 7), _team_season("C", 12, 4)])
-    games = pd.DataFrame([_game("A", "B", 10, 20), _game("B", "A", 17, 14, week=9), _game("C", "B", 40, 0, week=3)])
-    s = hub.standings(rows, games, 2020)
-    assert list(s["team"]) == ["C", "B", "A"]  # B swept A; losing to C doesn't count between the two
-    split = pd.DataFrame([_game("A", "B", 10, 20), _game("B", "A", 14, 17, week=9)])
-    assert list(hub.standings(rows, split, 2020)["team"]) == ["C", "A", "B"]  # then division record
-
-
 def test_a_tie_is_half_a_win_and_shows_in_the_record():
     assert hub.record(8, 5, 1) == "8–5–1" and hub.record(8, 6, 0) == "8–6"
-    assert hub._share(8, 5, 1) == pytest.approx(8.5 / 14) and hub._share(0, 0, 0) == 0
+    assert seeding._share([("B", 1.0, 1, 0)] * 8 + [("B", 0.0, 0, 1)] * 5 + [("B", 0.5, 0, 0)]) == pytest.approx(8.5 / 14)
+    assert seeding._share([]) == 0
 
 
 @pytest.mark.parametrize("season, name", [(2024, "Super Bowl LIX"), (2015, "Super Bowl 50"), (1999, "Super Bowl XXXIV"),
@@ -97,7 +90,7 @@ def test_season_defaults_to_the_running_one_and_does_not_name_a_champion(run_app
     assert "Best record so far Buffalo Bills 12–2 so far" in words
     assert "Champion" not in words and "Playoffs Make graphic" not in words
     assert "The 2026 awards aren't decided yet" in words and 'href="awards"' in _html(at)
-    assert "not a list of division winners or playoff seeds" in words
+    assert "AFC playoff picture" in words and "if the season ended now" in words
 
 
 def test_season_lists_every_season_loaded_and_only_those(run_app):
@@ -307,6 +300,9 @@ def test_player_page_follows_the_position_and_only_links_what_is_there():
     known = {"player": {"a", "b"}, "defenders": {"b", "c"}, "kickers": {"k"}}
     assert hub.player_page("b", "DE", known) == "defenders" and hub.player_page("b", "TE", known) == "player"
     assert hub.player_page("c", "WR", known) == "defenders" and hub.player_page("k", "K", known) == "kickers"
+    known |= {"punters": {"p", "k"}, "returners": {"r", "a"}}
+    assert hub.player_page("p", "P", known) == "punters" and hub.player_page("k", "K", known) == "kickers"
+    assert hub.player_page("r", "KR", known) == "returners" and hub.player_page("a", "WR", known) == "player" and hub.player_page("r", "WR", known) == "returners"
     assert hub.player_page("zz", "QB", known) is None and hub.player_page(None, "QB", known) is None
 
 
@@ -390,3 +386,10 @@ def test_pages_read_the_same_from_the_snapshot(run_app, published, page, params)
     def body(words):
         return words[:words.find("Words with a dotted underline")], words[words.find("Source on GitHub"):]
     assert body(_words(at)) == body(live)
+
+
+def test_win_percentages_round_as_the_nfl_prints_them(run_app, monkeypatch):
+    run_app("views/season.py")
+    import warehouse
+    monkeypatch.setattr(warehouse, "_optional", lambda name: pd.DataFrame({"win_pct": [9 / 16, 5 / 16, 7 / 16, 8 / 17, 1.0]}))
+    assert [f"{v:.3f}" for v in warehouse.team_seasons()["win_pct"]] == ["0.563", "0.313", "0.438", "0.471", "1.000"]

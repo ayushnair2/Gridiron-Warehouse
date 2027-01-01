@@ -85,3 +85,25 @@ def test_history_gains_the_columns_and_the_fractions_a_new_model_brings(conn):
     assert rows["GAMES"].tolist() == [10.0, 10.5] and pd.isna(rows["NEW_FEATURE"][0]) and rows["NEW_FEATURE"][1] == 0.25
     write.write_all(conn, {"T": pd.DataFrame({"player_id": ["P"], "games": [11]})}, season=2026, as_of_week=16, model_version="v1")
     assert conn.rows("T")["GAMES"].tolist() == [10.0, 10.5, 11.0]  # and code from before still writes
+
+
+def test_a_failure_after_adding_a_column_keeps_the_old_rows(conn):
+    write.write_all(conn, _tables(3), season=2026, as_of_week=15, model_version="v1")
+    before = conn.rows("PLAYER_PROJECTIONS")
+    new = _tables(2)
+    new["PLAYER_PROJECTIONS"]["expected_games"] = [2.5, 0.25]
+    conn.fail_on = f"insert into {db.DATABASE}.{write.SCHEMA}.PLAYER_PROJECTIONS"
+    with pytest.raises(RuntimeError, match="simulated"):
+        write.write_all(conn, new, season=2026, as_of_week=15, model_version="v2")
+    pd.testing.assert_frame_equal(conn.rows("PLAYER_PROJECTIONS")[before.columns], before)
+    conn.fail_on = None  # and the next run needs no repair
+    assert write.write_all(conn, new, season=2026, as_of_week=15, model_version="v2")["PLAYER_PROJECTIONS"] == 2
+
+
+def test_a_forecast_outlives_the_game_it_was_for(conn):
+    def games(*rows):
+        return {"GAME_PREDICTIONS": pd.DataFrame({"player_id": "", "game_id": [g for g, _ in rows], "home_win_prob": [p for _, p in rows]})}
+    write.write_all(conn, games(("thu", 0.6), ("sun", 0.5)), season=2026, as_of_week=15, model_version="v1")
+    write.write_all(conn, games(("sun", 0.55)), season=2026, as_of_week=15, model_version="v1")  # rerun once Thursday is played
+    kept = conn.rows("GAME_PREDICTIONS").set_index("GAME_ID")["HOME_WIN_PROB"]
+    assert kept.to_dict() == {"thu": 0.6, "sun": 0.55}  # each game once, the unplayed one updated

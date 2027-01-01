@@ -155,6 +155,45 @@ def controls(key: str = ""):
         yield
 
 
+# Streamlit answers Back by running the page with the settings it is leaving. A reload reads the address
+_BACK = """<script>
+if (!window.gwBack) {
+  window.gwBack = true;
+  const host = window.parent, prefix = host === window ? "" : "/~/+";  // Community Cloud runs the app in a frame
+  if (prefix) {  // its page keeps an address and a history of its own: keep one step for each change, and the right address
+    host.history.replaceState(host.history.state, "", location.href.replace(prefix, ""));
+    history.pushState = history.replaceState;
+  }
+  host.addEventListener("popstate", () => {
+    if (!host.location.hash) location.replace(prefix + host.location.pathname + host.location.search);
+  });
+}
+</script>"""
+
+
+def arrive(page: str) -> None:
+    """Called by app.py before a page runs: makes Back and Forward work, and marks a page just opened."""
+    st.html(_BACK, unsafe_allow_javascript=True)
+    if st.session_state.get("_page") != page:
+        st.session_state.update(_page=page, _shown=None)
+
+
+def keep_address(**shown) -> None:
+    """Keep the page's settings in its address, so it can be shared, from the first change on. Writing them
+    when a page opens would add a step to the browser's history, and Back would land on the same page."""
+    shown = {k: str(v) for k, v in shown.items() if v}
+    if st.session_state.get("_shown") not in (None, shown):
+        st.query_params.from_dict(shown)
+    st.session_state["_shown"] = shown
+
+
+def go(**address) -> None:
+    """Open another view of the same page, as a link to it would."""
+    st.query_params.from_dict({k: str(v) for k, v in address.items() if v})
+    st.session_state["_shown"] = None
+    st.rerun()
+
+
 def link(page: str, **params) -> str:
     """A same-tab link to a page with query params; the target page reads them."""
     return f"{page}?{urlencode({k: v for k, v in params.items() if v is not None})}"
@@ -312,8 +351,14 @@ def percentile_legend() -> None:
     _html(f'<div class="gw-legend"><span>{define("Percentile")}</span>{items}</div>')
 
 
+def allows_missed_games(proj: pd.DataFrame) -> bool:
+    """Whether published projections allow for missed games. Those before proj-ridge-v3 assume none,
+    and lack the column (or have it empty, if an older version was rolled back to)."""
+    return "EXPECTED_GAMES" in proj and bool(proj["EXPECTED_GAMES"].notna().all())
+
+
 def coverage_note() -> str:
-    """The every-game assumption beside projected totals, with measured coverage."""
+    """What projected totals assume about missed games, with measured coverage."""
     totals_bt = latest_snapshot("PROJECTION_BACKTEST_TOTALS")
     coverage = ""
     if not totals_bt.empty:
@@ -321,6 +366,9 @@ def coverage_note() -> str:
         sides = ", some under the 80% they aim for and some over" if lo_cov < 0.8 < hi_cov else ", against an aim of 80%"
         coverage = (f" In past seasons the 80% ranges contained the real season total {lo_cov:.0%}–{hi_cov:.0%} of the time, "
                     f"depending on the position and stat{sides}.")
+    if allows_missed_games(latest_snapshot("PLAYER_PROJECTIONS")):
+        return ("Season totals = stats to date + projected per-game rate × the number of remaining games the player is "
+                "expected to play, so **they allow for missed games**." + coverage)
     return ("Season totals = stats to date + projected per-game rate × the team's remaining "
             "regular-season games, so **they assume the player misses no games**. A player who does miss some "
             "tends to finish below the projection." + coverage)
@@ -413,7 +461,7 @@ def _bar_cell(v: float, lo: float, hi: float) -> str:
 
 def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
           links: pd.Series | None = None, swatches: pd.Series | None = None,
-          highlight: pd.Series | None = None, rank: bool | pd.Series = False, bold: pd.DataFrame | None = None,
+          highlight: pd.Series | None = None, rank: str | pd.Series | None = None, bold: pd.DataFrame | None = None,
           phone_rows: int | None = None) -> None:
     """A dense HTML table, sorted by the caller.
 
@@ -425,10 +473,15 @@ def table(df: pd.DataFrame, cols: list[Col], *, pct: pd.DataFrame | None = None,
       prints the percentile beside the value
     - `swatches` (same index) holds pre-rendered team swatches for the first column
     - `phone_rows` is how many rows a phone shows before the tap
-    - `rank` numbers the rows; a Series (same index) gives the numbers, so ties can share one
+    - `rank` numbers the rows by the column it names, and rows that print the same value share a
+      place; a Series (same index) gives the numbers instead
     - `highlight` (same index) reverses a row; `bold` marks single cells
     """
-    ranks = rank if isinstance(rank, pd.Series) else pd.Series(range(1, len(df) + 1), index=df.index) if rank else None
+    ranks = rank
+    if isinstance(rank, str):
+        fmt = next(c.fmt for c in cols if c.key == rank and c.kind not in ("div", "bar"))
+        shown = [_fmt(v, fmt) for v in df[rank]]
+        ranks = pd.Series([shown.index(s) + 1 for s in shown], index=df.index)
     chosen = [i for i, c in enumerate(cols) if c.phone] or list(range(PHONE_COLUMNS))
     hidden = {i for i in range(1, len(cols)) if i not in chosen}
     if len(hidden) == 1:  # a button to reveal one column costs more than the column

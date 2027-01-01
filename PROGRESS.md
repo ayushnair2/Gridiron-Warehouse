@@ -941,6 +941,75 @@ holds a question, never a number. Twelve samples: ~/Desktop/gridiron-graphics.
   about 5 s there, against 0.6 s from the same code on a laptop: most of it is the host's own start.
 - The link is at the top of the README and in the GitHub repo's website field.
 
+# feature/next (from main at 0df24df) — in progress, not merged
+
+Main is only for the owner to merge: it redeploys the live site.
+
+## 2. Load: 16 people at once — done
+
+**The timeouts were the laptop, not the site.** Sixteen real browsers against `main` in a 600 MB container on
+a quiet GitHub machine: 184 pages and graphics, none failed, 9.5 s median with nobody pausing between pages.
+On the laptop, with other work running, the same test failed 26 to 122 of 212.
+
+Profiling it still found waste in the server, and fixing that halved the waits. Measured without browsers
+(visitors simulated over Streamlit's own socket: 260 different pages and graphics, eight people browsing and
+eight drawing), each step on its own machine, two runs each:
+
+| | Finished a second | Median wait | Process peak |
+|---|---|---|---|
+| main | 1.7 | 9.3 s | 477 MB |
+| Three pages run at a time, not sixteen | 3.5 | 4.4 s | 482 MB |
+| and garbage collected every ten seconds, not after every page (**kept**) | 4.1 | 3.8 s | 503 MB |
+| and no watching of source files (not kept) | 6.7 | 2.3 s | 495 MB |
+
+Python runs one thread at a time, so sixteen page scripts at once mostly passed the turn round. The last step
+was left out: the hosted app might then keep old code after a push until somebody reboots it.
+The scripts are in commit 0f62f2d.
+
+## 3 to 7: done, all merged into feature/next
+
+Each was built by one agent and reviewed by another, which recomputed the results independently.
+
+- **3 Punters and returners:** four marts, two pages, Stat Finder, Records, and Compare for every position. Net
+  punting matches the official formula in all 14,991 punter-games. Returners qualify with 0.75 returns a team
+  game, not the league's 1.25, which leaves two kickoff returners in 2023.
+- **4 Defensive awards:** the model **loses to ranking by sacks**: Defensive Player 2 of 12 first against 5, Defensive
+  Rookie 3 against 4. The page says so. docs/model-spec-defence-v1.md.
+- **5 Missed games:** 80% ranges on season totals held 54-90% of the time before and 79-84% after, on the same
+  rows; the average error falls for all nine. Losses: two touchdown ranges are further from 80%, and quarterback
+  yardage ranges are 32% wider. docs/model-spec-games-played-v1.md.
+- **6 Game win probability:** 63.4% picked right over 2016-2025, against 66.5% for the betting line, 61.2% for the
+  better record and 55.0% for the home team. **The line is better in all ten seasons.** docs/model-spec-games-v1.md.
+- **7 Graphics of the week:** 14 rules, five picks, each checked against nflverse's official player stats
+  (team EPA has only a recount). The pipeline image gets its own environment for the dashboard's packages.
+
+**Dev run of everything (2026-12-27):** dbt's new models and tests 29 of 29; all models in 2 min 54 s, written to
+PREDICTIONS_DEV, where new columns were added to existing tables; the export is 139 files, 42.7 MB, 1.82 MB at start-up.
+Production's prediction tables belong to NFL_ENGINEER, so the same column additions will work there.
+
+8 docs/walkthrough.md: done.
+
+## 9. Audits — in progress
+
+Round 1: one agent checks 25 random players, teams and games against the source; one uses the site as a fan, one as
+a recruiter. **Next step:** fix the worst findings, a test for each, then round 2.
+
+**Known gaps:** before a season's first game, week 1 estimates are made but Matchups has no season to show them in.
+Search and the Studio's own cards don't know punters or returners yet.
+
+## Paused (2026-12-28) for the move to DuckDB on feature/duckdb
+
+Snowflake is closed: nothing here may connect to it. Resume afterwards, on DuckDB only, in this order:
+1. Merge main (with DuckDB) into feature/next; the four punter and returner marts, the wider models, the graphics of the
+   week and the made-field-goal text need checking on DuckDB against ~/Desktop/gridiron-backup/snowflake-dev-2026-12-27.
+2. CI is red on one test: test_design `[home]`, a `style=` attribute in views/home.py (from the weekly graphics).
+3. next-punters: review fixes (search knows punters and returners, Compare verdicts and warnings, links from Draft,
+   Season and Matchups) were asked for and not finished. Its worktree is clean at its last commit.
+4. next-docs: a shorter README with the detail moved to docs, half written.
+5. Fan findings: Search answers "most punt return tds" with total touchdowns; Back sticks on nine pages that write
+   their defaults into the address; "will the chiefs win" doesn't link the preview; Compare's Enter key adds four seasons.
+6. Audit round 1's number check (25 random pages) was cut off by the usage limit and gave no result.
+
 # feature/duckdb (2026-12-28): off Snowflake, for $0
 
 The Snowflake account is closed; nothing may connect to it. The last files it produced are in
@@ -957,5 +1026,53 @@ feature/next), and the raw nflverse files of 24 December in nflverse-raw-2026-12
   whole numbers to six places. 123 defenders' snap percentages print one point apart, at exact halves.
 - An independent review found an integer overflow on the QB page and nine smaller things; all fixed, each with a test.
 
-**Next step:** merge into main, enable the workflow, run it once, check the live site, delete the SNOWFLAKE_ secrets,
-then resume the paused list on feature/next (its PROGRESS.md section "Paused").
+**Live since 2026-12-28:** merged as `66c93d5`; run 52374679556 passed and published 137 files; all 101 finished-season
+files are identical to Snowflake's; the live site passed 42 page views, ten searches and eight downloads and shows
+the 15 week 16 games played so far. The SNOWFLAKE_ secrets are deleted. (Run 52371106930 is stuck in GitHub's queue with no
+jobs and can't be cancelled; it is harmless.)
+
+## Resumed on feature/next, DuckDB only
+
+- main is merged in. 177 dbt steps pass; every model result equals the Snowflake dev run; the punter, returner,
+  award, projection and game tables are identical to ~/Desktop/gridiron-backup/snowflake-dev-2026-12-27, bar the touchdown
+  floor changed on purpose afterwards. The local warehouse for this branch: `DUCKDB_PATH`, any copy.
+- **Audit round 1, numbers:** 10,786 values on 25 random pages and the main boards compared with nflverse's own files.
+  One bug, **live on main too**: ranks on the player page's Usage tab were nearly all "1st", because shares were rounded to
+  whole numbers before ranking. Fixed here with a test, and the auditor's 10 wrong cases now match. Also fixed: win percentages
+  round halves up as the NFL does, the page says which games count, the game-winner definition is honest.
+- README is 255 lines (from 768), with the detail in docs/engineering.md and docs/dashboard.md; the walkthrough is corrected
+  and covers the move to DuckDB.
+- **Audit round 1, the fan's findings:** fixed and checked in a real browser. Back works on every page (settings enter the
+  address on the first change; a small script reloads on Back). Search knows punters, returners, nicknames, tonight's game and
+  "will the chiefs win", compares defenders, and refuses rather than answer about another stat.
+- **The whole branch on GitHub's free runner, without publishing** (run 52381513196): 177 of 177 dbt steps, all models, five
+  graphics, 148 files, 7 min 43 s, 6.0 GB.
+- **Audit round 2, numbers:** 13,618 values on 25 new pages, all five award races, all 298 projections, all 17 game
+  estimates, the five graphics of the week and eight Studio graphics. **No wrong figure on a sampled page.** Three Search
+  misreadings found and fixed with tests ("in a playoff game", "punts inside the 20", defenders from different groups);
+  rows that print the same value now share a place.
+- **Known gaps:** the longest single return isn't in the data; "will mahomes win mvp" answers with past wins; week 1
+  estimates aren't shown before a season's first game; a returner's address can keep the other kind of return; three Detroit
+  totals this season are 3 to 9 yards off because one play had several laterals (documented).
+- **Code review:** Back needed two presses on the hosted site, because Community Cloud runs the app in a frame; fixed and
+  checked in an imitation of that page. **Check Back once on the live site after the merge.** Three Search misreadings fixed.
+  `_parse` and `_finder_question` are split into named steps (204 and 179 lines to 126 and 76), with identical answers on
+  3,536 questions before and after.
+- **Audit round 3:** nothing got worse, and nine of the fan's first fifteen findings are gone.
+  - From the hiring manager, all fixed with tests: a second run in the same week no longer deletes forecasts of games played in between; columns are
+    checked on an empty warehouse (ingest/columns.json); a missing or shorter prediction history stops the run; CI tests the
+    package versions production installs; overclaims corrected ("compiles" for Snowflake, the time comparison).
+  - From the fan: clearer words on Draft, Season, Home, game pages and the defensive awards. Search now gives a team's last
+    result and next game, whole careers, and the award favourite; it corrects typos, counts everyone, and says in the headline when it
+    couldn't use a word. The player page has a career row. 42 of 447 recorded answers changed, each on purpose.
+  - The full chain from an empty warehouse, with the new checks: 177 of 177 dbt steps, 148 files, 285 s on the laptop.
+- **Owner's decisions waiting:** merge feature/next; the Usage rank fix on main; how AI use is described; whether the
+  weekly graphics should drop anything matched in more than half of weeks (two reviewers say yes, the brief said five).
+- **2026-12-31:** the first scheduled DuckDB run on main (Dec 29) succeeded unattended in 7 min 40 s.
+- **Playoff picture and real standings order:** dashboard/seeding.py applies the NFL's published tiebreakers. Checked on every
+  finished season: 27 of 27 playoff fields and the right home team in all 282 conference playoff games. The old order had eight
+  divisions wrong, two of them at the top (2002 AFC East, 2011 AFC West); **main still has it**. Season and Search use it.
+- **Simplified:** `winprob`, `_rows`, the defender page (now built from the same steps as specialists.py) and
+  `_specialist_question`. Nothing changed in 5,760 graphics, 419 page states and 8,010 Search answers.
+- **Next steps:** audit round 4 (25 random players, teams and games; a fan and a hiring manager); then the leaderboard in
+  views/defenders.py and `trend` in studio/templates.py, the longest functions left.

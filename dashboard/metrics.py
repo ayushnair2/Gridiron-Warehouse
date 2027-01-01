@@ -5,6 +5,7 @@ average of per-game rates: a 40-attempt game and a 15-attempt game are not equal
 evidence. Pure pandas, so it is tested without Streamlit or a database.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Callable
 
@@ -130,12 +131,13 @@ def rank_in(value: float, reference: pd.Series, higher_is_better: bool = True) -
 
 
 def rank_text(row: pd.Series, column: str, reference: pd.DataFrame, group: str,
-              higher_is_better: bool = True) -> str:
-    """ "3rd of 29 QBs" for a qualified player; empty otherwise, since the player isn't in that group."""
+              higher_is_better: bool = True, *, fmt: str) -> str:
+    """ "3rd of 29 QBs" for a qualified player; empty otherwise, since the player isn't in that group.
+    `fmt` is how the page prints the number."""
     if not row.get("qualified", False) or reference.empty:
         return ""
     # ranked as printed: two players shown level share a place
-    places = int(METRICS[column].fmt.strip("+,f").lstrip(".") or 0) if column in METRICS else 0
+    places = int(re.search(r"\.(\d+)", fmt).group(1)) + 2 * fmt.endswith("%")
     r = rank_in(round(row[column], places), reference[column].round(places), higher_is_better)
     if r is None:
         return ""
@@ -158,7 +160,7 @@ def season_tiles(r: pd.Series, group: str | None, ref: pd.DataFrame) -> list[tup
         return "–" if pd.isna(v) else format(v, fmt)
 
     def tile(label, column, fmt, context):
-        return label, n(r[column], fmt), (rank_text(r, column, ref, group) if group else "") or context, column
+        return label, n(r[column], fmt), (rank_text(r, column, ref, group, fmt=fmt) if group else "") or context, column
     epa = tile("Total EPA", "total_epa", ".1f", f"{n(r['epa_per_play'], '+.3f')} per play")
     scrimmage = n(r["rushing_yards"] + r["receiving_yards"])
     if group == "QB":

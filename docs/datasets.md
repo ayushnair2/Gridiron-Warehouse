@@ -1,14 +1,14 @@
 # Every nflverse dataset, and what this project does with it
 
 Measured from the files on the `nflverse-data` release on 2026-12-24, not taken from the
-documentation. Sizes are parquet, all seasons together.
+documentation; current-season files have grown since. Sizes are parquet, all seasons together.
 
 ## Loaded
 
 | Dataset | First season | Rows | Columns | Size | Used for |
 |---|---|---|---|---|---|
 | `pbp` play-by-play | 1999 | 1,318,610 | 372 | 551 MB | Offence, EPA, win probability, situations, passing maps |
-| `stats_player` weekly | 1999 | 491,133 | 150 | 21 MB | **Defensive and kicking stats since 1999**; also the check on offence |
+| `stats_player` weekly | 1999 | 491,133 | 150 | 21 MB | **Defensive, kicking, punting and return stats since 1999**; also the check on offence |
 | `rosters` | 1920 (1999 loaded) | 69,589 loaded | 36 | 18 MB | Position, team and number each season |
 | `schedules` | 1999 | 7,548 | 46 | 0.5 MB | Results, standings, playoffs, upcoming games |
 | `players` | all time | 26,514 | 39 | 3.6 MB | Ids across sources, rookie seasons |
@@ -23,7 +23,7 @@ documentation. Sizes are parquet, all seasons together.
 |---|---|---|---|
 | `ftn_charting` | 2022 | 2.7 MB | **Share-alike (CC BY-SA 4.0).** Tables built from it would have to be published under the same licence. Nothing here needs it |
 | `pbp_participation` | 2016 | 34.8 MB | **Share-alike from 2023** (FTN), and no view needs who was on the field. The current season arrives only after the Super Bowl |
-| `nextgen_stats` | 2016 | 2.4 MB | Passing, rushing and receiving only: nothing on defenders or kickers, the views this adds |
+| `nextgen_stats` | 2016 | 2.4 MB | Passing, rushing and receiving only: nothing on defenders, kickers, punters or returners |
 | `pfr_advstats` pass, rush, receive | 2018 | 1.2 MB | Same: offence already has fuller measures from play-by-play |
 | `espn_data` QBR | 2006 | 0.6 MB | ESPN's own proprietary rating; EPA per dropback covers the question from 1999 |
 | `contracts` | 1983, thin before 2011 | 11.5 MB | No view uses money, and 3,548 rows have no player id |
@@ -62,7 +62,7 @@ nflverse stores 0 where a stat didn't exist. These are null in staging, and show
 | Defensive snaps | 2012 on | nothing before |
 | Pressures, coverage, missed tackles | 2018 on | nothing before |
 
-## How the defensive and kicking totals were checked
+## How the defensive, kicking, punting and return totals were checked
 
 | Check | Result |
 |---|---|
@@ -72,7 +72,9 @@ nflverse stores 0 where a stat didn't exist. These are null in staging, and show
 | Career interceptions of players drafted since 1999, against their draft records | 99.5% identical, none off by more than one |
 | Career sacks, same | 87% identical, 98% within one (24,466 against 24,512.5 in total) |
 | Long offensive careers since 1999 (5,000+ yards), same | Exact for 74% of passers, 63% of rushers and 67% of receivers. nflverse's own player stats match for 81% of receivers: on plays with laterals this project credits yards from the play-by-play, which names only the last receiver, so 19 long careers are a few yards apart |
-| Kicks against final scores | In every team-game since 1999, points left after field goals and extra points are even and not negative, as touchdowns, two-point tries and safeties require |
+| Net punting yards against the official formula | Identical in all 14,991 punter-games since 1999 |
+| Punt return touchdowns, returners against punters | Identical in every game but one, where the source has no returner id |
+| Kicks against final scores | In every team-game since 1999 that has player stats, points left after field goals and extra points are even and not negative, as touchdowns, two-point tries and safeties require |
 
 Tackles are not an official league stat: each stadium's crew counts its own, and some are more
 generous. Before 2012 a defender's games are games with a recorded stat, because there are no

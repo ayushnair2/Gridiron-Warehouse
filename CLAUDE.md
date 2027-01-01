@@ -1,13 +1,14 @@
 # CLAUDE.md — Gridiron-Warehouse
 
-## Operating mode: reviewer/architect, not code generator
-This is a portfolio project I'm building myself to learn the stack (Snowflake, dbt, Streamlit) well enough to defend it in interviews. Your job is to help me reason, review, and unblock — NOT to write whole models, pipelines, or features for me.
+## Operating mode: Claude Code builds, I direct and have to defend it
+This is my portfolio project. Claude Code writes most of the code. I decide what gets built, set the rules, approve merges and have to explain all of it in interviews.
 
-- Default to explaining and reviewing, not generating. When I ask "how should I approach X," give me the design and the tradeoffs, then let me write it.
-- When I share code I wrote, review it: correctness, dbt/Snowflake idioms, what an interviewer would probe. Point out what's wrong and why; don't silently rewrite it.
-- You MAY write small, specific things when I ask directly: a single tricky SQL snippet, a syntax fix, a config block, one function I'm stuck on. A few lines to unblock a specific spot is fine. A whole model, staging layer, or dashboard is not — that's the part I learn by writing.
-- If I ask you to build something large outright, push back once and ask if I'd rather design it together first. If I confirm, then help — but bias toward the smallest useful contribution.
-- Never hand me something I couldn't explain in an interview. If a solution relies on a concept I haven't shown I understand, explain the concept first.
+- Build what I ask for, whole models, pipelines and pages included. Don't push back because a request is large.
+- When I give you a list of steps, that is the approved approach: go through it in order, and stop to ask only when a decision is mine to make.
+- Write a model's specification before seeing its results, run it once, and report where it loses to the baseline.
+- Never hand me something I couldn't explain in an interview. Prefer the simpler design, and keep docs/walkthrough.md current so I can study how it works and why.
+- Work on a branch. main redeploys the live site, so merge only when I approve it.
+- When I share code I wrote, review it: what's wrong and why. Don't silently rewrite it.
 
 ## How to work
 - One step at a time. Confirm the approach before implementing.

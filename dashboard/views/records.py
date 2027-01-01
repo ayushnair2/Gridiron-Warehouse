@@ -14,7 +14,7 @@ from finder import Query
 
 LEAD = ("Who holds the NFL's best games, seasons and careers since 1999, where this data starts. Older records aren't here, "
         "so these are the best of the last quarter century and not of the league's whole history.")
-SIDES = {"offence": "Offence", "defence": "Defence", "kicking": "Kicking"}
+SIDES = {"offence": "Offence", "defence": "Defence", "kicking": "Kicking", "punting": "Punting", "return": "Returns"}
 LEVELS = {"game": "Single game", "season": "Season", "career": "Career since 1999"}
 TYPES = {"REG": "Regular season", "POST": "Playoffs"}
 # (who, stat) in reading order, three to a row. Anyone can hold a rushing record, quarterbacks included
@@ -26,6 +26,9 @@ RECORDS = {
     "defence": [("DEF", k) for k in ("sacks", "interceptions", "tackles", "forced_fumbles", "passes_defended", "defensive_tds",
                                      "tackles_for_loss", "qb_hits", "pressures")],
     "kicking": [("K", k) for k in ("points", "fg_made", "fg_long", "fg_made_50", "pat_made", "fg_pct", "fg_att")],
+    "punting": [("P", k) for k in ("punt_avg", "net_avg", "punt_long", "inside_20", "punt_yards", "punts")],
+    "return": [("RET", k) for k in ("punt_return_yards", "kickoff_return_yards", "return_tds", "punt_return_avg", "kickoff_return_avg",
+                                    "punt_return_tds", "kickoff_return_tds")],
 }
 SHOWN = 5  # places listed, the holder's included
 HOLDERS = 3  # more than this sharing a record are counted, not all named
@@ -103,7 +106,15 @@ if side == "defence":
     notes.append("Some stats start later: [[tackles for loss]] have no records for 2003–2011, [[QB hits]] for 2003–2005, and "
                  "[[pressures]] only start in 2018. Those seasons are left out, so a career that crosses them counts only the rest. "
                  "[[Tackles]] are counted by each stadium's own crew and are not an official league stat.")
-if level == "career":
+if side == "punting":
+    notes.append("A rate needs the league's own minimum: 40 punts for a season, 250 for a career. The [[net average|net_avg]] counts blocked "
+                 "punts, as the league does. Checked against the published tables of three long careers, 41 of 51 seasons match exactly and "
+                 "the rest are up to 68 yards off.")
+if side == "return":
+    notes.append("An average needs the league's own minimum: 20 returns for a season, 75 for a career. Return touchdowns are punts and "
+                 "kickoffs only, not blocked kicks, missed field goals or fumbles. Checked against the published tables of five "
+                 "long careers, 50 of 56 seasons match exactly and the rest are up to 25 yards off.")
+if level == "career" and side not in ("punting", "return"):
     # measured on drafted players since 1999 against their Pro Football Reference careers (docs/datasets.md)
     notes.append("nflverse builds its totals from the play-by-play. Most long careers match the official figure exactly; nearly "
                  "all the rest are within 15 yards or 2 sacks of it.")

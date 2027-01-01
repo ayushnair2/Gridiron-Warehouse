@@ -150,9 +150,9 @@ def test_the_game_log_shows_every_kind_of_play_the_player_had(run_app, monkeypat
 @pytest.mark.parametrize("season", ["²", "9" * 5000, "x", "1901"])
 def test_a_season_that_is_not_one_falls_back_to_the_latest(run_app, season):
     at = run_app("views/player.py", {"player": ALLEN, "season": season})
-    assert not _errors(at) and at.query_params["season"] == ["2026"]
+    assert not _errors(at) and next(b for b in at.selectbox if b.label == "Season").value == 2026
     at = run_app("views/teams.py", {"team": "KC", "season": season})
-    assert not _errors(at) and at.query_params["season"] == ["2026"]
+    assert not _errors(at) and next(b for b in at.selectbox if b.label == "Season").value == 2026
     assert not _errors(run_app("views/teams.py", {"season": season}))
 
 
@@ -372,3 +372,25 @@ def test_a_season_before_the_team_existed_says_so(run_app, monkeypatch):
     at = run_app("views/teams.py", {"team": "KC", "season": "2025"})
     assert not _errors(at), _errors(at)
     assert "No Kansas City Chiefs games in 2025" in _text(at)
+
+
+def test_the_career_row_is_the_stat_finders_career(run_app):
+    import finder
+    import finderui
+    import search
+    import warehouse
+    at = run_app("views/player.py", {"player": ALLEN, "season": "2026"})
+    row = re.findall(r"<tr[^>]*>(?:(?!</tr>).)*?>Career</td>.*?</tr>", _html(at))
+    assert len(row) == 1
+    total = search.career_totals(warehouse.season_table().query("player_id == @ALLEN"))
+    found = finderui.answer(finder.Query(who="QB", level="career", sort="passing_yards", player=ALLEN)).rows.iloc[0]
+    assert total["games"] == found["games"] and total["passing_yards"] == pytest.approx(found["passing_yards"])
+    assert f"{total['passing_yards']:,.0f}" in row[0]
+
+
+@pytest.mark.parametrize("as_of, says", [(13, "Through week 13, before this week's games: "), (14, "So far: ")])
+def test_the_projection_says_when_the_season_has_moved_past_it(run_app, monkeypatch, as_of, says):
+    # the fake season has 14 weeks of games
+    monkeypatch.setitem(sys.modules["test_app"].SNAP, "AS_OF_WEEK", as_of)
+    words = _text(run_app("views/player.py", {"player": ALLEN, "season": "2026"}))
+    assert says in words and ("So far: " in words) == (as_of == 14)

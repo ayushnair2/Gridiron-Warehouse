@@ -7,17 +7,17 @@ is made inside the training seasons instead:
     cross-validation over training seasons (folds split by season)
   - the position mean the baseline shrinks toward comes from training seasons
   - the 80% interval is built from out-of-fold training residuals
+Season totals multiply the rate by the games the player is expected to play (availability.py).
 """
 
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, r2_score
-from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from projections import config
+from projections import availability, config
 
 
 def _target_col(target: str) -> str:
@@ -28,25 +28,12 @@ def _pace_col(target: str) -> str:
     return f"{target}_pg"
 
 
-def _bucket(remaining: pd.Series) -> pd.Series:
-    out = pd.Series(len(config.REMAINING_BUCKETS) - 1, index=remaining.index)
-    for i, (lo, hi) in enumerate(config.REMAINING_BUCKETS):
-        out[(remaining >= lo) & (remaining <= hi)] = i
-    return out
-
-
 def _ridge(alpha: float):
     return make_pipeline(StandardScaler(), Ridge(alpha=alpha))
 
 
 def _shrunk(pace: pd.Series, games: pd.Series, mean: float, strength: float) -> pd.Series:
     return (games * pace + strength * mean) / (games + strength)
-
-
-def _folds(train: pd.DataFrame):
-    seasons = train["season"]
-    n = min(5, seasons.nunique())
-    return list(GroupKFold(n_splits=n).split(train, groups=seasons))
 
 
 def _training(data: pd.DataFrame, season: int, window: int | None) -> pd.DataFrame:
@@ -59,7 +46,7 @@ def _tune(train: pd.DataFrame, target: str) -> dict:
     """Pick alpha and shrink strength by grouped CV; also return OOF residuals."""
     y = train[_target_col(target)].to_numpy()
     X = train[config.FEATURES].to_numpy()
-    folds = _folds(train)
+    folds = availability.season_folds(train)
 
     # scaling doesn't depend on alpha, so each fold is scaled once
     scaled = []
@@ -93,7 +80,7 @@ def _tune(train: pd.DataFrame, target: str) -> dict:
 
 def _interval_quantiles(train: pd.DataFrame, resid: np.ndarray) -> dict:
     tail = (1 - config.INTERVAL_LEVEL) / 2
-    buckets = _bucket(train["team_games_remaining"]).to_numpy()
+    buckets = availability.games_left_bucket(train["team_games_remaining"]).to_numpy()
     q = {}
     for b in range(len(config.REMAINING_BUCKETS)):
         r = resid[buckets == b]
@@ -103,14 +90,17 @@ def _interval_quantiles(train: pd.DataFrame, resid: np.ndarray) -> dict:
 
 
 def fit_predict(train: pd.DataFrame, test: pd.DataFrame, target: str) -> pd.DataFrame:
-    """Train on `train`, predict `test`. Returns model, baselines and interval."""
+    """Train on `train`, predict `test`. Returns model, baselines and interval per game, and
+    the season total they give. Players who never played again have no per-game rate to learn
+    from, so only the total uses them. Both frames need `expected_share`."""
+    everyone, train = train, train[train["ros_games"] >= 1]
     tuned = _tune(train, target)
     y = train[_target_col(target)].to_numpy()
     model = _ridge(tuned["alpha"]).fit(train[config.FEATURES].to_numpy(), y)
     pred = model.predict(test[config.FEATURES].to_numpy())
 
     q = _interval_quantiles(train, tuned["oof_resid"])
-    b = _bucket(test["team_games_remaining"]).to_numpy()
+    b = availability.games_left_bucket(test["team_games_remaining"]).to_numpy()
     lo = pred + np.array([q[i][0] for i in b])
     hi = pred + np.array([q[i][1] for i in b])
 
@@ -122,19 +112,31 @@ def fit_predict(train: pd.DataFrame, test: pd.DataFrame, target: str) -> pd.Data
     out["shrunk"] = _shrunk(test[_pace_col(target)], test["games_to_date"], y.mean(), tuned["shrink"])
     out["alpha"] = tuned["alpha"]
     out["shrink"] = tuned["shrink"]
+
+    done = test[f"total_{target}"]
+    out["expected_games"] = test["team_games_remaining"] * test["expected_share"]
+    out["total"] = done + out["pred"] * out["expected_games"]
+    miss = pd.Series(tuned["oof_resid"], index=train.index)
+    add_lo, add_hi = availability.replay(everyone, miss, test, pred)
+    if target == "tds":
+        add_lo = np.maximum(add_lo, 0.0)  # touchdowns already scored can't be lost
+    out["total_lo"] = np.minimum(done + add_lo, out["total"])
+    out["total_hi"] = np.maximum(done + add_hi, out["total"])
     return out
 
 
-def labeled(snaps: pd.DataFrame, completed_seasons) -> pd.DataFrame:
-    """Rows usable for training or evaluation: a completed season and >=1 future game."""
-    keep = snaps["season"].isin(completed_seasons) & (snaps["ros_games"] >= 1)
-    return snaps[keep]
+def finished(snaps: pd.DataFrame, completed_seasons) -> pd.DataFrame:
+    """Every row whose season total is known, players who never played again included."""
+    return snaps[snaps["season"].isin(completed_seasons) & (snaps["team_games_remaining"] >= 1)]
 
 
-def backtest(snaps: pd.DataFrame, test_seasons, completed_seasons,
-             window: int | None = config.TRAIN_WINDOW) -> pd.DataFrame:
-    """Train on the `window` seasons before S, test on S, for every S. One row per prediction."""
-    data = labeled(snaps, completed_seasons)
+def backtest(snaps: pd.DataFrame, test_seasons, completed_seasons, window: int | None = config.TRAIN_WINDOW,
+             never_played_again: bool = False) -> pd.DataFrame:
+    """Train on the `window` seasons before S, test on S, for every S. One row per prediction.
+
+    Rows with no game after the snapshot have no per-game result, only a total, so they are
+    returned only when asked for."""
+    data = finished(snaps, completed_seasons)
     frames = []
     for group in config.POSITION_GROUPS:
         g = data[data["group"] == group]
@@ -142,8 +144,13 @@ def backtest(snaps: pd.DataFrame, test_seasons, completed_seasons,
             train, test = _training(g, season, window), g[g["season"] == season]
             if train["season"].nunique() < 2 or test.empty:
                 continue
+            constant = availability.share_played(train) @ train["team_games_remaining"] / train["team_games_remaining"].sum()
+            train, test = availability.expect_share(train, test)
+            if not never_played_again:
+                test = test[test["ros_games"] >= 1]
             for target in config.TARGETS:
                 out = fit_predict(train, test, target)
+                out["constant_share"] = constant
                 out["actual"] = test[_target_col(target)]
                 out["target"] = target
                 out["group"] = group
@@ -183,52 +190,73 @@ def summarize_by_season(preds: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def summarize_totals(preds: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
-    """Season-total error, where the projection assumes every remaining game is played.
+def summarize_games(preds: pd.DataFrame) -> pd.DataFrame:
+    """Error of expected games against its two baselines. `preds` includes the rows with none."""
+    rows = []
+    for group, p in preds[preds["target"] == config.TARGETS[0]].groupby("group"):
+        left = p["team_games_remaining"]
+        row = {"group": group, "n": len(p), "never_played_share": (p["ros_games"] == 0).mean()}
+        for name, games in [("model", p["expected_games"]), ("every", left), ("constant", left * p["constant_share"])]:
+            miss = games - p["ros_games"]
+            row |= {f"mae_{name}": miss.abs().mean(), f"rmse_{name}": np.sqrt((miss ** 2).mean()), f"bias_{name}": miss.mean()}
+        rows.append(row)
+    return pd.DataFrame(rows)
 
-    The actual total only counts games the player really played after the snapshot,
-    so injuries and benchings show up here as over-projection.
+
+def _total_errors(m: pd.DataFrame) -> dict:
+    """Before = every remaining game is played (proj-ridge-v2); same rows, same per-game rates."""
+    done, left = m["done"], m["team_games_remaining"]
+    actual = done + m["actual"].fillna(0.0) * m["ros_games"]
+    before = done + m["pred"] * left
+
+    def held(lo, hi):  # the tolerance is for totals that equal an end exactly, as with no games played
+        return ((actual >= lo - 1e-9) & (actual <= hi + 1e-9)).mean()
+
+    lo, hi = done + m["lo"] * left, done + m["hi"] * left
+    return {"n": len(m), "mae_pred": (m["total"] - actual).abs().mean(), "mae_before": (before - actual).abs().mean(),
+            "mae_constant_share": (done + m["pred"] * left * m["constant_share"] - actual).abs().mean(),
+            # the baselines' rates get the same expected games, so only the rate differs
+            **{f"mae_{b}": (done + m[b] * m["expected_games"] - actual).abs().mean() for b in ["pace", "shrunk"]},
+            "bias": (m["total"] - actual).mean(), "bias_before": (before - actual).mean(),
+            "coverage_80": held(m["total_lo"], m["total_hi"]), "coverage_80_before": held(lo, hi),
+            "width_80": (m["total_hi"] - m["total_lo"]).mean(), "width_80_before": (hi - lo).mean(),
+            "missed_games_share": (m["ros_games"] < left).mean()}
+
+
+def summarize_totals(preds: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
+    """Season-total error before and after missed games are allowed for, one row per group and stat.
+
+    `preds` includes players who never played again. The columns ending in _played_again leave
+    them out: those are the rows published before proj-ridge-v3.
     """
-    cols = [f"total_{t}" for t in config.TARGETS]
     rows = []
     for (group, target), p in preds.groupby(["group", "target"]):
-        m = p.join(snaps[cols])  # preds keep the snapshot index
-        done = m[f"total_{target}"]
-        actual = done + m["actual"] * m["ros_games"]
-        left = m["team_games_remaining"]
-        row = {"group": group, "target": target, "n": len(m)}
-        for name in ["pred", "pace", "shrunk"]:
-            row[f"mae_{name}"] = mean_absolute_error(actual, done + m[name] * left)
-        lo, hi = done + m["lo"] * left, done + m["hi"] * left
-        row["coverage_80"] = ((actual >= lo) & (actual <= hi)).mean()
-        row["missed_games_share"] = (m["ros_games"] < left).mean()
-        rows.append(row)
+        m = p.assign(done=snaps[f"total_{target}"].reindex(p.index))  # preds keep the snapshot index
+        again = _total_errors(m[m["ros_games"] >= 1])
+        rows.append({"group": group, "target": target, **_total_errors(m),
+                     **{f"{k}_played_again": again[k] for k in again if k not in ("mae_pace", "mae_shrunk")}})
     return pd.DataFrame(rows)
 
 
 def fit_current(snaps: pd.DataFrame, completed_seasons, season: int, week: int,
                 window: int | None = config.TRAIN_WINDOW) -> pd.DataFrame:
     """Project the in-progress season from its as-of-week snapshot."""
-    data = _training(labeled(snaps, completed_seasons), season, window)
+    data = _training(finished(snaps, completed_seasons), season, window)
     live = snaps[(snaps["season"] == season) & (snaps["week"] == week)]
     frames = []
     for group in config.POSITION_GROUPS:
         train, test = data[data["group"] == group], live[live["group"] == group]
         if test.empty:
             continue
+        train, test = availability.expect_share(train, test)
         cols = {}
         for target in config.TARGETS:
             out = fit_predict(train, test, target)
             cols[f"proj_{target}_pg"] = out["pred"]
             cols[f"proj_{target}_pg_lo"] = out["lo"]
             cols[f"proj_{target}_pg_hi"] = out["hi"]
+            for end in ["", "_lo", "_hi"]:
+                cols[f"proj_{target}_total{end}"] = out[f"total{end}"]
+        cols["expected_games"] = out["expected_games"]
         frames.append(test.join(pd.DataFrame(cols)))
-    proj = pd.concat(frames)
-    # season totals assume the player plays every remaining team game
-    for target in config.TARGETS:
-        done = proj[f"total_{target}"]
-        left = proj["team_games_remaining"]
-        proj[f"proj_{target}_total"] = done + proj[f"proj_{target}_pg"] * left
-        proj[f"proj_{target}_total_lo"] = done + proj[f"proj_{target}_pg_lo"] * left
-        proj[f"proj_{target}_total_hi"] = done + proj[f"proj_{target}_pg_hi"] * left
-    return proj
+    return pd.concat(frames)

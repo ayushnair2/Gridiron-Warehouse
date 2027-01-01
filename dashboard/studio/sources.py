@@ -11,6 +11,7 @@ can serve a different warehouse (the tests do).
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from functools import partial
 
 import pandas as pd
 import streamlit as st
@@ -370,7 +371,7 @@ def _compare(a: dict, w, t: str) -> Built:
         code = teams.code(r["teams"], int(r["season"]))
         return Card(r["player_name"], f"{code} · {r['season']}", tuple(
             Figure(COMPARE_NAMES.get(label, label), say(r[c], fmt),
-                   "" if c == "games" else metrics.rank_text(r, c, refs[r["season"]], pos, up).removesuffix(f" {metrics.GROUP_NAMES[pos]}"),
+                   "" if c == "games" else metrics.rank_text(r, c, refs[r["season"]], pos, up, fmt=fmt).removesuffix(f" {metrics.GROUP_NAMES[pos]}"),
                    None if pd.isna(r[c]) else float(r[c]), neutral=c == "games") for c, label, fmt, up in spec),
             teams.color(r["last_team"], True), _jersey(r["jersey_number"]))
     title = " vs ".join(names[k] for k in keys)
@@ -726,7 +727,7 @@ def _game(a: dict, w, t: str) -> Built:
         scope = f"{sub} · offence, scrimmage plays only"
         notes = ["Passing yards are before sacks, total yards after. Returns, kneel-downs and two-point tries aren't counted, so this can "
                  "differ from the official box score.", EPA_NOTE]
-    c = Content(title, sub, scope, _updated(w), tuple(notes), versus=versus, lower_better=frozenset({"Turnovers"}), game=game,
+    c = Content(title, sub, scope, _updated(w), tuple(notes), versus=versus, lower_better=frozenset({"Offence's turnovers"}), game=game,
                 file=_file(season, round_, nick[away], nick[home]))
     return Built(c, link("games", game=g["game_id"]), "the game's page")
 
@@ -813,20 +814,26 @@ def _team(a: dict, w, t: str, mine: pd.DataFrame, everyone: pd.DataFrame, teams:
 
 # --- the models -----------------------------------------------------------------------------------
 
-AWARDS = {"MVP": "MVP race", "OPOY": "Offensive Player of the Year race", "OROY": "Offensive Rookie of the Year race"}
+AWARDS = {"MVP": "MVP race", "OPOY": "Offensive Player of the Year race", "OROY": "Offensive Rookie of the Year race",
+          **{award: f"{name} race" for award, name in awardnotes.DEFENCE_NAMES.items()}}
 
 
 def _awards(a: dict, w, t: str) -> Built:
     races = _loaded(w.latest_snapshot("AWARD_PROBABILITIES"), "Award estimates")
     award, teams = _pick(a, "award", AWARDS, "MVP"), _Teams(w)
     d = races[races["AWARD"] == award].sort_values("PROB", ascending=False)
+    defence = award in awardnotes.DEFENCE_NAMES
     if d.empty:
-        raise NoGraphic(f"No candidates are published for the {AWARDS[award]}.")
+        raise NoGraphic(f"The {AWARDS[award]} isn't in the data loaded here yet. It arrives with the next weekly update." if defence
+                        else f"No candidates are published for the {AWARDS[award]}.")
     season, week = int(d["SEASON"].iloc[0]), int(d["AS_OF_WEEK"].iloc[0])
+    facts = ([("Pace sacks", "SACKS", ".1f"), ("Pace tackles", "TACKLES", ".0f"), ("Pace INT", "INTERCEPTIONS", ".1f")] if defence else
+             [("Proj. EPA", "EPA", ".1f"), ("Proj. yards", "YARDS", ",.0f"), ("Proj. TDs", "TDS", ".1f")]) + [("Team win %", "WIN_PCT", ".0%")]
     ranked = _ranked(d, "PROB", ".1%", True, lambda r: r["PLAYER_NAME"], lambda r: f"{r['POSITION']} · {r['TEAM']}", lambda r: teams.color(r["TEAM"]),
-                     lambda r: [("Proj. EPA", say(r["EPA"], ".1f")), ("Proj. yards", say(r["YARDS"], ",.0f")), ("Proj. TDs", say(r["TDS"], ".1f")),
-                                ("Team win %", say(r["WIN_PCT"], ".0%"))])
-    notes = [ESTIMATE + " Projected totals assume no missed games."]
+                     lambda r: [(label, say(r[key], fmt)) for label, key, fmt in facts])
+    notes = [ESTIMATE + (" Pace is the total so far, kept up over the games left." if defence else " Projected totals assume no missed games.")]
+    if defence and (beaten := awardnotes.sack_note(w.latest_snapshot("AWARD_BACKTEST"), award)):
+        notes.append(beaten.replace("**", ""))
     if award == "MVP":
         notes.append("Only quarterbacks are considered: an earlier model." if awardnotes.older_model(races) else
                      "Quarterbacks and running backs only: no other position has won since 1999.")
@@ -858,7 +865,7 @@ def _projections(a: dict, w, t: str) -> Built:
                      lambda r: f"{r['TEAM']} · 80% range {span(*ui.season_range(r, by), fmt)}", lambda r: teams.color(r["MAIN_TEAM"]),
                      lambda r: [("So far", say(r[f"TOTAL_{by}"], so_far)), ("Games left", f"{int(r['TEAM_GAMES_REMAINING'])}")])
     held = ui.range_coverage(pos).get(by.lower())
-    notes = [ESTIMATE + " It assumes no missed games.",
+    notes = [ESTIMATE + (" It allows for missed games." if ui.allows_missed_games(proj) else " It assumes no missed games."),
              "80% range = where the model expects the total 80% of the time."
              + (f" In past seasons it held {held:.0%} of the time for these players." if held is not None else "")]
     title = f"Projected {word}: {PROJECTED_WHO[pos]}, {season}"
@@ -868,13 +875,24 @@ def _projections(a: dict, w, t: str) -> Built:
     return Built(c, link("projections", pos=pos, by=by), "Projections")
 
 
-# --- defenders and kickers ------------------------------------------------------------------------
+# --- defenders, kickers, punters and returners ------------------------------------------------------------------------
 
-def _side(a: dict, w, t: str, kicking: bool) -> Built:
-    """A season's leaders among defenders or kickers."""
-    seasons = defence.prepare(_loaded(w.kicker_seasons() if kicking else w.defender_seasons(), "Kicking stats" if kicking else "Defensive stats"))
+# side -> (what is missing without its data, the page, the groups a link can choose from)
+SPECIAL = {"defence": ("Defensive stats", "defenders", list(defence.GROUPS)), "kicking": ("Kicking stats", "kickers", ["K"]),
+           "punting": ("Punting stats", "punters", ["P"]), "return": ("Return stats", "returners", ["PR", "KR"])}
+
+
+def _special_seasons(w, side: str) -> pd.DataFrame:
+    load = {"defence": w.defender_seasons, "kicking": w.kicker_seasons, "punting": w.punter_seasons, "return": w.returner_seasons}[side]
+    d = _loaded(load(), SPECIAL[side][0])
+    return defence.prepare(defence.by_kind(d) if side == "return" else d)
+
+
+def _side(a: dict, w, t: str, side: str) -> Built:
+    """A season's leaders among defenders, kickers, punters or returners."""
+    seasons, (_, page, groups), kicking = _special_seasons(w, side), SPECIAL[side], side == "kicking"
     season, teams = _year(a, seasons["season"]), _Teams(w)
-    group = "K" if kicking else _pick(a, "group", defence.GROUPS, "DL")
+    group = _pick(a, "group", groups, groups[0])
     have = {s.key: s for s in defence.group_metrics(group, season)}
     asked = defence.STATS.get(a.get("by", ""))
     if asked and asked.key in defence.GROUP_METRICS[group] and asked.key not in have:
@@ -882,7 +900,7 @@ def _side(a: dict, w, t: str, kicking: bool) -> Built:
     stat = have[_pick(a, "by", have, next(iter(have)))]
     everyone = a.get("who") == "everyone"
     d = defence.everyone(seasons, season, group) if everyone else defence.pool(seasons, season, group)
-    rule = "no minimum" if everyone else f"minimum: {defence.RULES['kicking' if kicking else 'defence']}"
+    rule = "no minimum" if everyone else f"minimum: {defence.RULES[side]}"
     own = defence.minimum_text(stat)
     limits = [rule] + ([f"at least {own}"] if own and own not in rule else [])
     team = a.get("team", "") if a.get("team", "") in teams.info.index else ""
@@ -895,36 +913,35 @@ def _side(a: dict, w, t: str, kicking: bool) -> Built:
         raise NoGraphic(f"No {who} match these filters, so there is nothing to draw.")
     beside = [s for s in have.values() if s.key != stat.key][:4]
     ranked = _ranked(d, stat.key, stat.fmt, stat.better >= 0, lambda r: r["player_name"],
-                     lambda r: " · ".join([*([] if kicking or group != "ALL" else [defence.position_text(r["position"])]),
+                     lambda r: " · ".join([*([] if group != "ALL" else [defence.position_text(r["position"])]),
                                            teams.code(r["teams"], season), f"{int(r['games'])} game{'' if r['games'] == 1 else 's'}"]),
                      lambda r: teams.color(r["team"]), lambda r: [(defence.short(s), defence.text(s, r[s.key])) for s in beside])
     of = f"{teams.name(team, season, 'team_nick')} " if team else ""
     title = f"{'Lowest' if stat.better < 0 else 'Longest' if stat.peak else 'Best' if stat.is_rate else 'Most'} " \
             f"{_lower(stat.label).removeprefix('longest ') if stat.peak else _lower(stat.label)}, {of}{who}, {season}"
     notes = []
-    if stat.key in ("tackles", "tackles_for_loss") and not kicking:
+    if stat.key in ("tackles", "tackles_for_loss"):
         notes.append("Each stadium's crew counts its own tackles, so small differences between teams mean little.")
     if stat.is_rate and kicking and stat.key != "fg_pct":
         notes.append("Even a full season of these kicks is a small sample.")
     c = Content(title, when, " · ".join([who[0].upper() + who[1:], when, *limits]), _updated(w), tuple(notes), stat.label, **ranked, file=_file(title))
     href = {"season": season, "by": stat.key, "team": team or None, "who": "everyone" if everyone else None}
-    return Built(c, link("kickers", **href), "Kickers") if kicking else Built(c, link("defenders", group=group, **href), "Defenders")
+    return Built(c, link(page, group=group if len(groups) > 1 else None, **href), page.capitalize())
 
 
-def _defenders(a, w, t):
-    return _side(a, w, t, False)
-
-
-def _kickers(a, w, t):
-    return _side(a, w, t, True)
-
-
-def _specialist(a: dict, w, t: str, kicking: bool) -> Built:
-    """One defender's or kicker's season."""
-    seasons = defence.prepare(_loaded(w.kicker_seasons() if kicking else w.defender_seasons(), "Kicking stats" if kicking else "Defensive stats"))
+def _specialist(a: dict, w, t: str, side: str) -> Built:
+    """One defender's, kicker's, punter's or returner's season."""
+    seasons, (_, page, _) = _special_seasons(w, side), SPECIAL[side]
+    if side == "return":  # both kinds of return have a row: the one asked for, or the one done more
+        mine = seasons[seasons["player_id"] == a.get("player", "")]
+        most = mine.assign(n=[r["punt_returns"] if r["position_group"] == "PR" else r["kickoff_returns"] for _, r in mine.iterrows()])
+        most = most[most["season"].astype(str) == a["season"]] if a.get("season") else most[most["season"] == most["season"].max()]
+        kinds = most.sort_values("n", ascending=False)["position_group"].tolist()
+        if kinds:
+            seasons = seasons[seasons["position_group"] == _pick(a, "group", kinds, kinds[0])]
     row, teams = _row_of(seasons, a), _Teams(w)
     pid, season, name = row["player_id"], int(row["season"]), row["player_name"]
-    listed = "K" if kicking else row["position_group"] if pd.notna(row["position_group"]) else None
+    listed = row["position_group"] if pd.notna(row["position_group"]) else None
     group = listed or "ALL"
     ref = defence.pool(seasons, season, group) if listed else seasons.iloc[:0]
     who, when, games = defence.GROUP_NAMES[group], _season_words(w, season), int(row["games"])
@@ -935,10 +952,11 @@ def _specialist(a: dict, w, t: str, kicking: bool) -> Built:
         p = defence.percentile(row, s, ref) if row["is_qualified"] else float("nan")
         v = row[s.key]
         volume = f"{row[s.over[1]]:.0f} {defence.VOLUME[s.over[1]]}" if defence.least(s) else ""
-        return Figure(label or s.label, defence.text(s, v), defence.rank_text(row, s, ref, group) or note or volume or f"{v / games:.1f} per game",
+        return Figure(label or s.label, defence.text(s, v), defence.rank_text(row, s, ref, group) or note or volume or ("yards" if s.peak else f"{v / games:.1f} per game"),
                       None if pd.isna(v) else float(v), None if pd.isna(p) else float(p))
-    notes = []
-    if kicking:
+    notes, rule = [], defence.RULES[side]
+    main = defence.main_stat(row, ref, group) if side == "defence" else defence.STATS[defence.RUNNING[group]]
+    if side == "kicking":
         made = {b: defence.made(row.to_frame().T, b).iloc[0] for b in ("", "_under_40", "_40_49", "_50", "pat")}
         S = defence.STATS
         figures = [figure(S["fg_pct"], note=f"{made['']} made"),
@@ -946,10 +964,11 @@ def _specialist(a: dict, w, t: str, kicking: bool) -> Built:
                    Figure("Under 40 yards", made["_under_40"], "made/tried"), Figure("40–49 yards", made["_40_49"], "made/tried"),
                    Figure("50+ yards", made["_50"], "made/tried"), figure(S["fg_long"], note="yards"),
                    Figure("Extra points", made["pat"], "made/tried")]
-        main, rule = S["points"], defence.RULES["kicking"]
+    elif side != "defence":
+        figures = [figure(s) for s in defence.group_metrics(group)]
+        figures[1:1] = [Figure(defence.STATS[c].label, f"{row[c]:,}", f"{row[c] / games:.1f} per game") for c in defence.COUNTS[group][:1]]
     else:
         stats = defence.group_metrics(group, season)
-        main, rule = defence.main_stat(row, ref, group), defence.RULES["defence"]
         gone = [s.label for s in defence.group_metrics(group) if s not in stats]
         if gone:
             notes.append(f"Not recorded in {season}: {', '.join(map(_lower, gone))}.")
@@ -958,13 +977,13 @@ def _specialist(a: dict, w, t: str, kicking: bool) -> Built:
         figures = [figure(s) for s in stats[:5]]
         if pd.notna(row["snaps"]):
             figures.append(Figure("Snaps", f"{row['snaps']:,.0f}", f"{row['snap_share']:.0%} of the defence's plays"))
-    card = Card(name, f"{teams.name(row['last_team'], season)} · {defence.position_text(row['position'], 'K' if kicking else None)} · {season} · "
+    card = Card(name, f"{teams.name(row['last_team'], season)} · {defence.position_text(row['position'], group)} · {season} · "
                 f"{games} game{'' if games == 1 else 's'}", tuple(figures), teams.color(row["last_team"], True), _jersey(row["jersey_number"]))
     ranked = f"ranks among {len(ref)} qualified {who} ({rule})" if len(ref) and row["is_qualified"] else ""
     if listed and not row["is_qualified"]:
         notes.insert(0, f"Below the qualifier ({rule}), so not ranked.")
     title, sub, scope = f"{name}, {season}", when, " · ".join(filter(None, [when, ranked]))
-    trend, log = None, w.all_games("kicking" if kicking else "defence")
+    trend, log = None, w.all_games(side)
     if len(log):
         names = seasons[seasons["season"] == season].set_index("player_id")["player_name"].to_dict()
         run = defence.running(log, season, [*ref["player_id"], pid], main.key, names)
@@ -976,15 +995,7 @@ def _specialist(a: dict, w, t: str, kicking: bool) -> Built:
                 title, sub, notes = f"{name}'s {season}, week by week", f"{main.label} added up after each week", []
                 scope = when + (f" · grey lines: qualified {who} ({rule})" if len(ref) else "")
     c = Content(title, sub, scope, _updated(w), tuple(notes), card=card, trend=trend, file=_file(name, season))
-    return Built(c, link("kickers" if kicking else "defenders", player=pid, season=season), f"{name}'s page")
-
-
-def _defender(a, w, t):
-    return _specialist(a, w, t, False)
-
-
-def _kicker(a, w, t):
-    return _specialist(a, w, t, True)
+    return Built(c, link(page, player=pid, season=season, group=group if side == "return" else None), f"{name}'s page")
 
 
 # --- season, matchup, draft -----------------------------------------------------------------------
@@ -1158,8 +1169,9 @@ def search_context(version: str, _w) -> search.Context:
                           loaders=search.Loaders(splits=_w.splits, passing_zones=_w.passing_zones, receiver_usage=_w.receiver_usage,
                                          similar_seasons=_w.similar_seasons, games=_w.games,
                                          defender_seasons=_w.defender_seasons, kicker_seasons=_w.kicker_seasons,
-                                         award_winners=_w.award_winners, team_records=_w.team_seasons,
-                                         upcoming_games=_w.upcoming_games, draft_picks=_w.draft_picks,
+                                         punter_seasons=_w.punter_seasons, returner_seasons=_w.returner_seasons,
+                                         award_winners=_w.award_winners, award_races=lambda: _w.latest_snapshot("AWARD_PROBABILITIES"), team_records=_w.team_seasons,
+                                         upcoming_games=_w.upcoming_games, game_estimates=lambda: _w.latest_snapshot("GAME_PREDICTIONS"), draft_picks=_w.draft_picks,
                                          find=lambda q: None if _w.all_games(q.subject.table).empty else fu.answer(q).result,
                                          team_then=_w.team_then, teams_then=_w.teams_then))
 
@@ -1221,7 +1233,7 @@ def _answer(x: search.Answer, w, t: str) -> Built:
     if x.kind == "finder":
         return _finder(x.query.params(), w, t)
     if x.kind == "specialist":
-        return _specialist({"player": k["player"], "season": season}, w, t, k["side"] == "kicking")
+        return _specialist({"player": k["player"], "season": str(season), "group": k.get("group") or ""}, w, t, k["side"])
     if x.board:
         return _search_board(x, w)
     if x.kind == "season":
@@ -1314,8 +1326,8 @@ SOURCES = {
     "leaders": (_leaders, "leaderboard"), "risers": (_risers, "leaderboard"), "career": (_career, "trend"),
     "similar": (_similar, "leaderboard"), "situations": (_situations, "leaderboard"), "game": (_game, "winprob"),
     "teams": (_teams, "scatter"), "awards": (_awards, "leaderboard"), "projections": (_projections, "leaderboard"),
-    "search": (_search, ""), "defenders": (_defenders, "leaderboard"), "defender": (_defender, "card"),
-    "kickers": (_kickers, "leaderboard"), "kicker": (_kicker, "card"), "season": (_season, "leaderboard"),
+    "search": (_search, ""), **{page: (partial(_side, side=side), "leaderboard") for side, (_, page, _) in SPECIAL.items()},
+    **{page.removesuffix("s"): (partial(_specialist, side=side), "card") for side, (_, page, _) in SPECIAL.items()}, "season": (_season, "leaderboard"),
     "matchup": (_matchup, "versus"), "draft": (_draft, "leaderboard"),
 }
 

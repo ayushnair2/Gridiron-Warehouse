@@ -35,8 +35,8 @@ TERMS = {
     "estimate": "Model estimate: what a statistical model trained on past seasons expects. Not a poll, not betting odds.",
     "range80": "80% range: the range the model aims to have contain the real total 80% of the time. In past seasons some stats' "
                "ranges held less often than that and some more; the Methods page has each figure.",
-    "logloss": "Log loss: how surprised the model was by the real winners. Lower is better; guessing at random "
-               "scores about 3 to 5.",
+    "logloss": "Log loss: how surprised the model was by the real winners. Lower is better; a random guess "
+               "scores about 3 to 5 for an award and 0.69 for a game.",
     "mae": "Mean absolute error: how far off a prediction is on average. Lower is better.",
     "pace": "Pace: assume a player keeps doing exactly what they have done so far. The simple rule a model has to beat.",
     "shrunk": "Shrunk pace: pace, pulled toward the average player at the position when there are few games to go on.",
@@ -57,6 +57,9 @@ TERMS = {
     "tfl": "TFL, tackles for loss: tackles behind the line of scrimmage. Not recorded 2003 to 2011.",
     "sacks": "Sacks: tackling the quarterback behind the line before a throw. A shared sack is half each.",
     "qb_hits": "QB hits: knocking the quarterback down, sack or not. Not recorded 2003 to 2005.",
+    "int": "INT, interceptions: for a defender, passes caught from the other team; for a quarterback, passes thrown to it. "
+           "INT yds are the yards a defender ran them back.",
+    "completion_allowed": "Completion % allowed: how often a pass at this defender's receiver was caught. Lower is better. Recorded since 2018.",
     "pd": "PD, passes defended: throws a defender knocked away or intercepted.",
     "ff": "FF, forced fumbles: times a defender knocked the ball loose.",
     "fr": "FR, fumble recoveries: loose balls won from the other team.",
@@ -71,7 +74,17 @@ TERMS = {
     "fg_long": "Longest field goal made, in yards.",
     "pat": "Extra points: the one-point kick after a touchdown. The NFL moved it back to 33 yards in 2015, so it is "
            "missed more often since.",
-    "winning_fg": "Game-winning field goals, as nflverse marks them: kicks that decided the game at the end.",
+    "winning_fg": "Game-winning field goals, as nflverse marks them. It misses about one in seven late kicks that turned out to win the game.",
+    "punt_avg": "Punt average: how far punts travel from the line of scrimmage, before any return. Blocked punts are left out, as in "
+                "the league's own figure.",
+    "net_avg": "Net punt average: punt yards minus the return, and minus 20 yards for a touchback, for each punt. Blocked punts count "
+               "as punts. It is what the other team really lost.",
+    "inside_20": "Inside the 20: punts that left the other team starting inside its own 20-yard line.",
+    "touchback": "Touchback: the ball went into the end zone, so the other team starts further up the field. On punts, fewer is better.",
+    "fair_catch": "Fair catch: the returner signals and catches the ball without being hit, giving up the return.",
+    "return_yards": "Return yards: yards gained running back a punt (PR) or a kickoff (KR).",
+    "return_avg": "Return average: yards gained for each punt return (PR) or kickoff return (KR). Fair catches and touchbacks aren't returns.",
+    "return_tds": "Return TDs: punts (PR) and kickoffs (KR) run back for a touchdown. Blocked kicks, missed field goals and fumbles aren't counted.",
     "win_pct": "Win %: wins divided by games, with a tie counting as half a win.",
     "point_diff": "Point difference: points scored minus points allowed over the season.",
     "career_value": "Career value: Pro Football Reference's weighted Approximate Value, via nflverse. One number for how much a player "
@@ -122,6 +135,8 @@ ALIASES = {
     "tfl": ["tackles for loss", "tfl"],
     "sacks": ["sacks"],
     "qb_hits": ["qb hits"],
+    "int": ["int", "int yds"],
+    "completion_allowed": ["completion % allowed", "cmp % allowed"],
     "pd": ["passes defended", "pd"],
     "ff": ["forced fumbles", "ff"],
     "fr": ["fumble recoveries", "fr"],
@@ -135,6 +150,14 @@ ALIASES = {
     "fg_long": ["long", "longest field goal"],
     "pat": ["extra point %", "extra points made", "xp %", "xp"],
     "winning_fg": ["game-winning field goals", "game-winners"],
+    "punt_avg": ["punt average", "avg"],
+    "net_avg": ["net punt average", "net avg"],
+    "inside_20": ["punts inside the 20", "inside the 20", "inside the 20 %", "in 20", "in 20 %"],
+    "touchback": ["touchbacks", "touchback %", "touchback", "tb %"],
+    "fair_catch": ["fair catches forced", "fair caught"],
+    "return_yards": ["return yards", "punt return yards", "kickoff return yards", "pr yds", "kr yds"],
+    "return_avg": ["punt return average", "kickoff return average", "pr avg", "kr avg"],
+    "return_tds": ["return tds", "punt return tds", "kickoff return tds", "pr td", "kr td"],
     "win_pct": ["win %", "pct"],
     "point_diff": ["point difference", "diff"],
     "career_value": ["career value", "value"],

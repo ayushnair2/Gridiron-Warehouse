@@ -185,6 +185,87 @@ def test_export_skips_prediction_tables_that_were_never_written(tmp_path):
     assert m["model_versions"] == {}
 
 
+def _picks() -> pd.DataFrame:
+    return pd.DataFrame({"rank": [1], "title": ["x"], "png": [b"p"]})
+
+
+def _conn():
+    """The fake warehouse, which also has the official player stats."""
+    from test_app import _fake_db
+    conn = _fake_db(predictions_exist=True).connect()
+
+    class Cursor:
+        def execute(self, sql):
+            self.result = (type("R", (), {"fetch_pandas_all": lambda _: pd.DataFrame({"PLAYER_ID": ["00-0000001"]})})()
+                           if "STG_PLAYER_STATS" in sql else conn.cursor().execute(sql))
+            return self.result
+    return type("Conn", (), {"cursor": lambda _: Cursor()})()
+
+
+def test_the_weeks_graphics_join_the_manifest_as_a_lazy_file(tmp_path, monkeypatch):
+    import export
+    seen = []
+
+    def draw(out, conn, season):  # it reads a finished export: the manifest and every file it names
+        seen.append((publish.load_export(out)["files"].keys(), season))
+        return _picks()
+    monkeypatch.setattr(export, "weekly_graphics", draw)
+    m = export.export(_conn(), tmp_path)
+    assert set(export.queries.DATASETS) <= set(seen[0][0]) and "weekly_graphics" not in seen[0][0] and seen[0][1] == 2026
+    assert publish.load_export(tmp_path) == m
+    f = m["files"]["weekly_graphics"]
+    assert f["lazy"] and f["rows"] == 1 and pd.read_parquet(tmp_path / f["file"])["png"].tolist() == [b"p"]
+
+
+def _still_whole(out: Path, m: dict, err: str) -> None:
+    import export
+    assert "WARNING: no graphics of the week" in err
+    assert publish.load_export(out) == m  # no stray file, every hash right
+    assert {k for k in m["files"] if "/" not in k} == set(export.queries.DATASETS)
+    assert {p.name for p in out.iterdir()} == {"manifest.json"} | {f["file"] for f in m["files"].values()}
+
+
+@pytest.mark.parametrize("python", ["missing", "fails", "hangs"])
+def test_graphics_that_fail_leave_the_export_whole(tmp_path, monkeypatch, capfd, python):
+    import export
+    script = tmp_path / "python"
+    if python != "missing":
+        script.write_text("#!/bin/sh\n" + {"fails": "echo half > $3; exit 3", "hangs": "exec sleep 30"}[python])
+        script.chmod(0o755)
+    monkeypatch.setenv("GRIDIRON_DASHBOARD_PYTHON", str(script))
+    monkeypatch.setattr(export, "WEEKLY_TIMEOUT", 1)
+    m = export.export(_conn(), tmp_path / "out")
+    err = capfd.readouterr().err
+    _still_whole(tmp_path / "out", m, err)
+    assert {"missing": "FileNotFoundError", "fails": "exit status 3", "hangs": "TimeoutExpired"}[python] in err
+
+
+def test_no_official_stats_means_no_graphics(tmp_path, capfd):
+    import export
+    from test_app import _fake_db
+    m = export.export(_fake_db(predictions_exist=True).connect(), tmp_path)  # it has no such table
+    _still_whole(tmp_path, m, capfd.readouterr().err)
+
+
+@pytest.mark.parametrize("step", ["the file", "the manifest"])
+def test_graphics_that_cannot_be_saved_leave_no_trace(tmp_path, monkeypatch, capfd, step):
+    import export
+    picks = _picks()
+    if step == "the file":
+        picks["png"] = [object()]
+    else:
+        real = Path.replace
+
+        def full_disk(self, target):
+            if "weekly_graphics" in self.read_text():
+                raise OSError("No space left on device")
+            return real(self, target)
+        monkeypatch.setattr(Path, "replace", full_disk)
+    monkeypatch.setattr(export, "weekly_graphics", lambda *a: picks)
+    m = export.export(_conn(), tmp_path)
+    _still_whole(tmp_path, m, capfd.readouterr().err)
+
+
 # --- the publish order ---------------------------------------------------------------
 
 class FakeRelease:
@@ -268,6 +349,20 @@ def test_publish_uploads_data_then_switches_the_manifest_then_prunes(tmp_path):
     publish.publish(tmp_path / "w3", rel)
     assert first["files"]["a"]["file"] not in rel.assets_
     assert sorted(rel.assets_) == sorted(["manifest.json"] + [f"{n}.{t}.parquet" for n in "ab" for t in ("22", "23")])
+
+
+def test_a_release_never_trades_its_history_for_a_shorter_one(tmp_path):
+    def export(folder, weeks):
+        m = _release(tmp_path / folder, "21", {"a": [weeks], "history/T": list(range(weeks))})
+        m["files"]["history/T"]["weeks"] = weeks
+        (tmp_path / folder / "manifest.json").write_text(json.dumps(m))
+        return tmp_path / folder
+    rel = FakeRelease()
+    publish.publish(export("two", 2), rel)
+    with pytest.raises(ValueError, match="fewer weeks"):
+        publish.publish(export("one", 1), rel)
+    assert _live(rel)["history/T"] == [0, 1]
+    publish.publish(export("again", 2), rel)  # the same week once more is fine
 
 
 @pytest.mark.parametrize("fail_on", [("upload", "b.22.parquet"), ("upload", "manifest.next.json"),

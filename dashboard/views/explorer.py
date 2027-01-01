@@ -142,7 +142,7 @@ ui.table(
     [Col("player_name", "Player", left=True, phone=True), Col("teams_then", "Team", left=True, kind="dim")]
     + [Col(k, label_of[k], metrics.METRICS[k].fmt, phone=k in phone) for k in keys]
     + [Col("games", "G", ".0f", kind="dim"), Col(vol_col, vol_col.capitalize(), ",.0f", kind="dim")],
-    pct=pct, rank=True,
+    pct=pct, rank=sort_key,
     links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in table.index}),
     swatches=pd.Series({pid: ui.team_swatch(t, team_info) for pid, t in table["team"].items()}),
     phone_rows=15,

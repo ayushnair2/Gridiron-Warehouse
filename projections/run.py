@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from projections import awards, config, features, load, train, write
+from projections import awards, config, defence_awards, features, games, load, train, write
 
 
 def season_state(schedules: pd.DataFrame) -> tuple[list[int], int | None, int | None]:
@@ -40,12 +40,15 @@ def build(data: dict[str, pd.DataFrame]) -> dict:
 
 def backtest(snaps: pd.DataFrame, completed: list[int]) -> dict[str, pd.DataFrame]:
     test_seasons = [s for s in completed if s >= config.FIRST_TEST_SEASON]
-    preds = train.backtest(snaps, test_seasons=test_seasons, completed_seasons=completed)
+    everyone = train.backtest(snaps, test_seasons=test_seasons, completed_seasons=completed, never_played_again=True)
+    # per-game results and the award backtest only ever covered players who played again
+    preds = everyone[everyone["ros_games"] >= 1]
     return {
         "backtest_preds": preds,
         "backtest_summary": train.summarize(preds),
         "backtest_by_season": train.summarize_by_season(preds),
-        "backtest_totals": train.summarize_totals(preds, snaps),
+        "backtest_totals": train.summarize_totals(everyone, snaps),
+        "backtest_games": train.summarize_games(everyone),
     }
 
 
@@ -72,13 +75,15 @@ def award_races(data: dict, result: dict, backtest_preds: pd.DataFrame | None) -
         proj = awards.projected_players(result["snapshots"], cur[[f"proj_{t}_pg" for t in ["epa", "yards", "tds"]]],
                                         data["rosters"], recs_now)
         out["award_current"] = awards.score(awards.fit_full(players, winners), proj)
-    return out
+    # beside the offensive rows, in the same tables: a write replaces a table's whole week
+    defence = defence_awards.races(data, result["completed"], result["season"], result["week"])
+    return {name: pd.concat([df, defence[name]], ignore_index=True) if name in defence else df for name, df in out.items()}
 
 
 PROJECTION_COLS = [
     "player_id", "player_name", "group", "position", "team", "games_to_date",
     "total_epa", "total_yards", "total_tds", "epa_pg", "yards_pg", "tds_pg",
-    "team_games_remaining",
+    "team_games_remaining", "expected_games",
 ] + [f"proj_{t}_{kind}{sfx}" for t in config.TARGETS for kind in ["pg", "total"] for sfx in ["", "_lo", "_hi"]]
 
 AWARD_COLS = ["award", "player_id", "player_name", "position", "group", "team", "games",
@@ -95,7 +100,7 @@ def publishable(result: dict, evaluation: dict[str, pd.DataFrame]) -> dict[str, 
         award = award.copy()
         award["rank"] = award.groupby("award")["prob"].rank(ascending=False, method="first").astype(int)
         contrib = [c for c in award.columns if c.startswith("contrib_")]
-        tables["AWARD_PROBABILITIES"] = award[AWARD_COLS + contrib]
+        tables["AWARD_PROBABILITIES"] = award[AWARD_COLS + defence_awards.STATS + contrib]
     if "backtest_summary" in evaluation:
         tables["PROJECTION_BACKTEST"] = evaluation["backtest_summary"].merge(
             evaluation["backtest_by_season"], on=["group", "target"], suffixes=("", "_by_season"))
@@ -135,6 +140,10 @@ def main() -> None:
         df.to_parquet(out / f"{name}.parquet")
     print(evaluation["award_summary"].round(3).to_string(index=False))
 
+    game_tables = games.tables(data["schedules"], data["team_games"], with_backtest=not args.skip_backtest)
+    for name, df in game_tables.items():
+        df.to_parquet(out / f"{name.lower()}.parquet")
+
     if args.write:
         # offseason: no race in progress, so key evaluation to the last finished season
         season = result["season"] or result["completed"][-1]
@@ -143,11 +152,12 @@ def main() -> None:
         try:
             counts = write.write_all(conn, publishable(result, evaluation), season, week,
                                      config.SNAPSHOT_VERSION)
+            # its own key: it carries on through the playoffs, when `week` above is 0
+            counts |= write.write_all(conn, game_tables, *games.snapshot_key(data["schedules"]), games.MODEL_VERSION)
         finally:
             conn.close()
         for table, n in counts.items():
-            print(f"wrote {n} rows to {write.DATABASE}.{write.SCHEMA}.{table} "
-                  f"(season {season}, week {week}, {config.SNAPSHOT_VERSION})")
+            print(f"wrote {n} rows to {write.DATABASE}.{write.SCHEMA}.{table}")
 
 
 if __name__ == "__main__":

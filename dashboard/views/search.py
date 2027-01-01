@@ -15,6 +15,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import awardnotes
 import components as ui
 import defence
 import finder
@@ -33,9 +34,9 @@ EXAMPLES = {
     "finder": ("Any span of games", "single games, seasons and careers since 1999",
                ["QB games with 300+ yards and 3+ TDs since 2010", "most rushing yards since 2015", "20 sack seasons"]),
     "player": ("One player", "a season, or season by season",
-               ["Peyton Manning 2004", "Lamar Jackson EPA by season"]),
-    "defence": ("Defenders and kickers", "leaders, or one player",
-                ["most sacks 2021", "best kicker 2024", "Ed Reed interceptions"]),
+               ["Peyton Manning 2004", "Lamar Jackson EPA by season", "Tom Brady career stats"]),
+    "defence": ("Defence and special teams", "leaders, or one player",
+                ["most sacks 2021", "best kicker 2024", "best punter 2022", "Ed Reed interceptions", "most punt return yards 2007"]),
     "season": ("Seasons and awards", "champions, records, winners",
                ["2019 season", "DPOY 2023", "who will win MVP"]),
     "draft": ("Drafts", "how the picks turned out, since 1980",
@@ -44,8 +45,8 @@ EXAMPLES = {
                 ["Allen vs Mahomes 2025", "Marshall Faulk vs Priest Holmes 2002"]),
     "teams": ("Teams", "offence, defence or both",
               ["best offense 2001", "Eagles 2024"]),
-    "games": ("Games", "results, playoffs included",
-              ["Bills vs Chiefs 2021", "super bowl 2016"]),
+    "games": ("Games", "results, and who the model expects to win",
+              ["when do the Bills play next", "Bills vs Chiefs 2021", "super bowl 2016", "who wins tonight"]),
     "throws": ("Throws and targets", "where the ball went, and to whom",
                ["Mahomes deep passing 2023", "top target share 2024"]),
     "situations": ("Situations", "down, distance, red zone, quarter, score",
@@ -53,7 +54,7 @@ EXAMPLES = {
     "similar": ("Similar seasons", "whose year looked like this one",
                 ["seasons like Randy Moss 2003", "seasons like Peyton Manning 2004"]),
 }
-KIND = {"player_season": "player", "player_seasons": "player", "team_rank": "teams", "team_season": "teams",
+KIND = {"player_season": "player", "player_seasons": "player", "career": "player", "team_rank": "teams", "team_season": "teams",
         "passing_map": "throws", "usage": "throws", "split": "situations", "award": "season", "specialists": "defence",
         "specialist": "defence", "specialist_seasons": "defence"}
 
@@ -127,6 +128,9 @@ else:
 headline = re.sub(r"(?<=\d)–(?=\d)", "\u2060–\u2060", a.headline)
 st.markdown(f'<div class="gw-kicker">{read}</div><div class="gw-answer">{escape(headline)}</div>', unsafe_allow_html=True)
 
+if a.links.get("award") in awardnotes.DEFENCE_NAMES and (beaten := awardnotes.sack_note(warehouse.latest_snapshot("AWARD_BACKTEST"), a.links["award"])):
+    ui.note(beaten)
+
 if drawable(a):
     ui.graphic_link(ui.graphic("search", q=q))
 
@@ -161,6 +165,10 @@ if a.kind == "unsupported":
 season = a.links.get("season")
 
 
+def returns() -> list[str]:
+    return [anchor(ui.link("returners", player=a.links["player"], season=season), "Punt and kickoff returns")] * bool(a.links.get("returns"))
+
+
 def page_links() -> list[str]:
     """The full pages behind this answer."""
     out = []
@@ -172,22 +180,23 @@ def page_links() -> list[str]:
                     and (a.query.first, a.query.last) == (1999, 9999) and a.query.season_type in ("REG", "POST"):
                 out.append(anchor(ui.link("records", side=a.query.subject.table, level=a.query.level, type=a.query.season_type), "Open Records since 1999"))
             if a.query.player:
-                page = {"defence": "defenders", "kicking": "kickers"}.get(a.query.subject.table, "player")
+                page = search.PAGES[a.query.subject.table]
                 out.append(anchor(ui.link(page, player=a.query.player), "Open the player's page"))
         return out
     if side:
-        page = "kickers" if side == "kicking" else "defenders"
+        page = search.PAGES[side]
         if a.kind != "specialists":
-            return [anchor(ui.link(page, player=a.links["player"], season=season), "Open the player's page"),
-                    anchor(ui.link(page, season=season), f"Every {page.removesuffix('s')}{f' of {season}' if season else ''}")]
+            return [anchor(ui.link(page, player=a.links["player"], season=season, group=a.links.get("group")), "Open the player's page"),
+                    *returns(),
+                    anchor(ui.link(page, season=season, group=a.links.get("group")), f"Every {page.removesuffix('s')}{f' of {season}' if season else ''}")]
         group, by = a.links["group"], a.links["by"]
         listed = by in [x.key for x in defence.group_metrics(group, season)] if by else False
-        out.append(anchor(ui.link(page, season=season, group=None if side == "kicking" else group, by=by if listed else None, team=a.links["team_code"]),
+        out.append(anchor(ui.link(page, season=season, group=group if side in ("defence", "return") else None, by=by if listed else None, team=a.links["team_code"]),
                           f"Open the {page.capitalize()} page"))
         who = finder.WHO[defence.FINDER_WHO[group]]
         if by in who.stats and not a.links["team_code"]:
             q_ = finder.Query(who=who.key, level="season", first=season, last=season, sort=by)
-            out.append(anchor(ui.link("stat-finder", **q_.params()), "Every player, no minimum, in the Stat Finder"))
+            out.append(anchor(ui.link("stat-finder", **q_.params()), "Every player, no minimum, in the Stat Finder" if who.stats[by].is_rate else "The whole ranking in the Stat Finder"))
         return out
     if a.kind == "season" or a.kind == "award" and season:
         return [*[anchor(ui.link(a.pages[pid], player=pid, season=season), name) for pid, name in a.options if pid in a.pages],
@@ -196,11 +205,15 @@ def page_links() -> list[str]:
     if a.kind == "draft":
         return [anchor(ui.link("draft", **a.links), "Open the Draft page")]
     if a.links.get("matchup"):
-        out.append(anchor(ui.link("matchups", game=a.links["matchup"]), "Preview their next game"))
+        out.append(anchor(ui.link("matchups", game=a.links["matchup"]), "Open the game's preview"))
+    if a.links.get("week"):
+        out.append(anchor(ui.link("matchups", week=a.links["week"]), "Every game that week"))
     if a.links.get("player"):
-        out.append(anchor(ui.link("player", player=a.links["player"], season=season), "Open the player page"))
+        out += [anchor(ui.link("player", player=a.links["player"], season=season), "Open the player page"), *returns()]
+    if a.links.get("career"):
+        return [anchor(ui.link("player", player=p), f"{ctx.name(p)}, every season") for p in a.links["players"]]
     if a.kind == "compare" and a.links.get("pos"):
-        p = ",".join(f"{pid}:{season}" for pid in a.links["players"])
+        p = a.links.get("p") or ",".join(f"{pid}:{season}" for pid in a.links["players"])
         out.append(anchor(ui.link("compare", pos=a.links["pos"], p=p), "Open in Compare"))
     if a.kind == "similar" and a.links.get("closest"):
         p = f'{a.links["player"]}:{season},{a.links["closest"]}'
@@ -209,7 +222,7 @@ def page_links() -> list[str]:
         out.append(anchor(ui.link("teams", team=a.links["team"], season=season), "Open the team page"))
     if a.links.get("game"):
         out.append(anchor(ui.link("games", game=a.links["game"]), "Open the game page"))
-    if a.kind == "games":
+    if a.kind == "games" and a.links.get("teams"):
         info = teams()
         out += [anchor(ui.link("teams", team=c, season=season), f"{info.at[c, 'team_nick']} {season}")
                 for c in a.links.get("teams", [])]
@@ -244,7 +257,7 @@ if t is None or t.empty:
     where_next()
     st.stop()
 
-if a.kind in ("player_season", "team_season", "specialist"):
+if a.kind in ("player_season", "career", "team_season", "specialist"):
     ui.stat_tiles([(r["stat"], r["value"], r.get("note", "")) for _, r in t.iterrows()])
     where_next()
     st.stop()
@@ -275,9 +288,9 @@ links = None
 if a.kind == "leaders":
     links = pd.Series({pid: ui.link("player", player=pid, season=season) for pid in t.index})
 elif a.kind == "specialists":
-    links = pd.Series({pid: ui.link("kickers" if a.links["side"] == "kicking" else "defenders", player=pid, season=season) for pid in t.index})
+    links = pd.Series({pid: ui.link(search.PAGES[a.links["side"]], player=pid, season=season) for pid in t.index})
 elif a.kind == "specialist_seasons":
-    links = pd.Series({y: ui.link("kickers" if a.links["side"] == "kicking" else "defenders", player=a.links["player"], season=y) for y in t.index})
+    links = pd.Series({y: ui.link(search.PAGES[a.links["side"]], player=a.links["player"], season=y) for y in t.index})
 elif a.kind == "draft":
     links = pd.Series([ui.link(a.pages[pid], player=pid) if pid in a.pages else None for pid in t["player_id"]], index=t.index, dtype=object)
 elif a.kind in ("team_rank", "season"):
@@ -310,7 +323,7 @@ def numbers() -> None:
         fu.table(a.query, fu.answer(a.query), n, teams())
         return
     ui.section(*SECTIONS.get(a.kind, (title or "Numbers", "")))
-    ui.table(t, cols, links=links, rank=t["rank"] if "rank" in t else a.kind in ("leaders", "team_rank", "similar"),
+    ui.table(t, cols, links=links, rank=t["rank"] if "rank" in t else {"similar": "distance"}.get(a.kind, a.ranked[1] if a.kind in ("leaders", "team_rank") else None),
              highlight=t["asked"] if "asked" in t else None)
     if a.kind == "compare":
         flipped = " Lower is better for [[INT %]] and [[Sack %]]." if a.links["pos"] == "QB" else ""

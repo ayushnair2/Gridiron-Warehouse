@@ -86,8 +86,10 @@ def write_all(conn, tables: dict[str, pd.DataFrame], season: int, as_of_week: in
         cur.execute("begin")
         for table, columns in staged.items():
             target, cols = f"{DATABASE}.{SCHEMA}.{table}", ", ".join(columns)
-            cur.execute(f"delete from {target} where season = %s and as_of_week = %s",
-                        (season, as_of_week))
+            # a second run in the same week no longer forecasts a game played since the first: that
+            # forecast stays, or the only ones never scored would be the ones that could be
+            again = f" and game_id in (select game_id from {target}_STAGE)" if table == "GAME_PREDICTIONS" else ""
+            cur.execute(f"delete from {target} where season = %s and as_of_week = %s{again}", (season, as_of_week))
             cur.execute(f"insert into {target} ({cols}) select {cols} from {target}_STAGE")
             inserted[table] = cur.rowcount
         cur.execute("commit")

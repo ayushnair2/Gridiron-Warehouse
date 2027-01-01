@@ -74,6 +74,27 @@ def test_a_publish_that_died_before_its_last_step_doesn_t_block_the_next_run(tmp
     assert history.restore(conn, url) == {"AWARD_PROBABILITIES": 2}
 
 
+def test_a_missing_history_stops_the_run_instead_of_starting_over(tmp_path, conn):
+    url = release(tmp_path / "r", {"AWARD_PROBABILITIES": week(15), "PLAYER_PROJECTIONS": week(15), "history/PLAYER_PROJECTIONS": week(15)})
+    with pytest.raises(ValueError, match="AWARD_PROBABILITIES but not its history"):
+        history.restore(conn, url)
+
+
+def test_a_restore_that_fails_part_way_leaves_nothing(tmp_path, conn, monkeypatch):
+    url = release(tmp_path / "r", {"history/PLAYER_PROJECTIONS": week(14), "history/AWARD_PROBABILITIES": week(14)})
+    real = history.write_table
+
+    def write_table(conn, df, schema, table):
+        if table == "AWARD_PROBABILITIES":
+            raise RuntimeError("disk full")
+        return real(conn, df, schema, table)
+    monkeypatch.setattr(history, "write_table", write_table)
+    with pytest.raises(RuntimeError, match="disk full"):
+        history.restore(conn, url)
+    monkeypatch.undo()
+    assert len(history.restore(conn, url)) == 2  # the next try starts clean
+
+
 def test_nothing_is_written_until_every_file_has_arrived(tmp_path, conn):
     url = release(tmp_path / "r", {"history/PLAYER_PROJECTIONS": week(14), "history/AWARD_PROBABILITIES": week(14)})
     (tmp_path / "r" / "history.AWARD_PROBABILITIES.parquet").unlink()

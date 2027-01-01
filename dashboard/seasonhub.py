@@ -12,6 +12,7 @@ import pandas as pd
 
 import finder
 import gamepage as gp
+import seeding
 import theme
 
 # --- season: standings -----------------------------------------------------------------
@@ -24,47 +25,18 @@ def record(won, lost, tied) -> str:
     return f"{int(won)}–{int(lost)}" + (f"–{int(tied)}" if tied else "")
 
 
-def _share(won, lost, tied) -> float:
-    played = won + lost + tied
-    return (won + tied / 2) / played if played else 0.0
-
-
-def _among_themselves(teams: list[str], games: pd.DataFrame) -> dict[str, float]:
-    """Each team's win share in the games these teams played against each other."""
-    g = games[games["home_team"].isin(teams) & games["away_team"].isin(teams)]
-    out = {}
-    for t in teams:
-        home, away = g[g["home_team"] == t], g[g["away_team"] == t]
-        margin = pd.concat([home["home_score"] - home["away_score"], away["away_score"] - away["home_score"]])
-        out[t] = _share((margin > 0).sum(), (margin < 0).sum(), (margin == 0).sum())
-    return out
-
-
 def standings(team_seasons: pd.DataFrame, games: pd.DataFrame, season: int) -> pd.DataFrame:
-    """One season's teams, by conference and division, best first.
-
-    Win %, then head-to-head among the teams level on it, then division record, conference
-    record and point difference. The NFL goes on to common games and strength of victory, so
-    this is an order and not a claim about who won a division.
-    """
+    """One season's teams, by conference and division, in the order the NFL's tiebreakers put them."""
     s = team_seasons[team_seasons["season"] == season].copy()
     if s.empty:
         return s
-    reg = games[(games["season"] == season) & (games["season_type"] == "REG")] if len(games) else games
-    for name in ("division", "conference"):
-        s[f"{name}_pct"] = [_share(*r) for r in s[[f"{name}_wins", f"{name}_losses", f"{name}_ties"]].to_numpy()]
+    order = [t for winners, others in seeding.seeds(s, games, season).values() for t in winners + others]
     s["diff"] = s["points_for"] - s["points_against"]
-    s["head_to_head"] = 0.0
-    if len(reg):
-        for _, tied in s.groupby(["division", s["win_pct"].round(6)]):
-            if len(tied) > 1:
-                s.loc[tied.index, "head_to_head"] = tied["team"].map(_among_themselves(list(tied["team"]), reg))
     s["record"] = [record(*r) for r in s[["wins", "losses", "ties"]].to_numpy()]
     for name in ("home", "division", "conference"):
         s[f"{name}_record"] = [record(*r) for r in s[[f"{name}_wins", f"{name}_losses", f"{name}_ties"]].to_numpy()]
     s["exit"] = s["playoff_result"].map(EXIT)
-    s = s.sort_values(["conference", "division", "win_pct", "head_to_head", "division_pct", "conference_pct", "diff", "team"],
-                      ascending=[True, True, False, False, False, False, False, True])
+    s = s.sort_values(["conference", "division", "team"], key=lambda c: c.map(order.index) if c.name == "team" else c)
     s["place"] = s.groupby("division").cumcount() + 1
     return s.reset_index(drop=True)
 
@@ -90,19 +62,42 @@ _STANDING = [("record", "W–L", "", True), ("win_pct", "Win %", ".3f", True), (
              ("division_record", "Div", "", False), ("conference_record", "Conf", "", False), ("exit", "Playoffs", "", False)]
 
 
+PICTURE_FROM = 8  # games each; before that most places hang on tiebreakers
+PICTURE = [("seed", "Seed", "", True), ("record", "W–L", "", True), ("first", "First round", "", True)]
+
+
+def playoff_picture(table: pd.DataFrame, games: pd.DataFrame, season: int, nicks: dict[str, str], extra: int = 3) -> pd.DataFrame:
+    """Each conference's seeds if the season ended now, who they would meet first, and the `extra` teams next in line."""
+    rows = []
+    records = table.set_index("team")["record"]
+    for conference, (winners, others) in seeding.seeds(table, games, season).items():
+        teams = winners + others
+        n = min(seeding.places(season), len(teams))
+        for seed, team in enumerate(teams[:n + extra], 1):
+            other = 9 - seed  # 2 plays 7, 3 plays 6, 4 plays 5; with six places nobody is left for 2
+            if seed > n:
+                spot, first = "Next in line", "–"
+            else:
+                spot = "Division winners" if seed <= len(winners) else "Wild cards"
+                first = "bye" if other > n else f"{'v' if seed < other else 'at'} {nicks.get(teams[other - 1], teams[other - 1])}"
+            rows.append({"conference": conference, "spot": spot, "seed": str(seed) if seed <= n else "–", "team": team,
+                         "record": records[team], "first": first})
+    return pd.DataFrame(rows)
+
+
 def standings_html(rows: pd.DataFrame, names: dict[str, str], links: dict[str, str], swatches: dict[str, str],
-                   define=escape) -> str:
-    """One conference: a table with a ruled heading per division, so the columns line up across divisions.
+                   define=escape, group: str = "division", columns: list = _STANDING) -> str:
+    """One conference: a table with a ruled heading per group, so the columns line up across groups.
     Swatches and `define`'s output are trusted markup. The page adds CSS once."""
-    cols = [c for c in _STANDING if c[0] != "exit" or rows["exit"].notna().any()]
+    cols = [c for c in columns if c[0] != "exit" or rows["exit"].notna().any()]
     hidden = sum(not c[3] for c in cols)
 
     def cls(key, phone):
-        return " ".join(x for x in ("" if phone else "wide", "l" if key == "exit" else "") if x)
+        return " ".join(x for x in ("" if phone else "wide", "l" if key in ("exit", "first") else "") if x)
     head = '<th class="l stick">Team</th>' + "".join(f'<th class="{cls(k, p)}">{define(label)}</th>' for k, label, _, p in cols)
     body = []
-    for division, d in rows.groupby("division", sort=False):
-        body.append(f'<tr class="gs-div"><th class="l" colspan="{len(cols) + 1}">{escape(division)}</th></tr>')
+    for heading, d in rows.groupby(group, sort=False):
+        body.append(f'<tr class="gs-div"><th class="l" colspan="{len(cols) + 1}">{escape(heading)}</th></tr>')
         for r in d.to_dict("records"):
             cells = [f'<td class="l stick">{swatches.get(r["team"], "")}<a href="{escape(links[r["team"]])}" target="_self">'
                      f'{escape(names.get(r["team"], r["team"]))}</a></td>']
@@ -118,7 +113,7 @@ def standings_html(rows: pd.DataFrame, names: dict[str, str], links: dict[str, s
                 cells.append(f'<td class="{(cls(key, phone) + extra).strip()}">{text}</td>')
             body.append(f"<tr>{''.join(cells)}</tr>")
     more = (f'<details class="gw-more"><summary><span class="more">+ {hidden} columns</span><span class="less">− fewer columns'
-            '</span></summary><i>slide the table sideways</i></details>')
+            '</span></summary><i>slide the table sideways</i></details>') if hidden else ""
     return (f'<div class="gw-table-wrap gs-stand gw-bleed"><div class="gw-scroll"><table class="gw-table"><thead><tr>{head}</tr>'
             f'</thead><tbody>{"".join(body)}</tbody></table></div>{more}</div>')
 
@@ -442,6 +437,90 @@ def slate_html(rows: list[dict], names: dict[str, str], swatches: dict[str, str]
     return f'<div class="gw-slate gw-bleed">{cells}</div>'
 
 
+# --- matchups: the model's estimate (projections/games.py, docs/model-spec-games-v1.md) --
+
+def percent(home_prob: float) -> tuple[int, int]:
+    """(away, home) in whole per cent that add up to 100, never a certain 0 or 100."""
+    home = min(max(round(100 * home_prob), 1), 99)
+    return 100 - home, home
+
+
+def estimate_words(home_prob: float, away: str, home: str) -> str:
+    """The estimate in a few words, for a list of games: "Bills 62%"."""
+    a, h = percent(home_prob)
+    return "even" if a == h else f"{home if h > a else away} {max(a, h)}%"
+
+
+def chance_html(away: str, home: str, home_prob: float, swatches: tuple[str, str] = ("", "")) -> str:
+    """Both teams' chance as one bar, away on the left as everywhere here. Swatches are trusted markup."""
+    a, h = percent(home_prob)
+    sides = "".join(f'<span class="{"up" if p >= 50 else ""}">{sw}{escape(t)} <b>{p}%</b></span>'
+                    for t, p, sw in ((away, a, swatches[0]), (home, h, swatches[1])))
+    bar = "".join(f'<i class="{"up" if p >= 50 else ""}" style="width:{p}%"></i>' for p in (a, h))
+    return f'{CHANCE_CSS}<div class="gs-chance gw-bleed">{sides}<div class="b" aria-hidden="true">{bar}</div></div>'
+
+
+CHANCE_CSS = f"""<style>
+.gs-chance {{ display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 14px var(--pad) 16px;
+  font-size: {theme.FS['xl']}px; line-height: 1.25; color: {theme.TEXT_2}; }}
+.gs-chance .up {{ color: {theme.TEXT}; }}
+.gs-chance .b {{ flex: 0 0 100%; display: flex; gap: 2px; height: 24px; }}
+.gs-chance .b i {{ background: #9A9A9A; }}
+.gs-chance .b i.up {{ background: {theme.TEXT}; }}
+</style>"""
+
+DRIVERS = {"offence": "Better offence", "defence": "Better defence", "points": "Better points difference",
+           "home_field": "Playing at home"}
+
+
+def drivers(e: pd.Series, away: str, home: str) -> pd.DataFrame:
+    """What moves one estimate, largest first: why, the team it favours, and how many points of
+    probability lower that team would be without it. Under one point is left out."""
+    logit = sum(e[f"PUSH_{k.upper()}"] for k in (*DRIVERS, "rest"))
+
+    def chance(z):
+        return 100 / (1 + np.exp(-z))
+    rows = []
+    for key in (*DRIVERS, "rest"):
+        push, diff = e[f"PUSH_{key.upper()}"], e[f"DIFF_{key.upper()}"]
+        worth = abs(chance(logit) - chance(logit - push))
+        # a fitted weight can come out below zero; then the words would name the wrong team
+        if worth < 1 or push * diff <= 0:
+            continue
+        days = abs(int(diff))
+        rows.append({"why": DRIVERS.get(key, f"{days} more day{'' if days == 1 else 's'} of rest"), "team": home if push > 0 else away,
+                     "worth": worth})
+    return pd.DataFrame(rows, columns=["why", "team", "worth"]).sort_values("worth", ascending=False).head(4).reset_index(drop=True)
+
+
+def track_record(calibration: pd.DataFrame, home_prob: float) -> str:
+    """How often a team given about this chance won, in the tests on past seasons."""
+    if calibration.empty:
+        return ""
+    p = max(home_prob, 1 - home_prob)
+    c = calibration[(calibration["KIND"] == "favourite") & (calibration["LOW"] <= p) & (p < calibration["HIGH"])]
+    if c.empty:
+        return ""
+    r = c.iloc[0]
+    given = f"{r['LOW']:.0%} or more" if r["HIGH"] >= 1 else f"{100 * r['LOW']:.0f}–{r['HIGH']:.0%}"
+    return (f"**How often is it right?** In tests on past seasons, teams given {given} won {r['WON_SHARE']:.0%} of the time "
+            f"({int(r['GAMES']):,} games).")
+
+
+def against_the_line(backtest: pd.DataFrame) -> str:
+    """The plain comparison with the betting line. Better or worse only when the 95% interval leaves out zero."""
+    if backtest.empty:
+        return ""
+    b = backtest[backtest["GAMES_IN"] == "all"].set_index("METHOD")
+    line = b.loc["line"]
+    said = ("The betting line was better" if line["DIFF_LO"] > 0 else "This model was better than the betting line"
+            if line["DIFF_HI"] < 0 else "There was no clear difference from the betting line")
+    right = b["PICKED_RIGHT"]
+    return (f"**{said}** in those tests ({int(line['GAMES']):,} games over {int(line['SEASONS'])} seasons). The line just before "
+            f"kick-off picked {right['line']:.1%} of winners, this model {right['model']:.1%}, taking the team with the better record "
+            f"{right['record']:.1%} and always taking the home team {right['home']:.1%}.")
+
+
 # --- draft -----------------------------------------------------------------------------
 
 def draft_table(picks: pd.DataFrame) -> pd.DataFrame:
@@ -502,10 +581,10 @@ def classes(d: pd.DataFrame, team: str, first: int, last: int) -> pd.DataFrame:
 # --- links -----------------------------------------------------------------------------
 
 def player_page(player_id, position: str, known: dict[str, set]) -> str | None:
-    """The page a player has here: "player", "defenders" or "kickers", or None. `known` maps each
-    page to the ids its data holds. A player with rows in two places (a lineman who caught a
-    pass) opens at the page for the position."""
-    side = ("defenders" if position in finder.WHO["DEF"].positions else "kickers" if position in ("K", "PK") else "player")
+    """The page a player has here, or None. `known` is warehouse.ids_by_page(). A player with rows in
+    two places (a lineman who caught a pass, a punter who made a kick) opens at the page for the position."""
+    side = "defenders" if position in finder.WHO["DEF"].positions else {
+        "K": "kickers", "PK": "kickers", "P": "punters", "KR": "returners", "PR": "returners"}.get(position, "player")
     if not isinstance(player_id, str):
         return None
-    return next((p for p in dict.fromkeys((side, "player", "defenders", "kickers")) if player_id in known.get(p, ())), None)
+    return next((p for p in dict.fromkeys((side, "player", "defenders", "kickers", "punters", "returners")) if player_id in known.get(p, ())), None)

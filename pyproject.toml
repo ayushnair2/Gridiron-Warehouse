@@ -1,31 +1,27 @@
 [project]
 name = "gridiron-warehouse"
 version = "0.1.0"
-description = "Add your description here"
+description = "NFL analytics from nflverse to Snowflake, dbt, regression models and a public Streamlit site"
 readme = "README.md"
 authors = [
     { name = "Ayush Nair", email = "ayush.nair106@gmail.com" }
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "dbt-duckdb>=1.12.0",
+    "dbt-duckdb==1.12.0",
     "dbt-snowflake>=1.12.1",
-    "nflreadpy>=0.1.5",
+    "nflreadpy==0.2.0",
     "pillow>=12.3.0",
-    "polars>=1.44.2",
-    "python-dotenv>=1.2.3",
-    "scikit-learn>=1.10.0",
-    "snowflake-connector-python[pandas]>=4.7.3",
+    "polars==2.2.0",
+    "python-dotenv==1.2.2",
+    "scikit-learn==1.10.0",
+    "snowflake-connector-python[pandas]==4.8.0",
     "statsmodels>=0.15.0",
     "streamlit>=1.64.0",
 ]
 
-[project.scripts]
-gridiron-warehouse = "gridiron_warehouse:main"
-
-[build-system]
-requires = ["uv_build>=0.12.15,<0.13.0"]
-build-backend = "uv_build"
+[tool.uv]
+package = false
 
 [dependency-groups]
 dev = [

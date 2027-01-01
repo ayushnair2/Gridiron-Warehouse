@@ -130,7 +130,7 @@ if team is None:
                  Col("def_epa_play", "Def EPA/play allowed", "+.3f"), Col("def_rank", "Def rank", ".0f", kind="dim"),
                  Col("off_success", "Off success", ".1%"), Col("def_success", "Def success allowed", ".1%"),
                  Col("g", "G", kind="dim")],
-             rank=True,
+             rank="net_epa_play",
              links=pd.Series({t: ui.link("teams", team=t, season=season) for t in r.index}),
              swatches=pd.Series({t: ui.team_swatch(t, info) for t in r.index}))
     if short:
@@ -151,7 +151,6 @@ if req_season and season_default not in t_years:
     st.info(f"No {info.at[team, 'team_name']} games in {season_default}: this team's first season here is {t_years[-1]}.")
 info = teams_in(season)
 name = info.at[team, "team_name"]
-st.query_params.update({"team": team, "season": str(season)})
 row = mine[mine["season"] == season].iloc[0]
 played = all_games()
 if len(played):
@@ -219,7 +218,7 @@ with right:
                      Col("epa_per_play", "EPA/play", "+.3f", phone=True), Col("passing_yards", "Pass yds", ",.0f"),
                      Col("rushing_yards", "Rush yds", ",.0f"), Col("receiving_yards", "Rec yds", ",.0f"),
                      Col("total_tds", "TD", ".0f")],
-                 rank=True,
+                 rank="total_epa",
                  links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in p.index}))
         ui.note("Players are listed under the team they played most for. Plays = dropbacks, carries and targets.")
 
@@ -268,10 +267,7 @@ def game_list():
 ui.section(f"Inside the {season} season")
 view = st.segmented_control("Show", ["Games", "Situations"], required=True, key=f"tm_view_{team}",
                             default="Situations" if st.query_params.get("view") == "situations" else "Games")
-if view == "Games":
-    st.query_params.pop("view", None)
-else:
-    st.query_params["view"] = "situations"
+ui.keep_address(team=team, season=season, view=None if view == "Games" else "situations")
 if view == "Games":
     game_list()
 else:

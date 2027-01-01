@@ -26,7 +26,8 @@ pages = {
     "Search": [_page("search", "Search", "search")],
     "Stats": [_page("finder", "Stat Finder", "stat-finder"), _page("records", "Records", "records")],
     "Players": [_page("player", "Player", "player"), _page("defenders", "Defenders", "defenders"),
-                _page("kickers", "Kickers", "kickers"), _page("compare", "Compare", "compare"),
+                _page("kickers", "Kickers", "kickers"), _page("punters", "Punters", "punters"),
+                _page("returners", "Returners", "returners"), _page("compare", "Compare", "compare"),
                 _page("explorer", "Explorer", "explorer"), _page("qb", "QB Efficiency", "qb-efficiency")],
     "Teams": [_page("teams", "Teams", "teams"), _page("season", "Season", "season"),
               _page("games", "Games", "games"), _page("matchup", "Matchups", "matchups"),
@@ -56,7 +57,9 @@ if status is not None:
 # the theme's CSS moves it below the page's content
 ui.footer(warehouse.data_date())
 try:
-    page.run()
+    with warehouse.PAGES_AT_ONCE:
+        ui.arrive(page.title)
+        page.run()
 except warehouse.DataUnavailable:
     st.error("The data for this page couldn't be downloaded right now. Pages already loaded still work; "
              "please try this one again in a few minutes.")

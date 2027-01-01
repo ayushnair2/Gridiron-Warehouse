@@ -24,7 +24,7 @@ sys.path[:0] = [str(ROOT / "dashboard"), str(ROOT / "ingest")]
 
 import queries  # noqa: E402
 import snapshot  # noqa: E402
-from db import connect, write_table  # noqa: E402
+from db import DATABASE, connect, write_table  # noqa: E402
 from publish import STAGED  # noqa: E402
 
 URL = os.environ.get("GRIDIRON_SNAPSHOT_URL",
@@ -39,14 +39,22 @@ def restore(conn, url: str = URL) -> dict[str, int]:
     if cur.fetchone()[0]:
         return {}
     files = _manifest(url)["files"]
+    kept = any(k.startswith("history/") for k in files)  # false only for a release from before there was one
     with tempfile.TemporaryDirectory() as tmp:
         frames = {}
         for table in queries.PREDICTION_TABLES:
-            entry = files.get(f"history/{table}") or files.get(table)
+            entry = files.get(f"history/{table}" if kept else table)
+            if kept and table in files and not entry:
+                raise ValueError(f"the release has this week's {table} but not its history")
             if entry:  # a table the release predates starts this week
                 frames[table] = pd.read_parquet(snapshot.fetch(url, Path(tmp), entry))
-    # written only once every file has arrived: half a history would look like a whole one next time
-    return {table: write_table(conn, df, SCHEMA, table) for table, df in frames.items()}
+    # all or nothing: half a history would look like a whole one next time
+    try:
+        return {table: write_table(conn, df, SCHEMA, table) for table, df in frames.items()}
+    except Exception:
+        for table in frames:
+            cur.execute(f"drop table if exists {DATABASE}.{SCHEMA}.{table}")
+        raise
 
 
 def _manifest(url: str) -> dict:

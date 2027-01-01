@@ -26,6 +26,7 @@ if proj.empty:
     st.info("No projections published yet. The weekly pipeline's project task writes them.")
     st.stop()
 
+expects_games = ui.allows_missed_games(proj)
 ui.page("Projections", LEAD, f"{snapshot_caption(proj)} · <b>model estimates</b>")
 
 
@@ -68,6 +69,12 @@ ui.section(f"Projected {word}", f"top {len(top)} {GROUP_NAMES[group]} · {games_
            graphic=ui.graphic("projections", pos=group, by=stat, min=None if floor == min(MIN_GAMES, most) else floor))
 ui.range_strip([(swatches[pid] + escape(r["PLAYER_NAME"]), r["TEAM"], links[pid], r[f"TOTAL_{stat}"], r[f"PROJ_{stat}_TOTAL"],
               *ui.season_range(r, stat)) for pid, r in top.iterrows()], fmt)
+if expects_games:
+    first = top.iloc[0]
+    left = int(first["TEAM_GAMES_REMAINING"])
+    ui.note(f"**Missed games are allowed for:** {escape(first['PLAYER_NAME'])} is expected to play {first['EXPECTED_GAMES']:.1f} of the "
+            f"team's {left} remaining game{'' if left == 1 else 's'}, judged from games missed so far, last season and the "
+            "player's role; the model doesn't read injury news.")
 held = ui.range_coverage(group).get(stat.lower())
 if stat == "TDS":
     ui.note(ui.TD_FLOOR_NOTE)
@@ -93,10 +100,11 @@ def stat_cols(key, name, f, so_far_fmt):
 
 ui.table(g, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "Team", left=True, kind="dim"),
              Col("GAMES_TO_DATE", "G", ".0f", kind="dim"), Col("TEAM_GAMES_REMAINING", "Left", ".0f", kind="dim"),
+             *([Col("EXPECTED_GAMES", "Exp. games", ".1f")] if expects_games else []),
              *stat_cols("YARDS", "yds", ",.0f", ",.0f"), *stat_cols("TDS", "TD", ".1f", ".0f"),
              *stat_cols("EPA", "EPA", ".1f", ".1f")],
-         rank=True, links=links, swatches=swatches, phone_rows=20)
-# the season-total ranges under-cover because players miss games; say so next to
-# the numbers, using the latest backtest so the figure stays true after retraining
-ui.note(ui.coverage_note() + " G = games played, Left = games the team still has. The model is a ridge regression; "
+         rank=f"PROJ_{stat}_TOTAL", links=links, swatches=swatches, phone_rows=20)
+absences = (" **Exp. games** is that number. The 80% range allows for playing more or fewer. For a player who has been out for weeks, playing little or no more is often the likeliest "
+            "outcome, so the range can end at the projection itself." if expects_games else "")
+ui.note(ui.coverage_note() + absences + " G = games played, Left = games the team still has. The rate comes from a ridge regression; "
         "[how it was tested](methods) is on the Methods page. " + ("" if stat == "TDS" else ui.TD_FLOOR_NOTE))
