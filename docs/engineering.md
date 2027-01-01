@@ -191,7 +191,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-### pytest: 1,703 tests, on every push
+### pytest: 1,753 tests, on every push
 
 They cover the modelling code, the ingest, the dashboard and the public snapshot, with no account
 needed:
@@ -237,6 +237,8 @@ needed:
   manifest, then prunes, and a failure at any of three points leaves last week's set
   whole. An unreachable release shows a message, or the last good copy with its date; a page
   whose data was never downloaded says so instead of failing.
+- **Phone width:** every page in the menu opens in Chromium at 360 and 390 px, and none may be wider than the
+  screen.
 - **Design rules:** every team's jersey number clears 4.5:1 on its badge and every team's
   identity colour clears 3:1 on the page; percentile fills clear 4.5:1 under white text;
   season rates are totals over totals (a two-game case where the average of game rates

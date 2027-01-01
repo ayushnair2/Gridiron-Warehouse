@@ -143,7 +143,7 @@ def section(title: str, note: str = "", term: str | None = None, graphic: str = 
     graphic() address, for the button that opens the Studio with this pane's data."""
     name = define(title, term) if term else define(title)
     if graphic:
-        name += _make(graphic)
+        name = f"<span>{name}</span>{_make(graphic)}"  # two parts, so the button can drop below a long name on a phone
     _html(f'<div class="gw-section gw-bleed"><div class="t">{name}</div>'
           f'{f"<span class=n>{explain(note)}</span>" if note else ""}</div>')
 
@@ -322,7 +322,7 @@ def range_strip(rows: list[tuple[str, str, str, float, float, float, float]], fm
         return (v - lo) / size * 100
     ticks = [k * step for k in range(int(np.ceil(lo / step)), int(np.floor(hi / step)) + 1)]
     grid = "".join(f'<i class="g{" zero" if v == 0 else ""}" style="left:{at(v):.2f}%"></i>' for v in ticks)
-    axis = "".join(f'<span class="t" style="left:{at(v):.2f}%">{v:{",.0f" if step >= 1 else ".1f"}}</span>' for v in ticks)
+    axis = "".join(f'<span class="t{" end" if at(v) > 95 else ""}" style="left:{at(v):.2f}%">{v:{",.0f" if step >= 1 else ".1f"}}</span>' for v in ticks)
     out = [f'<div class="hd"><span class="who">{escape(first)}</span><span class="trk">{axis}</span><span class="v">So far</span>'
            f'<span class="f">Projected</span><span class="r">{define("80% range")}</span></div>']
     for name, detail, href, now, finish, a, b in rows:

@@ -397,7 +397,7 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 }}
 @media (max-width: 640px) {{
   /* room for a thumb: buttons in pane headers, and the names that open a row */
-  [data-testid="stMarkdownContainer"] .gw-section a.gw-make {{ padding: 7px 12px; }}
+  [data-testid="stMarkdownContainer"] .gw-section a.gw-make {{ padding: 7px 12px; margin-left: 0; }}
   .gw-table td.stick a {{ display: inline-block; padding: 7px 0; margin: -7px 0; }}
   .gw-section span.n a, .gw-note a {{ padding-block: 6px; }}
   :root {{ --pad: 14px; }}
@@ -414,6 +414,7 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   #vg-tooltip-element {{ left: 16px !important; right: auto !important; max-width: calc(100vw - 32px) !important; }}
   .gw-section {{ flex-wrap: wrap; gap: 0 14px; }}
   .gw-section span.n {{ text-align: left; }}
+  .gw-section .t {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; white-space: normal; }}
   h1 {{ font-size: 26px !important; }}
   .gw-header {{ gap: 4px 14px; padding-block: 14px; }}
   .gw-badge {{ width: 58px; height: 58px; font-size: {FS['xxl']}px; }}
@@ -427,6 +428,7 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
   .gw-ranges > div {{ grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 12px; }}
   .gw-ranges .trk {{ grid-column: 1 / -1; }}
   .gw-ranges > .hd {{ padding-bottom: 0; }}
+  .gw-ranges .t.end {{ transform: translateX(-100%); }}  /* centred, it would leave the screen */
   .gw-ranges .hd > :not(.trk) {{ display: none; }}
   .gw-ranges .who {{ grid-area: 1 / 1; }} .gw-ranges .f {{ grid-area: 1 / 2; }}
   .gw-ranges .v {{ text-align: left; }}

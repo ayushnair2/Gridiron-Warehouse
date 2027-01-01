@@ -1083,11 +1083,12 @@ jobs and can't be cancelled; it is harmless.)
   28 seasons, 148 files, every hash right, the week 15 predictions kept.
 - **Live check** at 1440 and 390 px: 54 page views, 20 searches, 16 graphics, Back with one press in 8 cases, eight Usage ranks
   equal to ones worked out separately, and the 2002 AFC East and 2011 AFC West in the right order. One fault:
-- **Open: Explorer is 22 px too wide at 390 px** (52 at 360). The heading and "Make graphic" don't wrap. It was there before
-  this merge. Not fixed.
+- **Explorer was 22 px too wide at 390 px** (52 at 360), from before this merge. Fixed next, in the shared pane heading: on a phone a
+  long name wraps and "Make graphic" drops below it. tests/dashboard/test_phone.py now opens every page in Chromium at 360 and
+  390 px and fails if one is wider than the screen. It found a second case, a last axis label on Projections that could leave the
+  screen; fixed too. At 1440 px Explorer, Home and a player page are pixel for pixel as before. 1,753 tests.
 - **Smaller things noticed:** Jaxon Smith-Njigba's season total was dropped from the weekly graphics because its words don't
   fit; a week with no graphics at all would print the same workflow warning as a failure; Search calls a running season
   "records and the champion".
 - **Rollback:** the release from before the run is in ~/Desktop/gridiron-backup/release-2027-01-01/snapshot; steps in docs/rollback.md.
-- **Next step:** none agreed. Ayush decides whether to fix Explorer. This note is on feature/next only, because a push to main
-  redeploys the site.
+- **Next step:** none agreed.
