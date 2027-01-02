@@ -51,7 +51,7 @@ weight.
   A misspelled name gets suggestions rather than an answer.
   - *Passer rating* can be a game's, a season's or a career's. When a question doesn't say, the page says which it chose
     ("highest passer rating in the playoffs" is whole careers) and offers the others.
-  - *AI reader* ([dashboard/ai.py](../dashboard/ai.py)), only when a Gemini key is set: a question the rules refuse, or read
+  - *AI reader* ([dashboard/ai.py](../dashboard/ai.py)), only when a Gemini key is set, which it isn't on the live site: a question the rules refuse, or read
     with words left over, goes to Google's Gemini, which fills in a Stat Finder search. It never writes a number, and what
     it returns is checked against the question before it is used. The answer is labelled "Read by AI", shows how it was read and
     links to the same search in the Stat Finder. [How it is kept honest](engineering.md#the-ai-reader).

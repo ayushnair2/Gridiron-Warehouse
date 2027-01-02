@@ -105,6 +105,8 @@ UP = {"most", "top", "best", "highest", "leader", "leaders", "led", "lead", "lea
 DOWN = {"fewest", "least", "lowest", "worst", "min"}
 SERIES = {"by season", "per season", "each season", "every season", "career", "by year", "per year"}
 LEADING = re.compile(r"\b(?P<lead>(?:leading|top|best(?! receiver))(?: \d\d?)?) (?P<who>rusher|passer(?! rating)|receiver)s?\b")
+RANKING = UP | DOWN | {"leads"}
+STAT_SURNAMES = {"rushing", "rush", "pass"}  # in a ranking question these are the stat, unless a first name comes with them
 TEAM_SIDES = {"offense": "off", "offence": "off", "offenses": "off", "offences": "off",
               "defense": "def", "defence": "def", "defenses": "def", "defences": "def",
               "team": "net", "teams": "net"}
@@ -789,6 +791,7 @@ def _player_mentions(text: str, ctx: Names) -> tuple[list[tuple[str, set]], list
     """
     toks = [t for t in text.replace("-", " ").split()]
     used = [False] * len(toks)
+    ranking = not RANKING.isdisjoint(toks)
     found = []
     for table in (ctx.full, ctx.last):
         for n in range(4, 0, -1):
@@ -797,7 +800,7 @@ def _player_mentions(text: str, ctx: Names) -> tuple[list[tuple[str, set]], list
                     continue
                 words = toks[i:i + n]
                 # a full name is exact, so "A.J. Brown" and "Max Hall" keep their common words
-                if table is ctx.last and any(w in FILLER for w in words):
+                if table is ctx.last and any(w in FILLER or ranking and w in STAT_SURNAMES for w in words):
                     continue
                 key = " ".join(w for w in words if w not in SUFFIXES)
                 if table is ctx.full and n < 2:
@@ -1122,7 +1125,7 @@ def _parse(question: str, ctx: Context) -> Answer:
         return Answer("unsupported", headline="QBR is ESPN's own rating and isn't held here. The NFL's passer rating is.", final=True,
                       readings=[(re.sub(r"\bqbr\b", "passer rating", text), "the same question about passer rating")])
     notes: list[str] = []
-    text = whole = _by_yards(text, notes)
+    text = whole = _by_yards(_bare_yards(text, ctx, notes), notes)
     no = _negation(text, ctx)
     if no:
         return _unsupported(f"I can't read '{no}' here, and leaving it out would turn the question around. Limits I can read: "
@@ -1211,6 +1214,7 @@ def _parse(question: str, ctx: Context) -> Answer:
                                 "'best offense 2023' or a team name with a season.", notes)
         if many:
             return _unsupported(ONE_SEASON, notes)
+        _note_unused([w for w in ("passing", "rushing", "receiving") if w in rest.split()], notes)  # teams are ranked on every play
         return _team_rank(TEAM_SIDES[side_word], down, season, n, ctx, notes)
     mentions, leftover = _player_mentions(rest, ctx)
     if team and not mentions:
@@ -1239,6 +1243,20 @@ def _parse(question: str, ctx: Context) -> Answer:
     if leftover:
         return _unknown_name(" ".join(leftover), ctx, notes)
     return _unsupported("I couldn't tell what to look up.", notes)
+
+
+def _bare_yards(text: str, ctx: Context, notes: list[str]) -> str:
+    """ "who led the league in rushing" is about rushing yards, when it names no other stat and nobody called Rushing."""
+    if RANKING.isdisjoint(text.split()):
+        return text
+    text = re.sub(r"\b(yards|tds|touchdowns) (passing|rushing|receiving)\b(?! (?:yards|tds|touchdowns))", r"\2 \1", text)
+    m = re.search(r"\b(?:passing|rushing|receiving)\b", text)
+    if not m or any(re.search(rf"\b{w}\b", text) for w in ("team", "teams", *TEAM_SIDES)) \
+            or _take(text, {**STATS, **SPECIALIST_STATS, **FINDER_ONLY, **UNITS}, ctx)[0] or _find_topic(text, ctx)[0] is not None \
+            or any(start <= m.start() < end for start, end in _name_spans(text, ctx.everyone)):
+        return text
+    notes.append(f"'{m[0]}' read as {m[0]} yards")
+    return f"{text[:m.end()]} yards{text[m.end():]}"
 
 
 def _by_yards(text: str, notes: list[str]) -> str:

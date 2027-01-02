@@ -192,7 +192,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-### pytest: 2,305 tests, on every push
+### pytest: 2,322 tests, on every push
 
 They cover the modelling code, the ingest, the dashboard and the public snapshot, with no account
 needed:
@@ -255,7 +255,8 @@ and no database connection. It parses the project for both databases.
 
 ## The AI reader
 
-Search's rules come first. [dashboard/ai.py](../dashboard/ai.py) is asked only when they refuse a question or leave words of it
+**Switched off on the live site**, by choice: no key is set, so Search there is the rules alone. It has not been tried with the
+real model. This is how it works when a key is set. Search's rules come first. [dashboard/ai.py](../dashboard/ai.py) is asked only when they refuse a question or leave words of it
 unused, and only if a key is set.
 
 - **The model** is `gemini-3.5-flash-lite`, free of charge and stable in Google's price list on 1 January 2027. One setting changes it:

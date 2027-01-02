@@ -127,6 +127,9 @@ plays, and a test checks that each punt returned for a touchdown is also charged
 applied once. Each of its four parts is held between 0 and 2.375, which is why the best possible is 158.3: four
 parts at 2.375, divided by 6, times 100. It is one function in `metrics.py`, used by the season tables and the Stat Finder.
 
+**The AI reader is built but switched off.** The live site has no key and answers by rules alone, and the reader has only been tested with
+made-up replies. Google's free terms don't suit a public site anyone can open. Say that first if you are asked about it.
+
 **Why do rules read a question first and an AI model only second?** The rules are free, instant and always give the same
 answer, and each refusal says why. What they lack is vocabulary: "who piled up the most passing yardage" isn't in
 their word lists. A model is good at exactly that. So it does one job, turning words into a form.

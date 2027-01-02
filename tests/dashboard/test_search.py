@@ -498,3 +498,37 @@ def test_awards_the_site_does_not_cover():
     assert "past winners aren't held" in ask("mvp 2023").headline
     assert ask("defensive rookie of the year").kind == ask("defensive player of the year").kind == "unsupported"
     assert ask("super bowl mvp 2023").kind == "unsupported"
+
+
+# --- a stat word that is also a surname ---------------------------------------------------
+
+RUSHING = search.Context(metrics.prepare(pd.DataFrame([*ROWS, _p("TJ", "T.J. Rushing", "WR", 2024, "IND", receiving_yards=5, targets=2, receptions=1),
+                                                       _wr("CL2", "Chris Long", "WR", 2024, "LA", 50)])), TEAMS, teamstats.team_seasons(GAMES), (2025, 17))
+
+
+@pytest.mark.parametrize("question, said", [
+    ("who led the league in rushing in 2024", "Saquon Barkley led the league in rushing yards in 2024 with 2,005"),
+    ("who led the league in passing in 2024", "Joe Burrow led the league in passing yards in 2024 with 4,918"),
+    ("who led the league in receiving in 2024", "Amon-Ra St. Brown led the league in receiving yards in 2024 with 1,263"),
+    ("rushing leaders 2024", "Saquon Barkley led the league in rushing yards"), ("most rushing 2024", "Saquon Barkley led the league in rushing yards"),
+    ("top 5 rushing 2024", "Saquon Barkley led the league in rushing yards"), ("best rushing quarterback 2024", "led QBs in rushing yards"),
+    ("most touchdowns rushing 2024", "Derrick Henry led the league in rushing TDs in 2024 with 16"),
+    ("most yards rushing 2024", "Saquon Barkley led the league in rushing yards")])
+def test_a_stat_word_in_a_ranking_question_is_the_stat_and_not_a_surname(question, said):
+    a = search.parse(question, RUSHING)
+    assert said in a.headline and "Rushing" not in a.headline
+
+
+@pytest.mark.parametrize("question", ["T.J. Rushing", "tj rushing 2024", "rushing", "rushing 2024", "most receiving yards tj rushing"])
+def test_the_player_called_rushing_is_still_found(question):
+    assert search.parse(question, RUSHING).links["player"] == "TJ"
+
+
+def test_a_surname_that_is_no_stat_stays_a_name_in_a_ranking_question():
+    assert search.parse("long most receiving yards 2024", RUSHING).links["player"] == "CL2"
+
+
+@pytest.mark.parametrize("question", ["best rushing defense 2024", "best passing offense 2024"])
+def test_a_team_ranking_says_it_covers_every_play(question):
+    a = search.parse(question, RUSHING)
+    assert a.kind == "team_rank" and a.headline.startswith(f"I couldn't use '{question.split()[1]}', so this is without it.")

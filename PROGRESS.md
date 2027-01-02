@@ -1110,10 +1110,12 @@ jobs and can't be cancelled; it is harmless.)
   "fewest" for a rate, a player's own best no longer called the league's, and "no stats" instead of "no games" for a blocker who played.
 - **A mart changed:** for players on two rosters in 1999–2001, dim_player_season now uses the team they finished with. It moved a jersey
   number on 69 rows and a position on two.
-- **Tests:** 2,305 pass, and 193 of 193 dbt steps (34 models, 153 tests). 40 pages checked at 360, 390 and 1440 px on real data.
+- **Tests:** 2,322 pass, and 193 of 193 dbt steps (34 models, 153 tests). 40 pages checked at 360, 390 and 1440 px on real data.
 - **Size:** snapshot 43.5 to 44.8 MB, the same 1.8 MB at startup. Peak in a 600 MB container: 478 MB over 52 pages, 474 MB before over 45.
-- **Known and left alone:** "who led the league in rushing in 2012" finds a defender called T.J. Rushing. It did before, and old answers were to stay.
+- **"Who led the league in rushing in 2012"** found a defender called T.J. Rushing. In a question that ranks, "rushing", "passing" and
+  "receiving" alone now mean yards, and "rushing", "rush" and "pass" are never a surname without a first name. Searching him by name still works. Team
+  rankings say when they can't use "passing" or "rushing".
+- **Decided by Ayush, 2027-01-02:** the live site gets no Gemini key. AI search ships switched off; the code stays.
 - **Terms to decide on:** Google's free tier may not be offered to people in the EEA, Switzerland or the UK (the page keeps it off there, by
   time zone), nor on a site likely to be used by under-18s.
-- **Next step:** Ayush decides on the terms, adds a key and runs the live test, then approves the merge. The new pages need one weekly
-  run after it; until then they say the rosters aren't loaded.
+- **Next step:** merge, run the pipeline once, check the live site.

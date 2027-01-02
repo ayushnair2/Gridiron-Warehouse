@@ -31,8 +31,9 @@ account is closed; see [Two databases](#two-databases).
 - **Regression models** (ridge and logistic, scikit-learn) project players, award races and games.
   Each is published beside a simpler rule, including where the rule wins.
 - **Streamlit** serves 22 pages from published files, with no database login on the public host.
-- **Gemini** (optional, free) reads search questions that the site's own rules can't. It fills in a search form and never
-  writes a number ([how it is kept honest](docs/engineering.md#the-ai-reader)).
+- **An optional AI reader for Search** is in the code and switched off: the live site answers by fixed rules alone. With a Gemini
+  key it would turn questions the rules can't read into a search, never into a number
+  ([how it works](docs/engineering.md#the-ai-reader)).
 
 **Read next:** [how it works and why](docs/walkthrough.md) ·
 [engineering notes](docs/engineering.md) · [the models](docs/projections.md) ·
@@ -184,7 +185,7 @@ Scope, definitions and edge cases are in
   player-games since 2018, and **kicks** must fit the official final scores.
 - **"Not recorded" is never zero.** nflverse stores 0 for stats nobody counted yet. Those become
   null in staging, and pages say so.
-- **2,305 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
+- **2,322 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
   and check that no model input changes, make the ingest fail part-way, and draw every page.
 
 The full list is in [docs/engineering.md](docs/engineering.md#tests).
@@ -198,7 +199,7 @@ The full list is in [docs/engineering.md](docs/engineering.md#tests).
 - Award models learn from 27 seasons, winners only, and are scored on 12. One race moves the figures
   a lot.
 - Blocking has no stats here. Linemen have teams, draft, games and snaps (2012 on), and no source gives starts game by game.
-- Search's AI reader can still pick the wrong stat, or a season where a career was meant. The page shows how it read the question, and a link corrects it.
+- Search reads a fixed vocabulary. A question outside it is refused, with a reason.
 - No model knows why a player is missing. The game model doesn't know who is hurt.
 - Older seasons hold less: air yards and pass direction start in 2006, defenders' snaps in 2012, and
   coverage stats in 2018.
