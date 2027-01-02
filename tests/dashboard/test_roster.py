@@ -28,7 +28,7 @@ def test_a_lineman_without_a_stat_has_a_career(run_app):  # noqa: F811
     words = _words(_show(run_app, player=TACKLE))
     assert "Rookie 2018 3 Buffalo Bills · Tackle · on a roster 2018–2026" in words
     assert "Draft Pick 3 2018, round 1, New York Giants" in words
-    assert "Games 136 regular season Seasons as main starter 5 whole career Size 6 ft 5 in weight 320 lb" in words
+    assert "Games 136 regular season Seasons as main starter 5 career Size 6 ft 5 in weight 320 lb" in words
     assert "Born 9 March 1996 · College State, A&M" in words
     assert "2026 BUF T 70 Reserve list 0 0 0 0 0" in words and "2025 BUF T 70 Active 17 1,060 1,000 0 60" in words
     assert "Recorded stats" not in words

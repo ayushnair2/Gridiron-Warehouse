@@ -66,7 +66,7 @@ def games_tile(r, seasons: pd.DataFrame) -> tuple[str, str]:
     if r.first_season >= SNAPS_FROM:
         return f"{counted:,.0f}", "regular season"
     if pd.notna(r.career_games):
-        return f"{r.career_games:,.0f}", "regular season, whole career"
+        return f"{r.career_games:,.0f}", "regular season, career"
     if r.last_season >= SNAPS_FROM:
         return f"{counted:,.0f}", f"since {SNAPS_FROM}; earlier {MISSING}"
     return "–", MISSING

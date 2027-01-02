@@ -58,7 +58,7 @@ def profile(r) -> None:
          rosters.MISSING if pd.isna(r.draft_status) else "" if not drafted
          else f"{r.draft_year:.0f}, " * pd.notna(r.draft_pick) + (f"round {r.draft_round:.0f}, " if pd.notna(r.draft_round) else "") + by),
         ("Games", games, which),
-        ("Seasons as main starter", f"{r.seasons_started:.0f}" if known else "–", "whole career" if known else rosters.MISSING),
+        ("Seasons as main starter", f"{r.seasons_started:.0f}" if known else "–", "career" if known else rosters.MISSING),
         ("Size", rosters.height_text(r.height), "weight " + (rosters.MISSING if pd.isna(r.weight) else f"{r.weight:.0f} lb")),
     ])
     born = rosters.MISSING if pd.isna(r.birth_date) else f"{pd.Timestamp(r.birth_date):%-d %B %Y}"
