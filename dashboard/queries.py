@@ -228,6 +228,19 @@ select * from {A}.FCT_DRAFT_PICK
 order by season, pick
 """
 
+# everyone ever on a roster since 1999, blockers and long snappers included
+ROSTER_PLAYERS = f"""
+-- q:roster_players
+select * from {A}.DIM_ROSTER_PLAYER
+order by player_id
+"""
+
+ROSTER_SEASONS = f"""
+-- q:roster_seasons
+select * from {A}.FCT_ROSTER_SEASON
+order by season, player_id
+"""
+
 UPCOMING_GAMES = f"""
 -- q:upcoming_games
 select g.game_id, g.season, g.week, g.game_type, g.gameday, s.gametime, g.home_team, g.away_team,
@@ -384,6 +397,8 @@ DATASETS = {
     "team_seasons": TEAM_SEASONS,
     "award_winners": AWARD_WINNERS,
     "draft_picks": DRAFT_PICKS,
+    "roster_players": ROSTER_PLAYERS,
+    "roster_seasons": ROSTER_SEASONS,
     "upcoming_games": UPCOMING_GAMES,
     "injuries": INJURIES,
     **{t: latest_snapshot_sql(t) for t in PREDICTION_TABLES},
@@ -392,7 +407,7 @@ DATASETS = {
 LAZY = {"receiver_usage", "similar_seasons", "all_player_games", "defender_games", "kicker_games",
         "punter_games", "returner_games", "defender_seasons", "kicker_seasons", "punter_seasons",
         "returner_seasons", "team_seasons", "award_winners", "draft_picks",
-        "injuries"}
+        "roster_players", "roster_seasons", "injuries"}
 
 # name -> (query, sort key). the sort, and rounding sums whose last bits vary between
 # builds, make an unchanged season export to the same bytes, so its file keeps its name and

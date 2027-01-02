@@ -63,7 +63,7 @@ select
     p.height,
     -- a few rosters hold 0 or 18
     iff(p.weight >= 100, p.weight, null) as weight,
-    replace(nullif(p.college, 'NA'), '&amp;', '&') as college,
+    replace(iff(p.college in ('NA', ''), null, p.college), '&amp;', '&') as college,
     case
         when k.pick is not null or n.draft_year is not null or u.draft_club is not null then 'Drafted'
         when u.entry_year is not null then 'Undrafted'

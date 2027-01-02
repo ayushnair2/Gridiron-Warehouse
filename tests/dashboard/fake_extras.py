@@ -10,6 +10,8 @@ import pandas as pd
 
 RUSHER, CORNER, KICKER, OLD_LB = "00-0099001", "00-0099002", "00-0099003", "00-0099004"
 PUNTER, OTHER_PUNTER, RETURNER = "00-0099005", "00-0099006", "00-0099007"
+# on rosters and nowhere else, but for the tackle's draft pick (_draft's third of 2018)
+TACKLE, SNAPPER, FORGOTTEN = "00-0020180", "00-0099008", "00-0099009"
 TEAMS = {"BUF": ("AFC", "AFC East"), "NYJ": ("AFC", "AFC East"), "KC": ("AFC", "AFC West"), "LAC": ("AFC", "AFC West"),
          "BAL": ("AFC", "AFC North"), "DAL": ("NFC", "NFC East"), "NYG": ("NFC", "NFC East"), "GB": ("NFC", "NFC North")}
 DEFENCE = ["TACKLES", "SOLO_TACKLES", "ASSISTED_TACKLES", "SACKS", "INTERCEPTIONS", "INTERCEPTION_YARDS",
@@ -144,10 +146,49 @@ def _draft() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _rosters() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Everyone on a roster, and their seasons: a tackle, a long snapper whose first seasons come before
+    snap counts, a guard about whom almost nothing is recorded, and two players with a stats page."""
+    def player(pid, name, pos, group, team, first, last, **known):
+        return {"PLAYER_ID": pid, "PLAYER_NAME": name, "POSITION": pos, "POSITION_GROUP": group, "LAST_TEAM": team, "FIRST_SEASON": first,
+                "LAST_SEASON": last, "BIRTH_DATE": None, "HEIGHT": None, "WEIGHT": None, "COLLEGE": None, "DRAFT_STATUS": None,
+                "DRAFT_YEAR": None, "DRAFT_ROUND": None, "DRAFT_PICK": None, "DRAFT_TEAM": None, "CAREER_GAMES": None, "SEASONS_STARTED": None, **known}
+    people = [
+        player(TACKLE, "Rookie 2018 3", "T", "OL", "BUF", 2018, 2026, BIRTH_DATE=dt.date(1996, 3, 9), HEIGHT=77.0, WEIGHT=320, COLLEGE="State; A&M",
+               DRAFT_STATUS="Drafted", DRAFT_YEAR=2018, DRAFT_ROUND=1, DRAFT_PICK=3, DRAFT_TEAM="NYG", CAREER_GAMES=80, SEASONS_STARTED=5),
+        player(SNAPPER, "J.J. Long-Snapp", "LS", "LS", "BUF", 2010, 2013, HEIGHT=74.0, WEIGHT=240, DRAFT_STATUS="Undrafted"),
+        player(FORGOTTEN, "D'Al Olde", "G", "OL", "KC", 1999, 2000),
+        player("QB-ALLEN", "Josh Allen", "QB", "QB", "BUF", 2025, 2026, DRAFT_STATUS="Drafted", DRAFT_YEAR=2018, DRAFT_ROUND=1, DRAFT_PICK=7,
+               DRAFT_TEAM="BUF", CAREER_GAMES=31, SEASONS_STARTED=2),
+        player(RUSHER, "Max Rusher", "DE", "DL", "BUF", 2025, 2026, DRAFT_STATUS="Drafted", DRAFT_YEAR=2012, DRAFT_TEAM="BUF")]
+    seasons = []
+
+    def season(who, year, teams=None, games=None, off=None, defence=None, special=None, status="ACT", number="70"):
+        p = next(p for p in people if p["PLAYER_ID"] == who)
+        teams = teams or p["LAST_TEAM"]
+        seasons.append({"PLAYER_ID": who, "SEASON": year, "TEAMS": teams, "LAST_TEAM": teams.split("/")[-1], "POSITION": p["POSITION"],
+                        "POSITION_GROUP": p["POSITION_GROUP"], "JERSEY_NUMBER": number, "STATUS": status, "GAMES": games,
+                        "OFFENSE_SNAPS": off, "DEFENSE_SNAPS": defence, "SPECIAL_TEAMS_SNAPS": special})
+    for y in (1999, 2000):
+        season(FORGOTTEN, y, number=None)
+    for y in (2010, 2011):
+        season(SNAPPER, y, "KC")
+    season(SNAPPER, 2012, "KC", 16, 0, 0, 150)
+    season(SNAPPER, 2013, "KC/BUF", 9, 0, 0, 77, "CUT")
+    for y in range(2018, 2026):
+        season(TACKLE, y, games=17, off=1000, defence=0, special=60)
+    season(TACKLE, 2026, games=0, off=0, defence=0, special=0, status="RES")
+    for y, g in ((2025, 17), (2026, 14)):
+        season("QB-ALLEN", y, games=g, off=900, defence=0, special=0, number="17")
+        season(RUSHER, y, games=g, off=0, defence=700, special=20, number="55")
+    return pd.DataFrame(people), pd.DataFrame(seasons).sort_values(["SEASON", "PLAYER_ID"], ignore_index=True)
+
+
 def extras(player_games: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """dataset name -> frame, for every dataset test_app's own fakes don't have."""
     d, k, p, r = _defender_games(), _kicker_games(), _punter_games(), _returner_games()
     allen, runner = "QB-ALLEN", "RB1"
+    people, roster = _rosters()
     upcoming = [{"GAME_ID": f"2026_{w}_{a}_{h}", "SEASON": 2026, "WEEK": w, "GAME_TYPE": "REG",
                  "GAMEDAY": dt.date(2026, 12, 20 + 7 * (w - 15)), "GAMETIME": dt.time(13, 0), "HOME_TEAM": h, "AWAY_TEAM": a,
                  "NEUTRAL": False, "STADIUM": "Test Field", "ROOF": "outdoors", "HOME_REST": 7, "AWAY_REST": 10}
@@ -169,6 +210,7 @@ def extras(player_games: pd.DataFrame) -> dict[str, pd.DataFrame]:
             {"SEASON": 2025, "AWARD": "MVP", "PLAYER_ID": allen, "PLAYER_NAME": "Josh Allen", "POSITION": "QB", "TEAM": "BUF"},
             {"SEASON": 2025, "AWARD": "DPOY", "PLAYER_ID": RUSHER, "PLAYER_NAME": "Max Rusher", "POSITION": "OLB", "TEAM": "BUF"},
             {"SEASON": 2025, "AWARD": "OPOY", "PLAYER_ID": runner, "PLAYER_NAME": "Runner 1", "POSITION": "RB", "TEAM": "KC"}]),
+        "roster_players": people, "roster_seasons": roster,
         "draft_picks": _draft(), "upcoming_games": pd.DataFrame(upcoming),
         "injuries": pd.DataFrame([
             {"SEASON": 2026, "WEEK": 15, "TEAM": "KC", "PLAYER_ID": CORNER, "PLAYER_NAME": "Lee Corner", "POSITION": "CB",

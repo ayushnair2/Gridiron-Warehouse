@@ -15,11 +15,13 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import sync_playwright
 
+from fake_extras import SNAPPER
 from test_app import ALLEN, APP, published  # noqa: F401
 
 # read from the menu, so a new page is measured without being listed here
 PATHS = re.findall(r'_page\("\w+", "[^"]+", "([\w-]+)"', Path(APP).read_text())
-DETAILS = [f"player?player={ALLEN}&season=2026", "teams?team=BUF", "matchups?game=2026_15_KC_BUF"]
+DETAILS = [f"player?player={ALLEN}&season=2026", "teams?team=BUF", "matchups?game=2026_15_KC_BUF",
+           f"roster?player={SNAPPER}", "roster?team=BUF&season=2026", "roster?name=zzz"]
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +68,7 @@ def _open(browser, url, width):
 
 
 def test_the_menu_was_read():
-    assert len(PATHS) >= 21 and {"home", "explorer", "studio"} <= set(PATHS)
+    assert len(PATHS) >= 22 and {"home", "explorer", "studio", "roster"} <= set(PATHS)
 
 
 @pytest.mark.parametrize("width", [360, 390])
