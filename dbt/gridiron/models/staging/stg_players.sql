@@ -12,6 +12,7 @@ select
     rookie_season,
     last_season,
     draft_year,
+    draft_round,
     draft_pick,
     draft_team
 from {{ source('nflverse', 'players') }}

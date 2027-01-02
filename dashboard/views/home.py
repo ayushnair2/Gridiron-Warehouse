@@ -13,11 +13,12 @@ import metrics
 import teamstats
 import warehouse
 from components import Col
-from warehouse import latest_snapshot, player_index, player_weeks, season_table, team_games, teams, week_words
+from warehouse import defenders_of, latest_snapshot, player_index, player_weeks, season_table, team_games, teams, week_words
 
 RISER_WINDOW = 4
 BOARDS = [("passing_yards", "Passing yards", ",.0f"), ("rushing_yards", "Rushing yards", ",.0f"),
           ("receiving_yards", "Receiving yards", ",.0f"), ("total_epa", "Total EPA", ".1f")]
+DEFENCE = [("sacks", "Sacks", ".1f"), ("interceptions", "Interceptions", ".0f")]
 NAMED = 5
 
 games = team_games()
@@ -50,14 +51,33 @@ if pid:
 
 info = teams()
 now = seasons[seasons["season"] == season].set_index("player_id", drop=False)
+try:
+    defenders = defenders_of(season)
+except warehouse.DataUnavailable:  # two lists aren't worth losing the page for
+    defenders = pd.DataFrame()
+if not defenders.empty:
+    defenders = defenders.set_index("player_id", drop=False)
 
 
 def swatches(rows):
     return pd.Series({p: ui.team_swatch(t, info) for p, t in rows["team"].items()})
 
 
-def player_links(ids):
-    return pd.Series({p: ui.link("player", player=p, season=season) for p in ids})
+def player_links(ids, page="player"):
+    return pd.Series({p: ui.link(page, player=p, season=season) for p in ids})
+
+
+def leader_table(d, key, label, fmt, n, graphic, page="player"):
+    """A short list of who has the most of one stat."""
+    top = d[d[key] > 0].nlargest(n, key) if not d.empty else d
+    tied = (d[key] == top[key].iloc[-1]).sum() - (top[key] == top[key].iloc[-1]).sum() if len(top) else 0
+    ui.section(label, f"{season}, top {n}" + (f" · {tied} more on {top[key].iloc[-1]:{fmt}}" if tied else ""), graphic=graphic)
+    if top.empty:
+        ui.note("No games yet.")
+        return
+    ui.table(top, [Col("player_name", "Player", left=True), Col("teams", "Team", left=True, kind="dim"),
+                   Col("games", "G", ".0f", kind="dim"), Col(key, "Total", fmt)],
+             rank=key, links=player_links(top.index, page), swatches=swatches(top), phone_rows=5)
 
 
 # --- focal point: the race -------------------------------------------------------------
@@ -82,14 +102,11 @@ with left:
     for pair in (BOARDS[:2], BOARDS[2:]):
         for box, (key, label, fmt) in zip(st.columns(2), pair):
             with box:
-                ui.section(label, f"{season}, top 10", graphic=ui.graphic("leaders", pos="ALL", season=season, by=key))
-                top = now.nlargest(10, key) if not now.empty else now
-                if top.empty:
-                    ui.note("No games yet.")
-                    continue
-                ui.table(top, [Col("player_name", "Player", left=True), Col("teams", "Team", left=True, kind="dim"),
-                               Col("games", "G", ".0f", kind="dim"), Col(key, "Total", fmt)],
-                         rank=key, links=player_links(top.index), swatches=swatches(top), phone_rows=5)
+                leader_table(now, key, label, fmt, 10, ui.graphic("leaders", pos="ALL", season=season, by=key))
+    if not defenders.empty:
+        for box, (key, label, fmt) in zip(st.columns(2), DEFENCE):
+            with box:
+                leader_table(defenders, key, label, fmt, 5, ui.graphic("defenders", group="ALL", season=season, by=key), "defenders")
     if not races.empty:
         for box, (award, name) in zip(st.columns(2), [("OPOY", "Offensive player"), ("OROY", "Offensive rookie")]):
             with box:

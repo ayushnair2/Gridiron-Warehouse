@@ -6,6 +6,8 @@ select
     week,
     {{ current_team('team') }} as team,
     {{ current_team('opponent') }} as opponent,
+    offense_snaps,
+    st_snaps as special_teams_snaps,
     defense_snaps,
     defense_pct
 from {{ source('nflverse', 'snap_counts') }}

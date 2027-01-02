@@ -303,6 +303,8 @@ def test_player_page_follows_the_position_and_only_links_what_is_there():
     known |= {"punters": {"p", "k"}, "returners": {"r", "a"}}
     assert hub.player_page("p", "P", known) == "punters" and hub.player_page("k", "K", known) == "kickers"
     assert hub.player_page("r", "KR", known) == "returners" and hub.player_page("a", "WR", known) == "player" and hub.player_page("r", "WR", known) == "returners"
+    known |= {"roster": {"a", "t"}}  # the last resort, for someone without stats
+    assert hub.player_page("t", "T", known) == "roster" and hub.player_page("a", "WR", known) == "player"
     assert hub.player_page("zz", "QB", known) is None and hub.player_page(None, "QB", known) is None
 
 

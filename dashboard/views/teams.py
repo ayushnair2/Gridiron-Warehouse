@@ -220,7 +220,8 @@ with right:
                      Col("total_tds", "TD", ".0f")],
                  rank="total_epa",
                  links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in p.index}))
-        ui.note("Players are listed under the team they played most for. Plays = dropbacks, carries and targets.")
+        ui.note("Players are listed under the team they played most for. Plays = dropbacks, carries and targets. "
+                f"[Everyone on the roster]({ui.link('roster', team=team, season=season)}), blockers included.")
 
 
 def game_list():

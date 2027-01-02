@@ -582,9 +582,10 @@ def classes(d: pd.DataFrame, team: str, first: int, last: int) -> pd.DataFrame:
 
 def player_page(player_id, position: str, known: dict[str, set]) -> str | None:
     """The page a player has here, or None. `known` is warehouse.ids_by_page(). A player with rows in
-    two places (a lineman who caught a pass, a punter who made a kick) opens at the page for the position."""
+    two places (a lineman who caught a pass, a punter who made a kick) opens at the page for the position,
+    and one without any stats at the roster page."""
     side = "defenders" if position in finder.WHO["DEF"].positions else {
         "K": "kickers", "PK": "kickers", "P": "punters", "KR": "returners", "PR": "returners"}.get(position, "player")
     if not isinstance(player_id, str):
         return None
-    return next((p for p in dict.fromkeys((side, "player", "defenders", "kickers", "punters", "returners")) if player_id in known.get(p, ())), None)
+    return next((p for p in dict.fromkeys((side, "player", "defenders", "kickers", "punters", "returners", "roster")) if player_id in known.get(p, ())), None)
