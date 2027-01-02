@@ -24,3 +24,7 @@ airflow_settings.yaml
 
 # local notes for an unattended run
 docs/run-report.md
+
+# streamlit secrets (a Gemini key for Search, optional)
+.streamlit/secrets.toml
+dashboard/.streamlit/secrets.toml

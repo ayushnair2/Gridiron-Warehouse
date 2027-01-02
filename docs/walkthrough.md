@@ -89,7 +89,7 @@ what *idempotent* means.
 a free machine once a week. `airflow dags test` runs the whole thing once, with no server to keep
 alive. Say this plainly in an interview: it isn't a running Airflow scheduler.
 
-**Why does the public site read files and not a database?** There is no secret on a public host and no cost per
+**Why does the public site read files and not a database?** There is no database login on a public host and no cost per
 visitor, and a failed run changes nothing: the site keeps last week's files. The cost is that data is as old as the
 last weekly run, which suits weekly football.
 
@@ -121,6 +121,33 @@ null in staging and print as a dash.
 **Why count return touchdowns from the plays?** Punters and returners come from nflverse's player stats, but those
 only have "special-teams touchdowns", which mix in blocked kicks and fumbles. So `fct_returner_game` counts them from the
 plays, and a test checks that each punt returned for a touchdown is also charged to a punter.
+
+**Why is passer rating computed from totals?** Averaging two games' ratings counts a 15-attempt game as much as a
+40-attempt one. So the five totals (attempts, completions, yards, touchdowns, interceptions) are added up first and the NFL's formula is
+applied once. Each of its four parts is held between 0 and 2.375, which is why the best possible is 158.3: four
+parts at 2.375, divided by 6, times 100. It is one function in `metrics.py`, used by the season tables and the Stat Finder.
+
+**Why do rules read a question first and an AI model only second?** The rules are free, instant and always give the same
+answer, and each refusal says why. What they lack is vocabulary: "who piled up the most passing yardage" isn't in
+their word lists. A model is good at exactly that. So it does one job, turning words into a form.
+
+**How can an AI model be on a stats site without making numbers up?** It never gets the chance (`dashboard/ai.py`):
+
+1. It gets the question and a form: position, stat, seasons, limits, team. Each field is a choice from a closed list, except a
+   player's name and the numbers.
+2. Its form is checked against the question in plain code. Every number, season, team and name it used must be in the
+   question, and every number, season and team in the question must be used. "In 2015" can't come back as "since 2015".
+3. What passes becomes a `finder.Query`, the same object a Stat Finder link makes, and `finder.py` works out the answer.
+4. Nothing the model wrote is shown. Even "this needs salary data" is a choice from a list, and the sentence is ours.
+
+So the worst a wrong reply can do is ask a different valid question, and the page shows what was asked. That is also the
+defence against *prompt injection*, where a question tells the model to misbehave: there is no field for misbehaviour to come out of.
+
+**What can't those checks catch?** A wrong choice of stat, or of season against career when the question doesn't say. Code
+can't tell those from a right one, so "Read as" shows them and the Stat Finder link corrects them.
+
+**What happens when Google is slow, down or over its limit?** The visitor gets the rules' answer and one sentence. There is a
+six-second limit, one try, 10 questions a visit, 200 a day for the whole site, and an answered question is remembered for everybody.
 
 ## 4. The move from Snowflake to DuckDB
 
@@ -367,7 +394,7 @@ Say these before the interviewer finds them.
 11. **How does it notice a season is missing?** Before each run it compares the seasons each table should have
     with those it has, and loads the gaps. An empty warehouse is just one with every season missing.
 12. **How do you handle credentials?** The pipeline needs none now, which is the safest answer. On Snowflake it used a key pair,
-    never a password, held outside the repo and in GitHub's secrets. Those secrets are deleted. The public site never had any.
+    never a password, held outside the repo and in GitHub's secrets. Those secrets are deleted. The public site never had a database key; the one secret it can hold now is the optional key for Search's AI reader.
 13. **What does it cost?** Nothing. The repository is public, so GitHub's machine and storage are free, and so is the host.
     On Snowflake it was the smallest warehouse for a few minutes a week.
 14. **How would it scale to 100 times the data?** First, load only changed seasons again instead of rebuilding, and make the

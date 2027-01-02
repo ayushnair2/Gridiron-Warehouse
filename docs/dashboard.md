@@ -49,12 +49,18 @@ weight.
   resolves only if exactly one of them qualified at the compared position that season, so
   "Allen vs Mahomes 2025" answers Josh Allen and "Allen vs Kelce 2023" lists the options.
   A misspelled name gets suggestions rather than an answer.
+  - *Passer rating* can be a game's, a season's or a career's. When a question doesn't say, the page says which it chose
+    ("highest passer rating in the playoffs" is whole careers) and offers the others.
+  - *AI reader* ([dashboard/ai.py](../dashboard/ai.py)), only when a Gemini key is set: a question the rules refuse, or read
+    with words left over, goes to Google's Gemini, which fills in a Stat Finder search. It never writes a number, and what
+    it returns is checked against the question before it is used. The answer is labelled "Read by AI", shows how it was read and
+    links to the same search in the Stat Finder. [How it is kept honest](engineering.md#the-ai-reader).
 - **Stat Finder and Records:** build a question over every game, season or career since 1999
   ("QB games with 300+ pass yards and 3+ pass TDs since 2010"), with up to six filters, any
   sort and a link that holds it all. Records lists the leaders, labelled "since 1999" because
   older ones aren't here. Both run on one engine ([dashboard/finder.py](../dashboard/finder.py)),
   which also gives each question its title, its minimum volume and the seasons left out
-  because a stat wasn't recorded.
+  because a stat wasn't recorded. Passer rating is the one rate that is a formula on five totals and not one total over another.
 - **Defenders, Kickers, Punters and Returners:** leaderboards, percentiles within the position
   group, and player pages with game logs and careers. Punters are read by net average, which takes
   off return yards and 20 yards a touchback. Punt and kickoff returners are ranked apart, and

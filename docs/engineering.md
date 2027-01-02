@@ -237,6 +237,11 @@ needed:
   manifest, then prunes, and a failure at any of three points leaves last week's set
   whole. An unreachable release shows a message, or the last good copy with its date; a page
   whose data was never downloaded says so instead of failing.
+- **Passer rating:** equals the published figure for two perfect games, a 0.0 game, three seasons and a career, and a season
+  is rated on its totals, not on the average of its games.
+- **AI reader:** no test calls Google. 210 questions, written without sight of the parser, each have their expected reading. Each one is fed
+  in as the model's reply and has to come through unchanged, then bent (another season, team, number, player, the limit dropped) and has
+  to be refused. Also: malformed replies, prompt injection, timeouts, limits, and that the key never appears in a page, a log or an error.
 - **Phone width:** every page in the menu opens in Chromium at 360 and 390 px, and none may be wider than the
   screen.
 - **Design rules:** every team's jersey number clears 4.5:1 on its badge and every team's
@@ -246,6 +251,25 @@ needed:
 
 `.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
 and no database connection. It parses the project for both databases.
+
+## The AI reader
+
+Search's rules come first. [dashboard/ai.py](../dashboard/ai.py) is asked only when they refuse a question or leave words of it
+unused, and only if a key is set.
+
+- **The model** is `gemini-3.5-flash-lite`, free of charge and stable in Google's price list on 1 January 2027. One setting changes it:
+  the `GRIDIRON_AI_MODEL` environment variable, or the default in `ai.py`. It is called over plain HTTPS (the Interactions API with a JSON
+  schema), so there is no new package. Requests are sent with `store: false`.
+- **The checks** are in `ai.check()`. A reply has to fit the schema, and its seasons, numbers, teams, player and direction have to be the
+  question's own. `ai.said()` reads those out of the question with regular expressions.
+- **The limits:** 6 seconds, one try, 10 questions a visit, 200 a day, a minute's pause for everybody after a "too many requests". The
+  day's count is in memory, so a restart sets it to zero; Google's own limit still holds. With no card on the Google account there is nothing to bill.
+- **Who it is for.** Google's terms let the free service be offered only to adults, and not to visitors in the EEA, Switzerland or the
+  UK. The browser's time zone stands in for the country: in a European one, or an unknown one, the reader stays off.
+- **Privacy.** On the free service Google may use questions to improve its products, so the page asks people not to type personal
+  information. Nothing else is sent: no address, no session, no earlier question.
+- **How good is it?** Run `GEMINI_API_KEY=... uv run python tests/dashboard/ai_live.py`. It asks the questions the rules can't read, sorts the
+  replies into right, refused and wrong, and carries on the next day if it meets the daily limit.
 
 ## What went wrong, and the fixes
 
@@ -453,8 +477,11 @@ Cache the inputs once with
 ### Hosting the public dashboard
 
 On Streamlit Community Cloud: repository `ayushnair2/Gridiron-Warehouse`, branch `main`,
-main file `dashboard/public_app.py`, Python 3.13 under Advanced settings, and no
-secrets. Community Cloud uses `dashboard/requirements.txt` because it sits next to the
+main file `dashboard/public_app.py`, Python 3.13 under Advanced settings. It runs with no
+secrets. To switch on the [AI reader](#the-ai-reader), make a key at
+[aistudio.google.com/apikey](https://aistudio.google.com/apikey) in a project without billing, open the app's **Settings → Secrets**, add
+the line `GEMINI_API_KEY = "..."`, save, and reboot the app. Locally, set it as an environment variable, or in
+`.streamlit/secrets.toml`, which git ignores. Remove the line to switch it off. Community Cloud uses `dashboard/requirements.txt` because it sits next to the
 entrypoint. The app downloads the startup files once per server process, the rest as
 pages need them, and checks for a new release every hour; Community Cloud puts an app to
 sleep after 12 hours without visitors.
