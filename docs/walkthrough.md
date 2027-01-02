@@ -30,7 +30,7 @@ needs no password and costs nothing to host.
 Snowflake, a cloud database, until December 2026. [Section 4](#4-the-move-from-snowflake-to-duckdb) says why it
 moved and how that was checked.
 
-**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 21 pages. A full run takes about seven minutes
+**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 22 pages. A full run takes about seven minutes
 on GitHub's free machine, publishing included.
 
 ## 2. Follow one number from nflverse to a page
@@ -89,7 +89,7 @@ what *idempotent* means.
 a free machine once a week. `airflow dags test` runs the whole thing once, with no server to keep
 alive. Say this plainly in an interview: it isn't a running Airflow scheduler.
 
-**Why does the public site read files and not a database?** There is no secret on a public host and no cost per
+**Why does the public site read files and not a database?** There is no database login on a public host and no cost per
 visitor, and a failed run changes nothing: the site keeps last week's files. The cost is that data is as old as the
 last weekly run, which suits weekly football.
 
@@ -121,6 +121,55 @@ null in staging and print as a dash.
 **Why count return touchdowns from the plays?** Punters and returners come from nflverse's player stats, but those
 only have "special-teams touchdowns", which mix in blocked kicks and fumbles. So `fct_returner_game` counts them from the
 plays, and a test checks that each punt returned for a touchdown is also charged to a punter.
+
+**Why is passer rating computed from totals?** Averaging two games' ratings counts a 15-attempt game as much as a
+40-attempt one. So the five totals (attempts, completions, yards, touchdowns, interceptions) are added up first and the NFL's formula is
+applied once. Each of its four parts is held between 0 and 2.375, which is why the best possible is 158.3: four
+parts at 2.375, divided by 6, times 100. It is one function in `metrics.py`, used by the season tables and the Stat Finder.
+
+**The AI reader is built but switched off.** The live site has no key and answers by rules alone, and the reader has only been tested with
+made-up replies. Google's free terms don't suit a public site anyone can open. Say that first if you are asked about it.
+
+**Why do rules read a question first and an AI model only second?** The rules are free, instant and always give the same
+answer, and each refusal says why. What they lack is vocabulary: "who piled up the most passing yardage" isn't in
+their word lists. A model is good at exactly that. So it does one job, turning words into a form.
+
+**How can an AI model be on a stats site without making numbers up?** It never gets the chance (`dashboard/ai.py` asks, `dashboard/aicheck.py` checks):
+
+1. It gets the question and a form: position, stat, seasons, limits, team. Each field is a choice from a closed list, except a
+   player's name and the numbers.
+2. Plain code holds the form to the question with one rule: **every word has to be accounted for.** It takes the
+   question apart one kind of phrase at a time (player, playoffs, team, seasons, numbers, position) and compares each with the form.
+   Every word left over must name a stat the form uses, or be on a list of words that change nothing ("who", "piled up").
+   "At home" and "rookie" are on no list, so a form that lost them is refused and the page names the word.
+3. What passes becomes a `finder.Query`, the same object a Stat Finder link makes, and `finder.py` works out the answer.
+4. Nothing the model wrote is shown. Even "this needs salary data" is a choice from a list, and the sentence is ours.
+
+So the worst a wrong reply can do is ask a different valid question, and the page shows what was asked. That is also the
+defence against *prompt injection*, where a question tells the model to misbehave: there is no field for misbehaviour to come out of.
+
+**What is the price of that rule?** It refuses questions the model understood, when they use a word nobody listed. That is the
+right way round: a refusal costs the visitor a rewording, a wrong answer costs them the truth.
+
+**What can't it catch?** A choice the question leaves open: career or best season, all touchdowns or only rushing ones. Code can't say
+which was meant, so "Read as" shows the choice and the Stat Finder link changes it.
+
+**How was it tested?** The first version looked for particular mistakes, and passed my own tests. Then a reviewer that hadn't
+written it got wrong answers through it with 30 questions, such as "most passing yardage at home". That is why it was rewritten around one rule, and
+those questions are tests now.
+
+**What happens when Google is slow, down or over its limit?** The visitor gets the rules' answer and one sentence. There is a
+six-second limit, one try, 10 questions a visit, 200 a day for the whole site, and a question already read is remembered for everybody.
+
+**Why did a third of the players have no page?** Every table was built from stats, and a lineman has none. Of 16,605 people on a
+roster since 1999, 5,282 had no page, 1,588 of them linemen. So two tables start from the rosters instead:
+`fct_roster_season` (a player's season: teams, status, games, snaps) and `dim_roster_player` (who they are and where they
+were drafted). Snap counts start in 2012, so earlier games are null and the page says "not recorded". Nobody gets a grade, because
+no source here has one.
+
+**How did search learn 5,000 names without changing old answers?** More names mean more shared names: with them all in one list,
+"Josh Allen" could mean a centre. So the roster names are a second list, asked only when the first finds nobody. Old and new code were
+run on 3,471 questions over the same data, and every old answer stayed. That test caught a real mistake in the first version.
 
 ## 4. The move from Snowflake to DuckDB
 
@@ -367,7 +416,7 @@ Say these before the interviewer finds them.
 11. **How does it notice a season is missing?** Before each run it compares the seasons each table should have
     with those it has, and loads the gaps. An empty warehouse is just one with every season missing.
 12. **How do you handle credentials?** The pipeline needs none now, which is the safest answer. On Snowflake it used a key pair,
-    never a password, held outside the repo and in GitHub's secrets. Those secrets are deleted. The public site never had any.
+    never a password, held outside the repo and in GitHub's secrets. Those secrets are deleted. The public site never had a database key; the one secret it can hold now is the optional key for Search's AI reader.
 13. **What does it cost?** Nothing. The repository is public, so GitHub's machine and storage are free, and so is the host.
     On Snowflake it was the smallest warehouse for a few minutes a week.
 14. **How would it scale to 100 times the data?** First, load only changed seasons again instead of rebuilding, and make the
@@ -381,7 +430,7 @@ Say these before the interviewer finds them.
     one of them. An inner join would drop almost everyone.
 17. **Why are your staging models views and your marts tables?** Views cost nothing to store and are always current. Marts are read many
     times, so they are computed once.
-18. **What do your 139 dbt tests check?** Unique keys, no nulls, valid links between tables, ranges, and 18 custom ones that
+18. **What do your 153 dbt tests check?** Unique keys, no nulls, valid links between tables, ranges, and 19 custom ones that
     compare totals with official stats, final scores or each other.
 19. **How do you average a rate over a season?** Never by averaging the games' rates. Divide the season's total by the season's
     total, or a two-throw game counts as much as a fifty-throw one.
@@ -425,6 +474,16 @@ Say these before the interviewer finds them.
 30. **How do you publish new data without breaking a visitor's page?** Files are named by their content, uploaded first, and the list
     that points to them is switched last. The app checks every file against its hash and keeps the old set if one
     doesn't match.
+
+**Search and AI**
+
+- **Where does the AI sit, and what can it get wrong?** It reads a question the rules can't and fills in a search form. Plain code checks
+  the form against the question, and `finder.py` does the arithmetic. It can pick the wrong stat or level, which the page
+  shows; it can't invent a number.
+- **How do you test something that calls a model?** Two ways. CI feeds in made-up replies, right ones and wrong ones, to test the
+  checks. A script run by hand with a key asks the real model the questions the rules can't read and counts right, refused and wrong.
+- **What about prompt injection?** Assume it works. The model's text is never shown and its form holds only listed choices, so the best an
+  attacker can get is an ordinary search.
 
 **The move to DuckDB**
 

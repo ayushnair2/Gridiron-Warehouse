@@ -5,15 +5,18 @@ and out of a URL, runs over the all-seasons tables, and describes itself in word
 and a graphic made from it can't show different numbers or leave out a filter.
 
 Season and career figures are sums of the games that match the season range, season type and
-team; a rate is a total over a total. Nothing is evaluated from the URL: stats, positions and
+team; a rate is a total over a total, and passer rating a formula on five of them. Nothing is evaluated from the URL: stats, positions and
 teams are looked up in closed lists and anything else is dropped. Pure pandas.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlencode
 
 import pandas as pd
+
+import metrics
 
 FIRST_SEASON = 1999
 LEVELS = {"game": "Single games", "season": "Seasons", "career": "Careers since 1999"}
@@ -29,6 +32,7 @@ class Stat:
     fmt: str
     column: str | None = None        # summed over games
     over: tuple[str, str, float] | None = None  # (numerator, denominator, scale) for a rate
+    formula: tuple[Callable, tuple[str, ...]] | None = None  # or (function, its totals, the volume first)
     floor: dict | None = None        # least volume for a rate, by level: {"game": 10, ...}
     better: int = 1                  # -1 when lower is better, 0 when neither
     peak: bool = False               # a season's value is its best game, not its sum
@@ -36,7 +40,27 @@ class Stat:
 
     @property
     def is_rate(self) -> bool:
-        return self.over is not None
+        return bool(self.over or self.formula)
+
+    @property
+    def inputs(self) -> tuple[str, ...]:
+        """The columns added up over games to get this stat."""
+        return (self.column,) if self.column else self.formula[1] if self.formula else self.over[:2]
+
+    @property
+    def volume(self) -> str:
+        """The total a rate's floor is measured in."""
+        return self.formula[1][0] if self.formula else self.over[1]
+
+    def value(self, totals: pd.DataFrame) -> pd.Series:
+        if self.column:
+            return totals[self.column]
+        if self.formula:
+            fn, cols = self.formula
+            return fn(*(totals[c].astype("float64") for c in cols))
+        num, den, scale = self.over
+        bottom = totals[den].astype("float64")
+        return scale * totals[num].astype("float64") / bottom.where(bottom > 0)
 
 
 def _count(key, label, column=None, fmt=",.0f", **kw):
@@ -57,6 +81,8 @@ OFFENCE = _stats(
     _count("interceptions", "Interceptions thrown", better=-1), _count("sacks", "Sacks taken", better=-1),
     _rate("completion_pct", "Completion %", "completions", "attempts", ".1f", (15, 200, 1500), 100),
     _rate("yards_per_attempt", "Yards per attempt", "passing_yards", "attempts", ".2f", (15, 200, 1500)),
+    Stat("passer_rating", "Passer rating", ".1f", formula=(metrics.passer_rating, metrics.PASSER_RATING),
+         floor=dict(zip(LEVELS, (15, 200, 1500)))),
     _count("rushing_yards", "Rush yards"), _count("rushing_tds", "Rush TDs"), _count("carries", "Carries"),
     _rate("yards_per_carry", "Yards per carry", "rushing_yards", "carries", ".2f", (10, 100, 750)),
     _count("receiving_yards", "Receiving yards"), _count("receiving_tds", "Receiving TDs"),
@@ -135,7 +161,7 @@ _DL, _LB = ("DE", "DT", "NT", "DL"), ("LB", "ILB", "OLB", "MLB")
 _DB = ("CB", "S", "SS", "FS", "SAF", "DB")
 WHO = {w.key: w for w in [
     Who("QB", "Quarterbacks", "QB", "offence", ("QB",), OFFENCE,
-        ("passing_yards", "passing_tds", "interceptions", "completion_pct", "rushing_yards", "epa"), "passing_yards"),
+        ("passing_yards", "passing_tds", "interceptions", "completion_pct", "passer_rating", "rushing_yards", "epa"), "passing_yards"),
     Who("RB", "Running backs", "RB", "offence", ("RB", "FB"), OFFENCE,
         ("rushing_yards", "rushing_tds", "carries", "yards_per_carry", "receiving_yards", "epa"), "rushing_yards"),
     Who("WR", "Wide receivers", "WR", "offence", ("WR",), OFFENCE,
@@ -278,7 +304,7 @@ _INPUT_LABELS = {"attempts": "attempts", "carries": "carries", "receptions": "ca
 def _needs(stats: list[Stat]) -> list[str]:
     cols = []
     for s in stats:
-        cols += [s.column] if s.column else list(s.over[:2])
+        cols += s.inputs
     return list(dict.fromkeys(cols))
 
 
@@ -393,20 +419,16 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None, codes: dict[tup
                     out.loc[hit, s.column] = float("nan")
 
     for s in stats:
-        if s.is_rate:
-            num, den, scale = s.over
-            bottom = out[den].astype("float64")
-            out[s.key] = scale * out[num].astype("float64") / bottom.where(bottom > 0)
-        elif s.key != s.column:
-            out[s.key] = out[s.column]
+        if s.key != s.column:
+            out[s.key] = s.value(out)
 
     ok = pd.Series(True, index=out.index)
     minimum = []
     for s in decisive:
         if s.is_rate:
             least = floor(s, q)
-            ok &= out[s.over[1]] >= least
-            minimum.append(f"{least:,} {_INPUT_LABELS[s.over[1]]}")
+            ok &= out[s.volume] >= least
+            minimum.append(f"{least:,} {_INPUT_LABELS[s.volume]}")
     for key, op, v in q.filters:
         ok &= OPS[op][1](out[key], v)
     sort = stats[0]
@@ -463,7 +485,7 @@ def filter_text(q: Query) -> list[str]:
     for key, op, v in q.filters:
         s = q.subject.stats[key]
         n = format(v, ",.0f") if v == int(v) else f"{v:g}"
-        if s.peak:
+        if s.peak or s.formula:
             out.append(f"a {_lower_label(s)} of {n} or {'more' if op == 'gte' else 'less'}")
         elif op == "lte" and v == 0 and not s.is_rate:
             out.append(f"no {_lower_label(s)}")

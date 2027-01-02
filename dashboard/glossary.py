@@ -26,6 +26,8 @@ TERMS = {
     "air_yards": "Air yards: how far past the line of scrimmage the ball travelled in the air. Recorded since 2006.",
     "depth": "Depth of target: how far downfield this player's targets were thrown, on average.",
     "ya": "Yards per attempt: passing yards divided by pass attempts.",
+    "passer_rating": "Passer rating: the NFL's own score for passing, from completions, yards, touchdowns and interceptions per attempt. "
+                     "It runs from 0 to 158.3, and about 90 is average today. Runs and sacks don't count. It isn't ESPN's QBR.",
     "sack_rate": "Sack %: how often a dropback ended in a sack. Lower is better.",
     "int_rate": "INT %: how often a pass was intercepted. Lower is better.",
     "wp": "Win probability: how often teams in this situation (score, time, field position) went on to win. "
@@ -111,6 +113,7 @@ ALIASES = {
     "target_share": ["tgt share", "target share"],
     "air_yards": ["air share", "air-yards share", "air yards"],
     "depth": ["depth", "depth of target"],
+    "passer_rating": ["passer rating", "rating", "rtg"],
     "ya": ["y/a", "yards / attempt"],
     "sack_rate": ["sack %"],
     "int_rate": ["int %"],

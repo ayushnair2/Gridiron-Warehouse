@@ -16,19 +16,19 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from fake_extras import extras
+from fake_extras import RUSHER, extras
 
 APP = str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py")
 PAGES = ["views/home.py", "views/search.py", "views/teams.py", "views/player.py", "views/compare.py",
          "views/explorer.py", "views/games.py", "views/qb.py", "views/awards.py", "views/projections.py",
          "views/methods.py", "views/finder.py", "views/records.py", "views/defenders.py", "views/kickers.py",
-         "views/punters.py", "views/returners.py", "views/season.py", "views/matchup.py", "views/draft.py", "views/studio.py"]
+         "views/punters.py", "views/returners.py", "views/season.py", "views/matchup.py", "views/draft.py", "views/studio.py", "views/roster.py"]
 TEAM_CODES = ["BUF", "KC", "NYG", "GB", "BAL", "LAC", "NYJ", "DAL"]
 REPO = "https://github.com/ayushnair2/Gridiron-Warehouse"
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
                      "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes", "finder", "finderui", "defence", "specialists",
-                     "seasonhub", "studio", "studio.model", "studio.sources", "studio.templates", "studio.draw"]
+                     "seasonhub", "rosters", "ai", "aicheck", "studio", "studio.model", "studio.sources", "studio.templates", "studio.draw"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",
@@ -305,7 +305,7 @@ def _fake_db(predictions_exist: bool, predictions_error: str | None = None,
                      "game_plays", "passing_zones", "receiver_usage", "similar_seasons", "all_player_games",
                      "defender_games", "kicker_games", "defender_seasons", "kicker_seasons", "team_seasons",
                      "punter_games", "returner_games", "punter_seasons", "returner_seasons",
-                     "award_winners", "draft_picks", "upcoming_games", "injuries"]:
+                     "award_winners", "draft_picks", "upcoming_games", "injuries", "roster_players", "roster_seasons"]:
             data[name] = data[name].iloc[0:0]
 
     class Cursor:
@@ -608,6 +608,28 @@ def test_freshness_is_converted_to_utc(run_app, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "_warehouse", lambda: {**real(), "last_updated": pacific})
     at = run_app("views/home.py")
     assert "Data updated 24 Dec 2026, 03:06 UTC" in _footer(at)
+
+
+def test_home_lists_the_sack_and_interception_leaders(run_app):
+    at = run_app("views/home.py")
+    sacks, picks = _pane(at, "Sacks"), _pane(at, "Interceptions")
+    assert "2026, top 5 # Player Team G Total 1 DT Player 4 NYG 14 17.5 2 Max Rusher BUF 14 14.0 2 DT Player 3" in sacks
+    assert sacks.endswith("5 DT Player 1 NYG 14 7.0"), "five places and no more"
+    assert picks.endswith("1 Lee Corner KC 14 2"), "nobody without an interception is listed"
+    html = _html(at)
+    assert f"defenders?player={RUSHER}&amp;season=2026" in html
+    assert "src=defenders&amp;group=ALL&amp;season=2026&amp;by=sacks" in html
+
+
+def test_home_says_how_many_more_are_level_with_the_last_place(run_app, monkeypatch):
+    real = _warehouse
+
+    def level():
+        data = real()
+        d = data["defender_seasons"]
+        return {**data, "defender_seasons": d.assign(INTERCEPTIONS=(d["SEASON"] == 2026).astype(int))}
+    monkeypatch.setattr(sys.modules[__name__], "_warehouse", level)
+    assert "2026, top 5 · 12 more on 1" in _pane(run_app("views/home.py"), "Interceptions")
 
 
 def test_home_search_box_is_there(run_app):

@@ -399,7 +399,7 @@ PAGES_AT_ONCE = threading.BoundedSemaphore(3)
 ONE_AT_A_TIME = threading.Lock()
 
 
-@st.cache_resource(ttl=TTL, max_entries=6, show_spinner=False)
+@st.cache_resource(ttl=TTL, max_entries=8, show_spinner=False)
 def _all_seasons(name: str, version: str) -> pd.DataFrame:
     df = _load_all_seasons(name)
     give_back_memory()
@@ -429,6 +429,20 @@ def defender_seasons() -> pd.DataFrame:
     return _optional("defender_seasons")
 
 
+@st.cache_resource(ttl=TTL, max_entries=2, show_spinner=False)
+def _defenders_of(season: int, version: str) -> pd.DataFrame:
+    if SOURCE == "snapshot":
+        d = _from_snapshot("defender_seasons", "defender_seasons", ("SEASON", season))[0]
+        return pd.DataFrame() if d is None else _lower(d)
+    d = defender_seasons()
+    return d if d.empty else d[d["season"] == season]
+
+
+def defenders_of(season: int) -> pd.DataFrame:
+    """One season of defender_seasons(). Home needs two short lists from it, not every season in memory."""
+    return _shared(_defenders_of(season, data_version()))
+
+
 def kicker_seasons() -> pd.DataFrame:
     return _optional("kicker_seasons")
 
@@ -441,10 +455,22 @@ def returner_seasons() -> pd.DataFrame:
     return _optional("returner_seasons")
 
 
+def roster_players() -> pd.DataFrame:
+    """Everyone on a roster since 1999, a row each: who they are and where they were drafted. Empty if
+    the snapshot being served predates it. position_group is called group, as in season_table()."""
+    return _shared(_all_seasons("roster_players", data_version())).rename(columns={"position_group": "group"})
+
+
+def roster_seasons() -> pd.DataFrame:
+    """A row per player and season on a roster: teams, status, games and snaps. Empty if the snapshot
+    being served predates it."""
+    return _shared(_all_seasons("roster_seasons", data_version())).rename(columns={"position_group": "group"})
+
+
 def ids_by_page() -> dict[str, set]:
     """Each player page's address -> the ids it has, for seasonhub.player_page()."""
     frames = {"player": season_table(), "defenders": defender_seasons(), "kickers": kicker_seasons(),
-              "punters": punter_seasons(), "returners": returner_seasons()}
+              "punters": punter_seasons(), "returners": returner_seasons(), "roster": roster_players()}
     return {page: set(d["player_id"]) if len(d) else set() for page, d in frames.items()}
 
 

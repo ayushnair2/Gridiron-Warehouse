@@ -1,7 +1,8 @@
 """Entry point for the public deployment: app.py reading the weekly snapshot.
 
 Pins the data source before anything imports warehouse.py, so the hosted app never
-opens a database and needs no secrets or settings of its own.
+opens a database and needs no settings of its own. One secret is optional: a Gemini key for
+Search's AI reader (ai.py), without which Search runs on its rules alone.
 """
 
 import os

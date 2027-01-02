@@ -123,8 +123,8 @@ models:
       One row per player and season from the season roster: position, team and
       jersey number, with old roster team codes mapped to the facts' codes. A player
       who changed teams keeps the row from the latest roster week; 1999-2001 rosters
-      have no week, so for the ~50 multi-team players a season there, the team is
-      the first alphabetically.
+      have no week, so for the ~50 multi-team players a season there, it is the row
+      whose status doesn't say the player left (TRD, TRC, TRT).
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -136,6 +136,77 @@ models:
         tests:
           - not_null
       - name: team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_team')
+                field: team
+
+  - name: fct_roster_season
+    description: >
+      One row per player and season on a roster since 1999, practice squads included: teams,
+      position, number, last status, and the games and snaps played. Games and snaps are
+      regular season, from Pro Football Reference's snap counts; they are null before 2012,
+      when nothing loaded here records them, and 0 from then on for a player who never
+      took the field. position names the lineman (T, G, C) or specialist (K, P, LS) where the
+      roster only says OL or SPEC. teams is in the order the player left them; from 2016 a
+      roster names one team a season, so an earlier one the player never played for is missing.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - player_id
+              - season
+    columns:
+      - name: player_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_roster_player')
+                field: player_id
+      - name: last_team
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_team')
+                field: team
+      - name: position_group
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P', 'LS', 'Other']
+      - name: games
+        description: Games with at least one snap, special teams included.
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 18
+
+  - name: dim_roster_player
+    description: >
+      One row per player ever on a roster since 1999: latest position and team, size, college,
+      birth date and draft. draft_status is null when the sources can't tell an undrafted player
+      from a missing record. career_games and seasons_started (seasons as the main starter at a
+      position) are Pro Football Reference's and exist for drafted players only.
+    columns:
+      - name: player_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_player')
+                field: player_id
+      - name: draft_status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Drafted', 'Undrafted']
+      - name: last_team
         tests:
           - not_null
           - relationships:
