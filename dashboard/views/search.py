@@ -3,9 +3,10 @@
 The answer sentence is the page's focal point: how the question was read sits just above
 it, the numbers and links to the matching page below. The question travels in the URL
 (?q=...), so an answer can be shared. Parsing and answering live in search.py; nothing
-here builds SQL.
+here builds SQL. With a Gemini key set, ai.py gets a try at what the rules couldn't read.
 """
 
+import os
 import re
 from dataclasses import replace
 from html import escape
@@ -15,6 +16,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import ai
 import awardnotes
 import components as ui
 import defence
@@ -69,9 +71,27 @@ if games.empty or seasons.empty:
 
 ctx = search_context(warehouse.data_version(), warehouse)
 
+
+def gemini_key() -> str:
+    """From the environment or Streamlit's secrets. Without one the page is the rules alone."""
+    try:
+        return (os.environ.get(ai.KEY) or str(st.secrets.get(ai.KEY, ""))).strip()
+    except FileNotFoundError:  # no secrets file
+        return ""
+
+
+@st.cache_resource(show_spinner=False)
+def ai_reader(_key: str) -> ai.Reader:
+    return ai.Reader(_key)
+
+
+reader = ai_reader(key) if (key := gemini_key()) and ai.allowed(st.context.timezone) else None
+
 with ui.controls():
     q = st.text_input("Question", value=st.query_params.get("q", ""), max_chars=search.MAX_LEN,
                       placeholder="most sacks 2021 / Chiefs draft", icon=":material/chevron_right:", key="search_q")
+    if reader:
+        st.caption(ai.PRIVACY)
 if q != st.query_params.get("q", ""):  # rewriting the same question would add a step to the back button
     st.query_params["q"] = q
 with top:
@@ -80,8 +100,9 @@ with top:
     else:
         ui.page("Search", "Ask about a player, a team, a season or a game in plain words. Each answer says how the "
                 "question was read, so you can check it understood you.",
-                "Regular season unless you ask about games · fixed rules, not a chatbot: if it can't read a question, "
-                "it says so")
+                "Regular season unless you ask about games · "
+                + ("fixed rules first, then an AI model to read what they can't · either way the numbers come from this site's data"
+                   if reader else "fixed rules, not a chatbot: if it can't read a question, it says so"))
 
 
 def anchor(href: str, text: str) -> str:
@@ -117,22 +138,38 @@ if not q.strip():
             "only one player fits; otherwise you get a list to choose from.")
     st.stop()
 
-a = search.parse(q, ctx)
+a, ai_note = search.parse(q, ctx), ""
+if reader and ai.wanted(q, a):
+    # other visitors' pages needn't wait while this one waits for Google
+    warehouse.PAGES_AT_ONCE.release()
+    try:
+        with st.spinner("Reading the question…"):
+            a, ai_note = ai.answer(q, a, ctx, reader, st.session_state)
+    finally:
+        warehouse.PAGES_AT_ONCE.acquire()
 
 # how the question was read, always shown, then the answer
 if a.interpretation:
     read = "Read as: " + " · ".join(escape(x) for x in a.interpretation)
 else:
     read = "Not a question this page can answer"
+if a.read_by_ai:
+    read = f"Read by AI · {read}"
 # a score or a record stays on one line
 headline = re.sub(r"(?<=\d)–(?=\d)", "\u2060–\u2060", a.headline)
 st.markdown(f'<div class="gw-kicker">{read}</div><div class="gw-answer">{escape(headline)}</div>', unsafe_allow_html=True)
+if ai_note:
+    ui.note(ai_note)
+if a.read_by_ai and a.query:
+    st.markdown('<div class="gw-note">An AI model (Google Gemini) turned the question into this search and wrote none of the numbers. Not what you meant? '
+                + anchor(ui.link("stat-finder", **a.query.params()), "Correct it in the Stat Finder") + "</div>", unsafe_allow_html=True)
 
 if a.links.get("award") in awardnotes.DEFENCE_NAMES and (beaten := awardnotes.sack_note(warehouse.latest_snapshot("AWARD_BACKTEST"), a.links["award"])):
     ui.note(beaten)
 
 if drawable(a):
-    ui.graphic_link(ui.graphic("search", q=q))
+    # the Studio reads questions by the rules alone, so an AI reading goes there as the search it became
+    ui.graphic_link(ui.graphic("finder", **a.query.params()) if a.read_by_ai else ui.graphic("search", q=q))
 
 if a.readings:
     st.markdown(f'<div class="gw-note">{"Pick one" if a.kind == "ambiguous" else "Ask instead"}: '

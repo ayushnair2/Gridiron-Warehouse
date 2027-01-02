@@ -33,6 +33,16 @@ def _div(a: pd.Series, b: pd.Series) -> pd.Series:
     return a / b.where(b > 0)
 
 
+def passer_rating(attempts, completions, yards, tds, interceptions) -> pd.Series:
+    """The NFL's formula on totals. Each of its four parts is held between 0 and 2.375, so the best there is is 158.3."""
+    n = attempts.where(attempts > 0)
+    parts = [(completions / n - 0.3) * 5, (yards / n - 3) * 0.25, tds / n * 20, 2.375 - interceptions / n * 25]
+    return sum(p.clip(0, 2.375) for p in parts) / 6 * 100
+
+
+PASSER_RATING = ("attempts", "completions", "passing_yards", "passing_tds", "interceptions")
+
+
 @dataclass(frozen=True)
 class Metric:
     key: str
@@ -51,6 +61,7 @@ METRICS = {m.key: m for m in [
     Metric("total_epa", "Total EPA", lambda d: d["total_epa"], ".1f"),
     Metric("epa_per_play", "EPA / play", lambda d: _div(d["total_epa"], d["plays"]), "+.3f"),
     Metric("epa_per_dropback", "EPA / dropback", lambda d: _div(d["passing_epa"], d["dropbacks"]), "+.3f"),
+    Metric("passer_rating", "Passer rating", lambda d: passer_rating(*(d[c] for c in PASSER_RATING)), ".1f"),
     Metric("yards_per_attempt", "Yards / attempt", lambda d: _div(d["passing_yards"], d["attempts"]), ".2f"),
     Metric("completion_pct", "Completion %", lambda d: 100 * _div(d["completions"], d["attempts"]), ".1f"),
     Metric("td_rate", "TD %", lambda d: 100 * _div(d["passing_tds"], d["attempts"]), ".1f"),
@@ -69,7 +80,7 @@ METRICS = {m.key: m for m in [
 ]}
 
 POSITION_METRICS = {
-    "QB": ["epa_per_dropback", "yards_per_attempt", "completion_pct", "td_rate", "int_rate",
+    "QB": ["epa_per_dropback", "passer_rating", "yards_per_attempt", "completion_pct", "td_rate", "int_rate",
            "sack_rate", "pass_yds_pg", "total_epa"],
     "RB": ["rush_epa_per_carry", "yards_per_carry", "rush_yds_pg", "targets_pg", "rec_yds_pg",
            "total_tds", "total_epa"],

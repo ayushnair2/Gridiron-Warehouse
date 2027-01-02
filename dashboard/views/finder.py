@@ -37,7 +37,7 @@ EXAMPLES = [
 ROWS = (50, 100, finder.MAX_ROWS)
 MAX_VALUE = 99_999.0
 # asked of anyone but a quarterback, these match nobody
-PASSING = {"passing_yards", "passing_tds", "completions", "attempts", "interceptions", "sacks", "completion_pct", "yards_per_attempt"}
+PASSING = {"passing_yards", "passing_tds", "completions", "attempts", "interceptions", "sacks", "completion_pct", "yards_per_attempt", "passer_rating"}
 
 state = st.session_state
 info = warehouse.teams()

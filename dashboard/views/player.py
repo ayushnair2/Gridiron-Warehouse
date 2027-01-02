@@ -120,10 +120,11 @@ def games_pane():
                      for w, v, o in zip(g["wk"], g["venue"], g["opponent"])]
         g["rolling"] = g["epa"].rolling(ROLLING, min_periods=1).mean()
         g["cmp"] = [f"{c:.0f}/{d - k:.0f}" for c, d, k in zip(g["completions"], g["dropbacks"], g["sacks"])]
+        g["rating"] = metrics.passer_rating(g["dropbacks"] - g["sacks"], *(g[c] for c in metrics.PASSER_RATING[1:]))
         g["rec"] = [f"{r:.0f}/{t:.0f}" for r, t in zip(g["receptions"], g["targets"])]
         passing = [Col("cmp", "Cmp"), Col("passing_yards", "Yds" if group == "QB" else "PYds", ".0f", phone=group == "QB"),
                    Col("passing_tds", "TD" if group == "QB" else "PTD", ".0f"),
-                   Col("interceptions", "INT", ".0f"), Col("sacks", "Sk", ".0f")]
+                   Col("interceptions", "INT", ".0f"), Col("sacks", "Sk", ".0f"), *[Col("rating", "Rtg", ".1f")] * (group == "QB")]
         rushing = [Col("carries", "Car", ".0f"), Col("rushing_yards", "Rush", ".0f", phone=group == "RB"),
                    Col("rushing_tds", "RTD", ".0f")]
         receiving = [Col("rec", "Rec", phone=group in ("WR", "TE")),
@@ -183,7 +184,7 @@ career_grp = group or "RB"
 CAREER_COLS = {
     "QB": [Col("dropbacks", "DB", ",.0f"), Col("completion_pct", "Cmp %", ".1f"),
            Col("passing_yards", "Pass yds", ",.0f", phone=True), Col("passing_tds", "TD", ".0f"),
-           Col("interceptions", "INT", ".0f"), Col("yards_per_attempt", "Y/A", ".2f"),
+           Col("interceptions", "INT", ".0f"), Col("yards_per_attempt", "Y/A", ".2f"), Col("passer_rating", "Rating", ".1f"),
            Col("epa_per_dropback", "EPA/db", "+.3f"), Col("rushing_yards", "Rush", ",.0f")],
     "RB": [Col("carries", "Car", ",.0f"), Col("rushing_yards", "Rush yds", ",.0f", phone=True),
            Col("yards_per_carry", "Y/C", ".2f"), Col("rushing_tds", "Rush TD", ".0f"),

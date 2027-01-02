@@ -199,7 +199,7 @@ def test_records_name_the_holder_and_link_onwards(open_page):
     assert full in _links(at, "stat-finder") and {"src": "finder", **full} in _links(at, "studio")
     assert {"player": ALLEN, "season": "2025"} in _links(at, "player")
     # a record and its full list are the same question, for every one on the page
-    assert len(_links(at, "studio")) == len(_held(at)) == 12
+    assert len(_links(at, "studio")) == len(_held(at)) == 13
     assert [{k: v for k, v in g.items() if k != "src"} for g in _links(at, "studio")] == _links(at, "stat-finder")
 
 

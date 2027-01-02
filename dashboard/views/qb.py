@@ -5,7 +5,7 @@ import streamlit as st
 
 import components as ui
 from components import Col
-from warehouse import qb_seasons, team_games, teams
+from warehouse import qb_seasons, season_table, team_games, teams
 
 LEAD = ("Which quarterbacks help their team most each time they drop back to pass ([[EPA per dropback]])? "
         "Since 2006 it also shows what the Explorer doesn't: [[CPOE]], accuracy judged against how hard the throws were.")
@@ -46,11 +46,13 @@ if qbs.empty:
     ui.note("No qualifying passers yet.")
 else:
     q, info = ui.full_names(qbs, season).set_index("PLAYER_ID", drop=False), teams()
+    s = season_table()
+    q["RATING"] = q["PLAYER_ID"].map(s[s["season"] == season].set_index("player_id")["passer_rating"])
     ui.table(q, [Col("PLAYER_NAME", "Player", left=True, phone=True), Col("TEAM", "Team", left=True, kind="dim"),
                  Col("EPA_PER_DROPBACK", "EPA / dropback", "+.3f", kind="sign", phone=True),
                  Col("EPA_PER_DROPBACK", "", kind="div", phone=True)]
              + ([Col("CPOE", "CPOE approx.", "+.2f", kind="sign", term="cpoe")] if has_cpoe else [])
-             + [Col("COMPLETION_PCT", "Completion %", ".1f"), Col("ATTEMPTS", "Attempts", ",.0f", kind="dim"),
+             + [Col("RATING", "Passer rating", ".1f"), Col("COMPLETION_PCT", "Completion %", ".1f"), Col("ATTEMPTS", "Attempts", ",.0f", kind="dim"),
                 Col("DROPBACKS", "Dropbacks", ",.0f", kind="dim"), Col("GAMES", "G", ".0f", kind="dim")],
              rank="EPA_PER_DROPBACK", links=pd.Series({pid: ui.link("player", player=pid, season=season) for pid in q.index}),
              swatches=pd.Series({pid: ui.team_swatch(t, info) for pid, t in q["MAIN_TEAM"].items()}))

@@ -21,7 +21,7 @@ TYPES = {"REG": "Regular season", "POST": "Playoffs"}
 RECORDS = {
     "offence": [("QB", "passing_yards"), ("ANY", "rushing_yards"), ("ANY", "receiving_yards"),
                 ("QB", "passing_tds"), ("ANY", "rushing_tds"), ("ANY", "receiving_tds"),
-                ("QB", "completion_pct"), ("ANY", "yards_per_carry"), ("ANY", "receptions"),
+                ("QB", "passer_rating"), ("QB", "completion_pct"), ("ANY", "yards_per_carry"), ("ANY", "receptions"),
                 ("QB", "epa"), ("ANY", "scrimmage_yards"), ("ANY", "scrimmage_tds")],
     "defence": [("DEF", k) for k in ("sacks", "interceptions", "tackles", "forced_fumbles", "passes_defended", "defensive_tds",
                                      "tackles_for_loss", "qb_hits", "pressures")],
