@@ -1,6 +1,6 @@
 # The dashboard
 
-The detail behind the [README](../README.md): how the app reads its data, what each of its 22 pages
+The detail behind the [README](../README.md): how the app reads its data, what each of its 23 pages
 does, and the rules they all follow.
 
 ## How it runs
@@ -20,7 +20,7 @@ projections are model estimates.
 
 ## The pages
 
-Twenty-two pages in one design, a dense analytics terminal: black, monospaced, ruled panes, one
+Twenty-three pages in one design, a dense analytics terminal: black, monospaced, ruled panes, one
 focal point a page. [dashboard/theme.py](../dashboard/theme.py) and
 [dashboard/components.py](../dashboard/components.py) hold all of it, so pages don't style
 themselves, and a test keeps it that way. Terms with a dotted underline define themselves on
@@ -70,6 +70,11 @@ weight.
   stat counts: blockers, long snappers, backups. A profile has the teams and status by season, draft, size, college, and
   regular-season games and snaps from 2012 on. Starts are Pro Football Reference's seasons as main starter, for drafted players.
   Whatever a source lacks says "not recorded". Search opens it for a name that has no stats anywhere.
+- **Where They Rank:** pick a player, and every suitable stat is checked for the ones they stand out in: the lead, the top 3, 5 or 10, the top
+  10% or 25%. Compared with the position, a wider group or everyone; over this season, any seasons, two dates, the last few
+  games or since 1999; or weaknesses instead. Each row gives the rank, how many were ranked, who leads and the minimum, opens the same
+  list in the Stat Finder where there is one, and makes a graphic. When nothing fits it says so, shows the three closest and offers
+  other questions that were checked first. [The rules](engineering.md#where-they-rank).
 - **Season:** any season's standings in that season's divisions, playoffs, leaders and award
   winners. The order comes from the NFL's tiebreakers ([dashboard/seeding.py](../dashboard/seeding.py)),
   which give the real playoff field and the right home team in all 282 conference playoff games

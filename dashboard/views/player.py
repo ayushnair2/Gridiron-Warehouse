@@ -92,6 +92,8 @@ if group and not ref.empty:
             + ("" if row["qualified"] else " This player is below that bar, so no ranks are shown.")
             + " Games are the ones with a dropback, carry or target.")
 
+ui.ranks_note(pid, row["player_name"])
+
 log = game_log(pid, season)
 
 

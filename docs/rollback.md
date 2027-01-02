@@ -36,9 +36,11 @@ git push origin main
 Streamlit redeploys within a couple of minutes. To merge the branch again later, revert the
 revert first, or git will treat its commits as already merged.
 
-After a push, "Updated app!" in the app's log does not mean it restarted: the old process can keep
-serving old modules. If the site still shows old code, reboot it from **Manage app** and confirm a new
-"Starting up repository" line in the log.
+**A merge that changes shared dashboard modules** (`dashboard/*.py`, not only `views/`) **can break the live site until it
+is rebooted.** Streamlit pulls the new files but keeps the old process, so new pages call old modules still in memory: on
+2 January 2027, 17 of 22 pages failed that way for about an hour. Reboot straight after the push, from **Manage app**. Then
+confirm both a new "Uvicorn server started" line in the log and a new export time in the site's footer, if the data has
+changed since the last start. "Updated app!" in the log does not mean it restarted.
 
 ## Data
 

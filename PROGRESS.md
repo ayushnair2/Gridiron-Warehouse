@@ -1093,7 +1093,7 @@ jobs and can't be cancelled; it is harmless.)
 - **Rollback:** the release from before the run is in ~/Desktop/gridiron-backup/release-2027-01-01/snapshot; steps in docs/rollback.md.
 - **Next step:** none agreed.
 
-## AI search, passer rating and every player, 2027-01-02 (feature/next, not merged)
+## AI search, passer rating and every player, merged to main 2027-01-02
 
 - **Passer rating:** the NFL formula on totals, for games, seasons and careers, in Search, Stat Finder, Records, Studio, QB Efficiency, player
   pages and the glossary. nflverse's official passing lines and ours agree in all but 2 of 18,279 passer-games. Of the 35 perfect games
@@ -1118,4 +1118,26 @@ jobs and can't be cancelled; it is harmless.)
 - **Decided by Ayush, 2027-01-02:** the live site gets no Gemini key. AI search ships switched off; the code stays.
 - **Terms to decide on:** Google's free tier may not be offered to people in the EEA, Switzerland or the UK (the page keeps it off there, by
   time zone), nor on a site likely to be used by under-18s.
-- **Next step:** merge, run the pipeline once, check the live site.
+- **Merged** as `ce6f282` with CI green. Weekly run 53263339613: under 8 minutes, 6.0 GB peak, 193 of 193 dbt steps, 150 files, past predictions kept,
+  16,605 players and 68,228 player-seasons published.
+- **The live site broke until it was rebooted:** 17 of 22 pages failed from soon after the push (06:59 UTC) until the reboot at 07:54,
+  because new files met old modules in memory. A first reboot hadn't taken effect. docs/rollback.md now says to reboot straight after such a push.
+- **Live check after the reboot:** all 22 pages load. At 360, 390 and 1440 px the playoff passer rating, the 2012 rushing leader, Penei
+  Sewell's page, All Players, the Home leaders and a refused question are right, fit the screen and mention no AI.
+- **Rollback copy** of the release before this one: ~/Desktop/gridiron-backup/release-2027-01-02/snapshot.
+- **Next step:** none agreed.
+
+## Where They Rank, 2027-01-02 (feature/next, not merged)
+
+- **New page** (`/ranks`): pick a player and every suitable stat is checked for a lead, a top 3, 5 or 10, or a top 10% or 25%, over this season, any
+  seasons, two dates, the last N games or since 1999. Weaknesses too. Linked from every player page; Search reads "what does X lead the league in".
+- **One set of stats:** finder.py's adding-up code was split into shared functions. standout.py has the new rules, listed in docs/engineering.md.
+- **Checked:** a second calculation by an agent that hadn't seen the code agrees on 1,128 combinations of real data and 720 made-up ones.
+  It found an old fault: the Stat Finder ranked on a rounding that isn't the printed one. Fixed; 1,157 of 150,388 places moved.
+- **Reviewed** by another agent trying to get misleading claims out of it: sixteen findings, all fixed (a hang on shared names, "bottom 10" read as
+  top 10, team questions taken over, long careers called weak).
+- **Old answers:** 0 of 3,471 changed. 15 of 446 aimed at this kind of question did, all of them questions of this kind.
+- **Load and memory:** first view 1.4 s on a server just started with its files on disk, then 0.4 s. Peak 501 MB over 58 pages in a 600 MB
+  container, 477 MB before over 47.
+- **Left alone:** metrics.rank_in and seasonhub round the same old way; no wrong rank was looked for there.
+- **Next step:** none agreed. A merge changes shared dashboard modules, so reboot straight after the push.

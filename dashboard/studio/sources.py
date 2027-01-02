@@ -27,6 +27,8 @@ import passingmap
 import search
 import seasonhub as hub
 import situations
+import standout
+import standoutui as su
 import teamstats
 import theme
 from components import link, span
@@ -239,6 +241,34 @@ def _finder(a: dict, w, t: str) -> Built:
         d = rows.sort_values("season")
         c = replace(c, trend=_by_season(who, zip(d["season"], d[first.key]), first.label, first.fmt))
     return Built(c, f"stat-finder?{q.url().partition('?')[2]}", "the Stat Finder")
+
+
+def _ranks(a: dict, w, t: str) -> Built:
+    """One stat of Where They Rank: the whole ranking that a player's place comes from."""
+    _loaded(w.all_games("offence"), "The all-seasons tables")
+    latest = teamstats.current_week(w.team_games())[0]
+    ask = standout.parse(a, latest)
+    table = _pick(a, "table", standout.TABLES, "offence")
+    if not ask.player:
+        raise NoGraphic("This link doesn't name a player.")
+    window = standout.window(ask, latest)
+    found = standout.board(a.get("stat", ""), table, ask, su.load(table, window))
+    if not found:
+        raise NoGraphic("There is no ranking for that player, stat and period. Where They Rank lists the ones there are.")
+    line, d = found
+    teams, s, when = _Teams(w), line.stat, standout.when_text(ask, latest)
+    up = (s.better > 0) != line.weak
+    ranked = _ranked(d, s.key, s.fmt, up, lambda r: r["player_name"], lambda r: f"{r['team']} · {su.count_text(int(r['games']), 'games')}", lambda r: teams.color(str(r["team"])))
+    word = s.label if s.peak else f"{('Highest' if up else 'Lowest') if s.is_rate else 'Most' if up else 'Fewest'} {_lower(s.label)}"
+    title = f"{word}, {line.group.label} {when}"
+    name = d.at[ask.player, "player_name"]
+    notes = [EPA_NOTE] if "epa" in s.key else []
+    if ask.when == "last":
+        notes.append(f"Each player's own last {ask.games} games, for players with a game in {latest}.")
+    scope = (f"{line.group.label[0].upper()}{line.group.label[1:]} · {finder.TYPES[ask.season_type]} {when.partition(' in the playoffs')[0].partition(', playoffs')[0]}"
+             f" · minimum {su.least_text(line)}" + (", or as many as " + name if line.unit == "games" and up and ask.when != "last" else ""))
+    c = Content(title, f"{name} is {line.place}", scope, _updated(w), tuple(notes), s.label, **ranked, file=_file(name, s.label))
+    return Built(c, link("ranks", **ask.params()), "Where They Rank")
 
 
 def _by_season(name: str, points, label: str, fmt: str) -> Trend:
@@ -1172,6 +1202,7 @@ def search_context(version: str, _w) -> search.Context:
                                          punter_seasons=_w.punter_seasons, returner_seasons=_w.returner_seasons,
                                          award_winners=_w.award_winners, award_races=lambda: _w.latest_snapshot("AWARD_PROBABILITIES"), team_records=_w.team_seasons,
                                          upcoming_games=_w.upcoming_games, game_estimates=lambda: _w.latest_snapshot("GAME_PREDICTIONS"), draft_picks=_w.draft_picks,
+                                         ranks=lambda a: (found := su.find(a), su.headline(found)),
                                          roster_players=_w.roster_players, roster_seasons=_w.roster_seasons,
                                          find=lambda q: None if _w.all_games(q.subject.table).empty else fu.answer(q).result,
                                          team_then=_w.team_then, teams_then=_w.teams_then))
@@ -1323,7 +1354,7 @@ def _usage(x: search.Answer, w) -> Built:
 
 # source -> (its function, the template a link without one opens on)
 SOURCES = {
-    "finder": (_finder, "leaderboard"), "player": (_player, "card"), "compare": (_compare, "versus"),
+    "finder": (_finder, "leaderboard"), "ranks": (_ranks, "leaderboard"), "player": (_player, "card"), "compare": (_compare, "versus"),
     "leaders": (_leaders, "leaderboard"), "risers": (_risers, "leaderboard"), "career": (_career, "trend"),
     "similar": (_similar, "leaderboard"), "situations": (_situations, "leaderboard"), "game": (_game, "winprob"),
     "teams": (_teams, "scatter"), "awards": (_awards, "leaderboard"), "projections": (_projections, "leaderboard"),

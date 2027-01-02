@@ -30,7 +30,7 @@ account is closed; see [Two databases](#two-databases).
   every push.
 - **Regression models** (ridge and logistic, scikit-learn) project players, award races and games.
   Each is published beside a simpler rule, including where the rule wins.
-- **Streamlit** serves 22 pages from published files, with no database login on the public host.
+- **Streamlit** serves 23 pages from published files, with no database login on the public host.
 - **An optional AI reader for Search** is in the code and switched off: the live site answers by fixed rules alone. With a Gemini
   key it would turn questions the rules can't read into a search, never into a number
   ([how it works](docs/engineering.md#the-ai-reader)).
@@ -185,7 +185,7 @@ Scope, definitions and edge cases are in
   player-games since 2018, and **kicks** must fit the official final scores.
 - **"Not recorded" is never zero.** nflverse stores 0 for stats nobody counted yet. Those become
   null in staging, and pages say so.
-- **2,322 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
+- **2,399 pytest tests** run on every push, with `dbt parse`, and need no database. They delete the future
   and check that no model input changes, make the ingest fail part-way, and draw every page.
 
 The full list is in [docs/engineering.md](docs/engineering.md#tests).

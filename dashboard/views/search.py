@@ -58,7 +58,7 @@ EXAMPLES = {
 }
 KIND = {"player_season": "player", "player_seasons": "player", "career": "player", "team_rank": "teams", "team_season": "teams",
         "passing_map": "throws", "usage": "throws", "split": "situations", "award": "season", "specialists": "defence",
-        "rostered": "player", "specialist": "defence", "specialist_seasons": "defence"}
+        "rostered": "player", "ranks": "player", "specialist": "defence", "specialist_seasons": "defence"}
 
 top = st.container()  # shorter once a question is asked, so the answer sits higher
 games = team_games()
@@ -216,6 +216,8 @@ def returns() -> list[str]:
 
 def page_links() -> list[str]:
     """The full pages behind this answer."""
+    if a.kind == "ranks":
+        return [anchor(ui.link("ranks", **a.links["ranks"]), "Who leads, the minimums and a graphic, in Where They Rank")]
     if a.kind == "rostered":
         return [anchor(ui.link("roster", player=a.links["player"]), "Every season, with games and snaps")]
     out = []
@@ -364,7 +366,7 @@ elif a.kind == "award":
     cols = [replace(c, href="who_url") if c.key == "player_name" else c for c in cols]
 SECTIONS = {"leaders": ("Leaders", "names open the player"), "team_rank": ("Teams", "names open the team"),
             "specialists": ("Leaders", "names open the player"), "specialist_seasons": ("Every season", "a year opens that season"),
-            "season": ("Best records", "names open the team"), "draft": ("Picks", "names open the player"), "award": ("Every winner", "a year opens that season"),
+            "ranks": ("The ranks", "rarest first"), "season": ("Best records", "names open the team"), "draft": ("Picks", "names open the player"), "award": ("Every winner", "a year opens that season"),
             "player_seasons": ("Every season", "a year opens that season"), "compare": ("Side by side", ""),
             "passing_map": ("By zone", "beside the league's figures for the same throws"),
             "split": ("By situation", "the row you asked about is highlighted"),

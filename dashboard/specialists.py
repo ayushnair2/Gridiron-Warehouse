@@ -316,6 +316,7 @@ def _player(k: Kind, seasons: pd.DataFrame, mine: pd.DataFrame, pid: str) -> Non
         return s.label, defence.text(s, row[key]), defence.rank_text(row, s, ref, group) or sub
     ui.stat_tiles(k.tiles(row, tile))
     awards_note(pid)
+    ui.ranks_note(pid, row["player_name"])
     ui.note((f"Ranks are among the {len(ref)} qualified {names} in {season} ({rule})." if row["is_qualified"] else
              f"**Below the qualifier**, so no ranks: {k.volume(row)}.") + offence_link(pid))
     now = seasons[seasons["season"] == season]

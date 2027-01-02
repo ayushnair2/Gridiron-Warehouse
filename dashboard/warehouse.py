@@ -443,6 +443,17 @@ def defenders_of(season: int) -> pd.DataFrame:
     return _shared(_defenders_of(season, data_version()))
 
 
+def plays_defence(player_id: str) -> bool:
+    """Whether a player has ten tackles in some season, read from that player's rows alone: everybody's are 23 MB."""
+    if SOURCE == "snapshot":
+        d = _from_snapshot("defender_seasons", "defender_seasons", ("PLAYER_ID", player_id))[0]
+        d = pd.DataFrame() if d is None else _lower(d)
+    else:
+        d = defender_seasons()
+        d = d if d.empty else d[d["player_id"] == player_id]
+    return not d.empty and bool((d["tackles"] >= 10).any())
+
+
 def kicker_seasons() -> pd.DataFrame:
     return _optional("kicker_seasons")
 
