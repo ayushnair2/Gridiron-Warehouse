@@ -258,7 +258,7 @@ def _ranks(a: dict, w, t: str) -> Built:
     line, d = found
     teams, s, when = _Teams(w), line.stat, standout.when_text(ask, latest)
     up = (s.better > 0) != line.weak
-    ranked = _ranked(d, s.key, s.fmt, up, lambda r: r["player_name"], lambda r: f"{r['team']} · {int(r['games'])} games", lambda r: teams.color(str(r["team"])))
+    ranked = _ranked(d, s.key, s.fmt, up, lambda r: r["player_name"], lambda r: f"{r['team']} · {su.count_text(int(r['games']), 'games')}", lambda r: teams.color(str(r["team"])))
     word = s.label if s.peak else f"{('Highest' if up else 'Lowest') if s.is_rate else 'Most' if up else 'Fewest'} {_lower(s.label)}"
     title = f"{word}, {line.group.label} {when}"
     name = d.at[ask.player, "player_name"]

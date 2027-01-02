@@ -107,7 +107,8 @@ class Oracle:
         return 2 * n > len(listed) or (2 * n == len(listed) and listed[-1] in codes)
 
     def minimum(self, floor, a):
-        """A season's minimum scaled to the window."""
+        """A season's minimum scaled to the window. A rate is never worked out from fewer than three."""
+        lowest = 1 if floor is GAMES else 3
         if a.when == "last":
             part = a.games / 17
         else:
@@ -115,12 +116,21 @@ class Oracle:
             regular = [g for g in games if g["season_type"] == "REG"]
             if not regular:
                 years, quarter = len({g["season"] for g in games}), floor["season"] / 4
-                return max(1, round(min(quarter * years, max(floor["career"] / 10, quarter))))
+                return max(lowest, round(min(quarter * years, max(floor["career"] / 10, quarter))))
             played = defaultdict(Counter)
             for g in regular:
                 played[g["season"]].update((g["home_team"], g["away_team"]))
             part = sum(min(1, max(c.values()) / (17 if y >= 2021 else 16)) for y, c in played.items())
-        return max(floor["game"], round(min(floor["season"] * part, floor["career"])))
+        return max(lowest, floor["game"], round(min(floor["season"] * part, floor["career"])))
+
+    def over_a_season(self, a):
+        """Whether the window is longer than one season, or one year's playoffs."""
+        if a.when == "last":
+            return a.games > 17
+        games = [g for g in self.schedule if self.inside(g, a)]
+        regular = [g for g in games if g["season_type"] == "REG"]
+        whole = {"game": 0, "season": 1000, "career": 10**9}
+        return self.minimum(whole, a) > 1000 if regular else len({g["season"] for g in games}) > 1
 
     @staticmethod
     def value(s, total):
@@ -171,6 +181,8 @@ class Oracle:
             rate, fewer = bool(s.over or s.formula), (table, key) in FEWER
             if a.weak and not (rate or fewer or key == "epa"):
                 continue
+            if fewer and self.over_a_season(a):  # a career's interceptions mostly count its length
+                continue
             highest = (s.better > 0) != a.weak
             exact = {p: self.value(s, people[p]["sum"]) for p in rivals if not missing(people[p]["seasons"])}
             shown = {p: printed(v, s) for p, v in exact.items() if v is not None}
@@ -212,7 +224,16 @@ def compare(a, oracle, load):
     """(lines both sides ranked, [what differs])"""
     tables = [t for t, rows in oracle.tables.items() if any(r["player_id"] == a.player for r in rows)]
     theirs = engine_lines(a, tables, load, oracle.latest)
-    ours = {(t, k): v for t in tables for k, v in oracle.ranks(t, a).items()}
+    ours, compared = {}, False
+    for t in tables:
+        people = oracle.added_up(t, a)
+        if a.player not in people or not oracle.rivals(t, a.player, a.versus, people):
+            continue
+        # returns, kicks and punts count only for somebody with the games for it, when they have another job
+        if t in ("return", "kicking", "punting") and compared and people[a.player]["games"] < (a.games if a.when == "last" else oracle.minimum(GAMES, a)):
+            continue
+        compared = True
+        ours |= {(t, k): v for k, v in oracle.ranks(t, a).items()}
     wrong = [f"{a} {k}: only the {'engine' if k in theirs else 'check'} ranks it, {theirs.get(k) or ours[k]}" for k in sorted(theirs.keys() ^ ours.keys())]
     for k in sorted(theirs.keys() & ours.keys()):
         line, want = theirs[k], ours[k]
@@ -332,7 +353,7 @@ def test_every_rank_matches_a_second_calculation(seed):
     people = sorted({(r["player_id"], y) for rows in tables.values() for r in rows for y in [r["season"]]})
     days = {y: [str(g["gameday"]) for g in schedule if g["season"] == y] for y in SEASONS}
     wrong, seen = [], Counter()
-    for _ in range(200):
+    for _ in range(240):
         pid, year = rng.choice(people)
         a = random_ask(rng, pid, [year, *SEASONS], lambda y: rng.choice(days[y]))
         lines, bad = compare(a, oracle, load)

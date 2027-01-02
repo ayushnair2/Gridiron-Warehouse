@@ -108,7 +108,7 @@ def when_text(a: Ask, latest: int) -> str:
     day = lambda t: f"{dt.date.fromisoformat(t):%-d %B %Y}"  # noqa: E731
     text = {"now": f"in {latest}", "season": f"in {a.first}", "last": f"over the last {a.games} games", "ever": f"since {finder.FIRST_SEASON}",
             "range": f"from {a.first} to {a.last}" if a.first != a.last else f"in {a.first}",
-            "dates": f"from {day(a.start)} to {day(a.end)}" if a.start else ""}[a.when]
+            "dates": "" if not a.start else f"on {day(a.start)}" if a.start == a.end else f"from {day(a.start)} to {day(a.end)}"}[a.when]
     return text + {"REG": "", "POST": " in the playoffs", "ALL": ", playoffs included"}[a.season_type]
 
 
@@ -129,6 +129,7 @@ USE = {"attempts", "carries", "fg_att", "punt_yards"}
 # fewer of these is better, but only among players with the volume to have had them: key -> the rate whose minimum applies
 AMONG = {("offence", "interceptions"): "completion_pct", ("offence", "sacks"): "completion_pct", ("punting", "touchbacks"): "punt_avg",
          ("punting", "return_yards_allowed"): "punt_avg", ("punting", "punts_blocked"): "punt_avg"}
+FEWEST = 3  # the least a rate is ever worked out from
 REGULAR = {"game": 1, "season": 8, "career": 50}  # games before a total's rank is among regulars: half a season, scaled like a rate's minimum
 # stats that say nearly the same thing. one of each group is listed, and the others named beside it
 ALIKE = {k: name for name, keys in {
@@ -169,6 +170,11 @@ class Totals:
     window: Window = Window()
 
     @property
+    def long(self) -> bool:
+        """More than one season, where a count of bad things mostly measures how long a career was."""
+        return self.share > 1 or self.playoffs > 1
+
+    @property
     def regular(self) -> int:
         """Games before a player's totals are ranked."""
         return self.window.games or self.least(REGULAR)
@@ -176,9 +182,10 @@ class Totals:
     def least(self, floor: dict) -> int:
         """A minimum scaled to the window: the season's, times how much of a season it is, and never above a career's. A
         playoff run needs a quarter of a season and a career of them a tenth, as in the Stat Finder."""
+        lowest = 1 if floor is REGULAR else max(FEWEST, floor["game"])
         if self.playoffs:
-            return max(1, round(min(floor["season"] * 0.25 * self.playoffs, max(floor["career"] * 0.1, floor["season"] * 0.25))))
-        return max(floor["game"], round(min(floor["season"] * self.share, floor["career"])))
+            return max(1 if floor is REGULAR else FEWEST, round(min(floor["season"] * 0.25 * self.playoffs, max(floor["career"] * 0.1, floor["season"] * 0.25))))
+        return max(lowest, round(min(floor["season"] * self.share, floor["career"])))
 
 
 def _share(w: Window, schedule: pd.DataFrame) -> tuple[float, int]:
@@ -308,7 +315,7 @@ class Line:
 
     @property
     def place(self) -> str:
-        nth = f"{self.rank}{'th' if 10 <= self.rank % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(self.rank % 10, 'th')}"
+        nth = f"{self.rank:,}{'th' if 10 <= self.rank % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(self.rank % 10, 'th')}"
         if self.weak:
             nth = {"1st": "worst"}.get(nth, f"{nth} worst")
         return f"{'tied ' if self.tied > 1 else ''}{nth} of {self.of:,}"
@@ -394,6 +401,8 @@ class Found:
     checked: int = 0             # stats with a rank
     volume: list[str] = field(default_factory=list)      # labels of rates without the volume
     unrecorded: list[str] = field(default_factory=list)  # labels not recorded for the whole window
+    by_season: list[str] = field(default_factory=list)   # labels ranked only within one season
+    both_ways: bool = False      # has defensive stats that this group leaves out
     groups: list[str] = field(default_factory=list)      # who was compared with, in words
     games: int = 0               # the player's, in the window
     least_games: int = 0
@@ -417,7 +426,10 @@ def find(a: Ask, tables: list[str], load: Callable[[str, Window], Totals], lates
         seen, mine = True, t.frame.loc[a.player]
         group = group_of(a.player, table, a.versus, t)
         if group is None:
+            out.both_ways = out.both_ways or table == "defence" and bool(mine["tackles"] >= TWO_WAY)
             continue
+        if table in SPECIAL and out.groups and mine["games"] < t.regular:
+            continue  # a quarterback's one punt doesn't make a punter
         out.games, out.short = max(out.games, int(mine["games"])), max(out.short, t.short)
         out.least_games = max(out.least_games, t.regular)
         out.groups.append(group.label)
@@ -427,6 +439,9 @@ def find(a: Ask, tables: list[str], load: Callable[[str, Window], Totals], lates
                 continue
             if any(not finder.recorded(s, y) for y in seasons):
                 out.unrecorded.append(s.label)
+                continue
+            if t.long and (table, s.key) in AMONG:
+                out.by_season.append(s.label)
                 continue
             line = _line(a.player, table, s, t, group, a.weak)
             if line == "volume":
@@ -443,10 +458,10 @@ def find(a: Ask, tables: list[str], load: Callable[[str, Window], Totals], lates
     return out
 
 
-def easier(a: Ask, seasons: list[int], latest: int) -> list[Ask]:
+def easier(a: Ask, seasons: list[int], latest: int, both_ways: bool = False) -> list[Ask]:
     """Other questions to try when nothing fits: an easier standing first, then other windows. The caller checks each."""
     order = list(STANDINGS)
-    near = [replace(a, top=x) for x in order[order.index(a.top) + 1:]]
+    near = [replace(a, versus="all")] * both_ways + [replace(a, top=x) for x in order[order.index(a.top) + 1:]]
     blank = dict(first=0, last=0, games=10, start="", end="")
     windows = [replace(a, when="now", **blank)] if latest in seasons else []
     windows += [replace(a, when="season", **{**blank, "first": y, "last": y}) for y in sorted(seasons, reverse=True)[:6]]

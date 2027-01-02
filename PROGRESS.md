@@ -1126,3 +1126,18 @@ jobs and can't be cancelled; it is harmless.)
   Sewell's page, All Players, the Home leaders and a refused question are right, fit the screen and mention no AI.
 - **Rollback copy** of the release before this one: ~/Desktop/gridiron-backup/release-2027-01-02/snapshot.
 - **Next step:** none agreed.
+
+## Where They Rank, 2027-01-02 (feature/next, not merged)
+
+- **New page** (`/ranks`): pick a player and every suitable stat is checked for a lead, a top 3, 5 or 10, or a top 10% or 25%, over this season, any
+  seasons, two dates, the last N games or since 1999. Weaknesses too. Linked from every player page; Search reads "what does X lead the league in".
+- **One set of stats:** finder.py's adding-up code was split into shared functions. standout.py has the new rules, listed in docs/engineering.md.
+- **Checked:** a second calculation by an agent that hadn't seen the code agrees on 1,128 combinations of real data and 720 made-up ones.
+  It found an old fault: the Stat Finder ranked on a rounding that isn't the printed one. Fixed; 1,157 of 150,388 places moved.
+- **Reviewed** by another agent trying to get misleading claims out of it: sixteen findings, all fixed (a hang on shared names, "bottom 10" read as
+  top 10, team questions taken over, long careers called weak).
+- **Old answers:** 0 of 3,471 changed. 15 of 446 aimed at this kind of question did, all of them questions of this kind.
+- **Load and memory:** first view 1.4 s on a server just started with its files on disk, then 0.4 s. Peak 501 MB over 58 pages in a 600 MB
+  container, 477 MB before over 47.
+- **Left alone:** metrics.rank_in and seasonhub round the same old way; no wrong rank was looked for there.
+- **Next step:** none agreed. A merge changes shared dashboard modules, so reboot straight after the push.

@@ -44,12 +44,12 @@ def people() -> pd.DataFrame:
 
 
 @st.cache_resource(ttl=warehouse.TTL, max_entries=512, show_spinner=False)
-def _tables(pid: str, everyone: bool, version: str) -> dict[str, list[int]]:
+def _tables(pid: str, version: str) -> dict[str, list[int]]:
     """The tables a player has games in, with the seasons. The defenders' is four times the size of the rest together, so it is
-    opened only for someone who isn't just a passer, runner or receiver."""
+    opened for a passer, runner or receiver only if they play defence too."""
     out = {}
-    for table in ("offence", "return", "kicking", "punting", "defence"):
-        if table == "defence" and not everyone and "offence" in out and skilled:
+    for table in ("offence", "defence", "return", "kicking", "punting"):
+        if table == "defence" and "offence" in out and skilled and not warehouse.plays_defence(pid):
             continue
         g = warehouse.all_games(table)
         mine = g[g["player_id"] == pid] if len(g) else g
@@ -61,7 +61,7 @@ def _tables(pid: str, everyone: bool, version: str) -> dict[str, list[int]]:
 
 
 def tables(a: Ask) -> dict[str, list[int]]:
-    return _tables(a.player, a.versus == "all", warehouse.data_version())
+    return _tables(a.player, warehouse.data_version())
 
 
 def find(a: Ask) -> Found:
@@ -71,7 +71,7 @@ def find(a: Ask) -> Found:
     blocks = warehouse.roster_players()
     if not found.name:
         found.status = "unknown"
-    elif found.status and len(blocks) and blocks.loc[blocks["player_id"] == a.player, "group"].isin(["OL", "LS"]).any():
+    elif not found.lines and len(blocks) and blocks.loc[blocks["player_id"] == a.player, "group"].isin(["OL", "LS"]).any():
         found.status = "blocker"
     elif found.status == "absent" and a.when == "last":
         played = max(y for seasons in tables(a).values() for y in seasons)
@@ -79,11 +79,11 @@ def find(a: Ask) -> Found:
     return found
 
 
-def others(a: Ask) -> list[tuple[Ask, int]]:
+def others(a: Ask, both_ways: bool = False) -> list[tuple[Ask, int]]:
     """Other questions about the player that do have a result, each one checked, with how many stats it finds."""
     out = []
     seasons = sorted({y for years in tables(a).values() for y in years})
-    for x in standout.easier(a, seasons, latest()):
+    for x in standout.easier(a, seasons, latest(), both_ways):
         if n := len(find(x).lines):
             out.append((x, n))
             if len(out) == TRIED:
@@ -116,16 +116,19 @@ def headline(found: Found) -> str:
     if found.status == "absent":
         return f"{name} has no games with a recorded stat {when}."
     if found.status == "retired":
-        return f"{name} hasn't played this season, so there are no last {a.games} games to compare."
+        return f"{name} has no recorded stat this season, so there are no last {a.games} games to compare."
     if found.status == "few":
-        return f"{name} hasn't played {a.games} such games."
+        return f"{name} has fewer than {a.games} such games with a recorded stat."
     if found.status == "unlisted":
         return f"{name} isn't listed at a position these stats belong to {when}."
+    if not found.checked:
+        return f"{name} had too little volume {when} for any of {'those stats' if a.weak else 'these stats'} to be ranked."
     if not found.lines and found.too_few:
-        return (f"{name} played {found.games} game{'s' * (found.games != 1)} {when}. A total needs {found.least_games} to be ranked, and no rate had the volume and the standing.")
+        return (f"{name} has a recorded stat in only {found.games} game{'s' * (found.games != 1)} {when}, too few to judge: "
+                f"totals are meant for players with {found.least_games}.")
     if not found.lines:
         if a.top == "1":
-            return f"{name} {'is last of' if a.weak else 'leads'} {who_with(found)} in no stat we hold {when}."
+            return f"No stat we hold has {name} {'last' if a.weak else 'first'} of {who_with(found)} {when}, alone or level with one or two others."
         return f"No stat we hold puts {name} in the {top} of {who_with(found)} {when}."
     n = stats_text(len(found.lines))
     if a.top == "1":
@@ -150,7 +153,13 @@ def percentile_text(line: Line) -> str:
 
 
 def least_text(line: Line) -> str:
-    return f"{line.least:,} {line.unit if line.least != 1 else line.unit.removesuffix('s')}"
+    return count_text(line.least, line.unit)
+
+
+def count_text(n: int, unit: str) -> str:
+    """ "1 game", "12 attempts from 40–49"."""
+    first, *rest = unit.split()
+    return " ".join([f"{n:,}", first if n != 1 else first.removesuffix("s"), *rest])
 
 
 def question(found: Found) -> str:
@@ -164,6 +173,8 @@ def question(found: Found) -> str:
 
 def try_text(x: Ask, a: Ask) -> str:
     """What changes in another question: "top 25%", or "since 1999"."""
+    if x.versus != a.versus:
+        return "Compared with everyone, both sides of the ball"
     return standout.standing_text(x)[0].upper() + standout.standing_text(x)[1:] if x.top != a.top else window_text(x)[0].upper() + window_text(x)[1:]
 
 
@@ -175,7 +186,7 @@ def why_not(found: Found) -> str:
         "blocker": "Nobody records blocks, so there is nothing here to rank an offensive lineman or a long snapper by. Their games, snaps, teams and draft are held.",
         "never": "A player without a pass, run, catch, tackle, kick, punt or return has no stats here. Their teams, games and snaps are held.",
         "absent": f"That isn't the same as ranking low: there is nothing to rank.{played}",
-        "retired": f"“Last {a.games} games” compares players who are playing now, so only those with a game in {latest()} are in it. Somebody's last games from "
+        "retired": f"“Last {a.games} games” compares players who are playing now, so only those with a recorded stat in {latest()} are in it. Somebody's last games from "
                    f"years ago would be set against today's.{played} A season, or every season since 1999, works for anyone.",
         "few": f"Everybody here is compared on exactly {a.games} games, so players with fewer are left out.",
         "unlisted": "Most of their games in this window were at a position with no stats of this kind. “Everyone with the stat” compares them anyway.",
@@ -195,7 +206,7 @@ def fine_print(found: Found) -> list[str]:
         out.append(f"A standing has to leave out at least half the players ranked, so a top 10 needs {2 * 10} of them. Percentiles need {standout.PERCENT_FROM}.")
     out.append("**Tied** players share the better place. A tie too wide for the standing, such as 30 players level in 8th, doesn't count.")
     if a.when == "last":
-        out.append(f"**Last {a.games} games** are each player's own last {a.games} games with a recorded stat, so they don't cover the same dates. Only players with a game in "
+        out.append(f"**Last {a.games} games** are each player's own last {a.games} games with a recorded stat, so they don't cover the same dates. Only players with one in "
                    f"{latest()} are compared, and {found.short:,} of them with fewer than {a.games} such games are left out.")
         out.append("A rate also needs the season's minimum volume, scaled to that many games.")
     else:
@@ -219,6 +230,10 @@ def left_out(found: Found) -> list[str]:
     names = lambda labels: ", ".join(standout.lower(x) for x in dict.fromkeys(labels))  # noqa: E731
     if found.unrecorded:
         out.append(f"**Not recorded for the whole window**, so left out: {names(found.unrecorded)}.")
+    if found.by_season:
+        out.append(f"**Ranked only within one season:** {names(found.by_season)}. Over longer, a count of them mostly measures how long a career was.")
+    if found.both_ways:
+        out.append(f"**{found.name} plays defence too**, and is listed on offence, so those stats aren't checked against this group. “Everyone with the stat” has both.")
     if found.volume:
         out.append(f"**Too little volume to rank:** {names(found.volume)}.")
     if set(found.groups) & {finder.WHO[k].label[0].lower() + finder.WHO[k].label[1:] for k in ("QB", "RB", "WR", "TE")}:

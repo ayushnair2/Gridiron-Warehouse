@@ -36,7 +36,7 @@ EXAMPLES = {
     "finder": ("Any span of games", "single games, seasons and careers since 1999",
                ["QB games with 300+ yards and 3+ TDs since 2010", "most rushing yards since 2015", "20 sack seasons"]),
     "player": ("One player", "a season, or season by season",
-               ["Peyton Manning 2004", "Lamar Jackson EPA by season", "stats where Josh Allen is top 10 since 2023"]),
+               ["Peyton Manning 2004", "Lamar Jackson EPA by season", "Tom Brady career stats"]),
     "defence": ("Defence and special teams", "leaders, or one player",
                 ["most sacks 2021", "best kicker 2024", "best punter 2022", "Ed Reed interceptions", "most punt return yards 2007"]),
     "season": ("Seasons and awards", "champions, records, winners",

@@ -111,12 +111,35 @@ def test_dates_cut_by_the_day_and_the_minimum_shrinks_with_the_window():
     assert x.value == 300 and found.games == 3 and x.least == 1
     rate = line(ask(field(), pid=3, when="dates", start="2026-09-10", end="2026-11-05", top="25p"), "catch_pct")
     assert rate is None or rate.least == round(60 * 9 / 17)
+    assert so.when_text(so.Ask(when="dates", start="2026-09-10", end="2026-09-10"), LATEST) == "on 10 September 2026"
 
 
 def test_the_minimum_for_a_whole_season_is_the_stat_finders():
     d = pd.DataFrame(field())
     t = so.totals("offence", d, so.Window(LATEST, LATEST), schedule(field()))
     assert t.share == 1 and t.least(finder.OFFENCE["catch_pct"].floor) == 60 and t.regular == 8
+
+
+def test_somebody_who_plays_both_ways_is_told_so_and_offered_the_other_side():
+    rows = field()
+    tackles = pd.DataFrame([{**{c: 0 for s in finder.DEFENCE.values() for c in s.inputs}, "missed_tackles": 0, "tackles": 3, "interceptions": 1,
+                             **{k: r[k] for k in ("player_id", "player_name", "position", "season", "week", "season_type", "game_id", "team", "opponent", "venue")}}
+                            for r in rows if int(r["player_id"][-2:]) <= 6])
+    frames, plan = {"offence": pd.DataFrame(rows), "defence": tackles}, schedule(rows)
+    get = lambda a: so.find(a, ["offence", "defence"], lambda t, w: so.totals(t, frames[t], w, plan), LATEST, "P")  # noqa: E731
+    a = so.Ask("00-0000006")
+    assert get(a).both_ways and so.easier(a, [LATEST], LATEST, get(a).both_ways)[0].versus == "all"
+    assert any(x.table == "defence" for x in get(so.Ask("00-0000006", "25p", "all")).closest) or "everyone with a defensive stat" in get(so.Ask("00-0000006", versus="all")).groups
+
+
+def test_one_punt_does_not_make_a_punter():
+    rows = field()
+    punts = pd.DataFrame([{**{c: 1 for c in ("punts", "punt_yards", "net_yards", "punts_blocked", "inside_20", "touchbacks", "fair_catches", "return_yards_allowed", "punt_long")},
+                           **{k: r[k] for k in ("player_id", "player_name", "season", "week", "season_type", "game_id", "team", "opponent", "venue")}} for r in rows
+                          if int(r["player_id"][-2:]) != 1 or r["week"] == 1])
+    frames, plan = {"offence": pd.DataFrame(rows), "punting": punts}, schedule(rows)
+    groups = lambda pid: so.find(so.Ask(pid), ["offence", "punting"], lambda t, w: so.totals(t, frames[t], w, plan), LATEST, "P").groups  # noqa: E731
+    assert groups("00-0000001") == ["wide receivers"] and groups("00-0000002") == ["wide receivers", "punters"]
 
 
 def test_position_is_the_one_played_in_the_window():
@@ -137,6 +160,20 @@ def test_a_stat_not_recorded_all_through_is_left_out_and_named():
     both, one = get(when="range", first=2011, last=2012), get(when="season", first=2012, last=2012)
     assert "Tackles for loss" in both.unrecorded and all(x.stat.key != "tackles_for_loss" for x in both.lines)
     assert any(x.stat.key == "tackles_for_loss" for x in one.lines)
+
+
+def test_a_career_is_not_called_weak_for_being_long():
+    rows = [game(i, w, season=y, pos="QB", dropbacks=40, completions=20 + i % 5, passing_yards=200, interceptions=1 + i % 2, sacks=2)
+            for i in range(1, 25) for y in (2024, 2025, 2026) for w in range(1, 18) if y == 2026 or i < 5]
+    keys = lambda f: {x.stat.key for x in [*f.lines, *f.closest]}  # noqa: E731
+    long = ask(rows, pid=1, weak=True, when="ever", top="25p")
+    assert not keys(long) & {"interceptions", "sacks"} and "Interceptions thrown" in long.by_season
+    assert "interceptions" in {x.stat.key for x in [*ask(rows, pid=1, weak=True, top="25p").closest, *ask(rows, pid=1, weak=True, top="25p").lines]} or not ask(rows, pid=1, weak=True).by_season
+
+
+def test_a_rate_is_never_worked_out_from_one_or_two():
+    t = so.Totals(pd.DataFrame(), {}, playoffs=1, window=so.Window(2025, 2025, season_type="POST"))
+    assert t.least(finder.KICKING["fg_pct_40_49"].floor) == 3 and t.regular == 2
 
 
 # --- addresses ----------------------------------------------------------------------------
@@ -196,6 +233,17 @@ def test_an_empty_result_says_why_and_offers_only_what_works(page):
         assert "isn't the same as ranking low" not in _words(page(**params))
 
 
+def test_a_shared_name_typed_over_a_player_lists_the_choices(page):
+    at = page(player=RUSHER)
+    at.text_input(key="rk_player").set_value("e").run()
+    assert not _errors(at) and "Pick one" in _html(at) and "players match" in _html(at)
+
+
+def test_seasons_given_back_to_front_are_turned_round(page):
+    at = page(player=RUSHER, when="range", **{"from": "2026", "to": "2020"})
+    assert [s.value for s in at.selectbox if s.label in ("From", "To")] == [2020, 2026]
+
+
 def test_every_player_page_links_here(run_app, published):  # noqa: F811
     for view, pid in (("player", ALLEN), ("defenders", CORNER), ("kickers", KICKER)):
         assert f"ranks?player={pid}" in _html(run_app(f"views/{view}.py", params={"player": pid}, snapshot_from=published)), view
@@ -218,7 +266,11 @@ def asked(question):
     ("what is Lamar Jackson worst at 2024", so.Ask("LJ", weak=True, when="season", first=2024, last=2024)),
     ("which stats is Josh Allen top 5 in over his last 10 games", so.Ask("JA", "5", when="last")),
     ("where does Patrick Mahomes rank in the playoffs", so.Ask("PM", when="ever", season_type="POST")),
-    ("stats where Josh Allen is top 25% in his career", so.Ask("JA", "25p", when="ever"))])
+    ("stats where Josh Allen is top 25% in his career", so.Ask("JA", "25p", when="ever")),
+    # a reviewer got the opposite, or something else, from these
+    ("stats where josh allen is bottom 10", so.Ask("JA", weak=True)), ("what does josh allen rank last in", so.Ask("JA", "1", weak=True)),
+    ("josh allen's weaknesses", so.Ask("JA", weak=True)), ("what does josh allen lead among all players", so.Ask("JA", "1", "all")),
+    ("what does josh allen lead the league in regular season and playoffs since 2023", so.Ask("JA", "1", "all", "range", 2023, 2025, season_type="ALL"))])
 def test_questions_search_reads_as_a_ranking(question, want):
     a = search.parse(question, CTX)
     assert a.kind == "ranks", a.headline
@@ -227,7 +279,8 @@ def test_questions_search_reads_as_a_ranking(question, want):
 
 
 @pytest.mark.parametrize("question", ["who led the league in rushing 2024", "josh allen 2024", "where does Josh Allen rank in passing yards", "best quarterback 2024",
-                                      "josh allen vs patrick mahomes 2024", "what is the best offense 2024", "top 5 rushing tds 2024"])
+                                      "where do the bills rank", "bills weaknesses", "what are the bills best at", "which season did josh allen lead the league",
+                                      "what is the most josh allen led by", "josh allen vs patrick mahomes 2024", "what is the best offense 2024", "top 5 rushing tds 2024"])
 def test_other_questions_are_left_alone(question):
     plain = search.Context(SEASONS, TEAMS, teamstats.team_seasons(GAMES), (2025, 17))
     a, b = search.parse(question, CTX), search.parse(question, plain)
@@ -235,6 +288,8 @@ def test_other_questions_are_left_alone(question):
 
 
 def test_what_cannot_be_used_is_said():
+    assert "last games can be asked for" in search.parse("what does Josh Allen lead the league in last 100 games", CTX).headline
+    assert "not on averages" in search.parse("what does Josh Allen lead the league in per game", CTX).headline
     assert "Ask for one of those" in search.parse("stats where Josh Allen is top 7", CTX).headline
     assert "'home'" in search.parse("what does Josh Allen lead the league in at home", CTX).headline
     assert "no place among" in search.parse("where does Josh Allen rank among running backs", CTX).headline

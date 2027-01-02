@@ -44,6 +44,11 @@ def pick(box, label: str, options: dict, chosen, key: str):
     return box.selectbox(label, list(options), index=list(options).index(chosen), format_func=options.get, key=f"rk_{key}")
 
 
+def spanned(key: str) -> str:
+    """A key that changes with the window in the address, so a pair given back to front shows the right way round."""
+    return f"{key}_{a.first}_{a.last}_{a.start}_{a.end}"
+
+
 seasons = {y: str(y) for y in range(latest, finder.FIRST_SEASON - 1, -1)}
 with ui.controls():
     c = st.columns([2.2, 1.2, 1.8, 1.4, 1.3], vertical_alignment="bottom")
@@ -59,14 +64,14 @@ with ui.controls("when"):
     if when == "season":
         first = last = pick(c[1], "Season", seasons, first, "season")
     elif when == "range":
-        first, last = pick(c[1], "From", seasons, a.first or latest - 2, "from"), pick(c[2], "To", seasons, last, "to")
+        first, last = pick(c[1], "From", seasons, a.first or latest - 2, spanned("from")), pick(c[2], "To", seasons, last, spanned("to"))
     elif when == "last":
         n = c[1].number_input("How many", *standout.LAST, value=a.games, key="rk_n")
     elif when == "dates":
         begin = dt.date.fromisoformat(start) if start else max(first_day, last_day - dt.timedelta(days=60))
         finish = dt.date.fromisoformat(end) if end else last_day
-        start = str(c[1].date_input("From", min(max(begin, first_day), last_day), first_day, last_day, key="rk_start", format="DD/MM/YYYY"))
-        end = str(c[2].date_input("To", min(max(finish, first_day), last_day), first_day, last_day, key="rk_end", format="DD/MM/YYYY"))
+        start = str(c[1].date_input("From", min(max(begin, first_day), last_day), first_day, last_day, key=spanned("rk_start"), format="DD/MM/YYYY"))
+        end = str(c[2].date_input("To", min(max(finish, first_day), last_day), first_day, last_day, key=spanned("rk_end"), format="DD/MM/YYYY"))
 
 # --- whose name was typed ------------------------------------------------------------------
 found_names = pd.DataFrame()
@@ -82,8 +87,7 @@ picked = standout.parse({**Ask(pid, asked_top, versus, when, first, last, int(n)
 if picked != a and (pid or typed != named):
     if pid or not len(found_names):
         st.query_params.from_dict(picked.params())
-    if picked.weak != a.weak or pid != a.player:  # the chips have other names to show
-        st.rerun()
+        st.rerun()  # so the chips show the question as the address now has it
 a = picked
 
 
@@ -117,13 +121,16 @@ if a.player not in people.index:
 
 # --- the answer -----------------------------------------------------------------------------
 found = su.find(a)
-window = su.window_text(a)
 lines = found.lines or found.closest
 with top:
     ui.page("Where They Rank", LEAD)
-    facts = [f"{found.checked} stats checked"] * bool(found.checked) + [f"{found.games} game{'s' * (found.games != 1)} in the window"] * bool(found.games)
+    facts = [f"{found.checked} stats checked"] * bool(found.checked) + [f"a recorded stat in {su.count_text(found.games, 'games')}"] * bool(found.games)
     st.markdown(f'<div class="gw-kicker">{escape(su.question(found))}</div><div class="gw-answer">{escape(su.headline(found))}</div>'
                 + (f'<div class="gw-kicker">{escape(" · ".join(facts))}</div>' if facts else ""), unsafe_allow_html=True)
+
+
+if a.when == "dates" and (a.start < str(first_day) or a.end > str(last_day)):
+    ui.note(f"Games here run from {first_day:%-d %B %Y} to {last_day:%-d %B %Y}, so dates outside that add nothing.")
 
 
 def table(rows: list[standout.Line]) -> None:
@@ -138,7 +145,7 @@ def table(rows: list[standout.Line]) -> None:
 
 
 def tries(title: str, note: str) -> None:
-    if others := su.others(a):
+    if others := su.others(a, found.both_ways):
         ui.section(title, note)
         listing([anchor(su.page_link(x), su.try_text(x, a), su.stats_text(count)) for x, count in others])
 
@@ -158,8 +165,7 @@ if found.lines:
     table(lines)
 else:
     if found.too_few:
-        ui.note(f"{found.name} played {found.games} game{'s' * (found.games != 1)} {window}. Totals are ranked among players with at least {found.least_games}, "
-                "so this says more about time on the field than about standing.")
+        ui.note("These ranks say more about time on the field than about standing.")
     if lines:
         ui.section("The closest", "the three best ranks here" if not a.weak else "the three nearest the bottom")
         table(lines)

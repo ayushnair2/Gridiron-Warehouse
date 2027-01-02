@@ -192,7 +192,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-### pytest: 2,322 tests, on every push
+### pytest: 2,399 tests, on every push
 
 They cover the modelling code, the ingest, the dashboard and the public snapshot, with no account
 needed:
@@ -261,13 +261,15 @@ season gaps and the way a career's position is settled are the Stat Finder's own
 | Question | Rule | Why |
 |---|---|---|
 | Who is ranked on a total? | Players with half the window's games (8 a season, 50 at most), **plus anyone with as much as this player** | A percentage of everybody who ever caught a pass would flatter. Leaving out someone with more would make the rank false |
-| Who is ranked on a rate? | The Stat Finder's season minimum times the window's length in seasons, never above its career minimum. Playoffs need a quarter of a season | The same rule at every length, and the same answer as the Stat Finder for a whole season or a career |
+| Who is ranked on a rate? | The Stat Finder's season minimum times the window's length in seasons, never above its career minimum and never under 3. Playoffs need a quarter of a season | The same rule at every length, and the same answer as the Stat Finder for a whole season or a career |
 | What is a top 10%? | A tenth of the players ranked, rounded down: the first 6 of 61. None with fewer than 20 ranked | Under 20, a tenth is one player, which is only "the leader" |
 | What does a top 10 need? | Twice as many players as places | A top 10 of 12 says little |
 | Ties? | They share the better place, and count if no more share it than the standing has places (three, for the lead and the top 3) | 30 players level in 8th aren't in a top 10 |
 | Last N games? | Each player's own last N with a recorded stat, for players with a game this season | Otherwise somebody's last games of 2009 are set against this year's |
 | Which position? | The one most of the window's games were at, in broad groups | The source's rosters say CB or SS in some seasons and only DB in others (2000, and 2016 on) |
 | Weaknesses? | Rates, total EPA, and things to avoid such as interceptions thrown | A low total can just mean a smaller part |
+| Interceptions thrown, sacks taken? | Fewest is ranked among players with the volume, and only within one season | Over a career a count of them measures its length: it called Tom Brady weak |
+| Two jobs? | Returns, kicks and punts count for somebody with the games for it. A receiver who plays defence is told so, and offered "everyone" | One punt doesn't make a punter |
 | What isn't checked? | How often a player was used (snaps, attempts, carries, punts), and another position's job | Neither good nor bad; and a receiver's one rushing touchdown can be "2nd of 125" |
 
 Stats that say nearly the same (yards, receptions, targets) are one row, the rarest, with the others beside it. Rows are in order of the
@@ -275,7 +277,10 @@ last place of the tie as a share of everyone ranked. "Last N games", dates and t
 the Stat Finder, so those rows don't link to one.
 
 **Checked** by a calculation written from these rules by an agent that hadn't seen the code (tests/dashboard/test_standout_oracle.py in CI, and
-tests/dashboard/rank_check.py by hand on the real data).
+tests/dashboard/rank_check.py by hand on the real data: 1,128 combinations, no mismatch). It found that the Stat Finder itself ranked on
+a rounding that differs from the one it prints (12.35 prints as 12.3 and was ranked as 12.4). Fixed in `finder.printed()`; 1,157 of its
+150,388 places moved, one of them in a first 25. A second agent then looked for misleading claims and found sixteen; each is fixed, and the
+serious ones have a test.
 
 ## The AI reader
 

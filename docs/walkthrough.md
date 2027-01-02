@@ -176,6 +176,9 @@ look special. So the page limits what it may say. It groups stats that move toge
 always shows how many players were ranked and the minimum. Two rules are worth knowing. A total's rank counts anyone with as much,
 even in fewer games, so nobody better is left out. And a tie only counts if it fits the standing. `standout.py` has all of it.
 
+**What did the review of it teach?** The ranks were right and some claims were still wrong. "Bottom 10 in interceptions since 1999" was true of
+Tom Brady, and meant only that the career lasted 23 years. A correct number can make a false point, so that count is now ranked within one season.
+
 **Why does it share the Stat Finder's code?** Two versions of one stat would disagree sooner or later. So `finder.py` adds games up in one
 function, and both use it. When a row links to the Stat Finder, the rank there is the same, and a test checks that.
 
