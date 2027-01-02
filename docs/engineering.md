@@ -219,7 +219,7 @@ needed:
   and ambiguous names (including the real 2023 and 2025 Allens), former team names,
   out-of-scope questions and injection attempts. Page tests check that answers are
   escaped and that no executed SQL contains the user's text.
-- **Dashboard:** Streamlit's AppTest renders all twenty-two pages against a fake database
+- **Dashboard:** Streamlit's AppTest renders all twenty-three pages against a fake database
   (the only one it can reach). Cases: no predictions yet, any other database error
   surfacing instead of reading as "no data", an empty explorer result, a player with one
   game, a traded player, two players with the same name, an unknown id in the URL, a
@@ -252,6 +252,30 @@ needed:
 
 `.github/workflows/ci.yml` runs these tests and `dbt parse` on every push, with no secrets
 and no database connection. It parses the project for both databases.
+
+## Where They Rank
+
+[dashboard/standout.py](../dashboard/standout.py) holds every rule, and the page, its graphics and Search all read it. The stats, formulas,
+season gaps and the way a career's position is settled are the Stat Finder's own code ([finder.py](../dashboard/finder.py)).
+
+| Question | Rule | Why |
+|---|---|---|
+| Who is ranked on a total? | Players with half the window's games (8 a season, 50 at most), **plus anyone with as much as this player** | A percentage of everybody who ever caught a pass would flatter. Leaving out someone with more would make the rank false |
+| Who is ranked on a rate? | The Stat Finder's season minimum times the window's length in seasons, never above its career minimum. Playoffs need a quarter of a season | The same rule at every length, and the same answer as the Stat Finder for a whole season or a career |
+| What is a top 10%? | A tenth of the players ranked, rounded down: the first 6 of 61. None with fewer than 20 ranked | Under 20, a tenth is one player, which is only "the leader" |
+| What does a top 10 need? | Twice as many players as places | A top 10 of 12 says little |
+| Ties? | They share the better place, and count if no more share it than the standing has places (three, for the lead and the top 3) | 30 players level in 8th aren't in a top 10 |
+| Last N games? | Each player's own last N with a recorded stat, for players with a game this season | Otherwise somebody's last games of 2009 are set against this year's |
+| Which position? | The one most of the window's games were at, in broad groups | The source's rosters say CB or SS in some seasons and only DB in others (2000, and 2016 on) |
+| Weaknesses? | Rates, total EPA, and things to avoid such as interceptions thrown | A low total can just mean a smaller part |
+| What isn't checked? | How often a player was used (snaps, attempts, carries, punts), and another position's job | Neither good nor bad; and a receiver's one rushing touchdown can be "2nd of 125" |
+
+Stats that say nearly the same (yards, receptions, targets) are one row, the rarest, with the others beside it. Rows are in order of the
+last place of the tie as a share of everyone ranked. "Last N games", dates and the wider group of backs and receivers have no list in
+the Stat Finder, so those rows don't link to one.
+
+**Checked** by a calculation written from these rules by an agent that hadn't seen the code (tests/dashboard/test_standout_oracle.py in CI, and
+tests/dashboard/rank_check.py by hand on the real data).
 
 ## The AI reader
 

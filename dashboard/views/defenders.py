@@ -173,6 +173,7 @@ def player(pid: str) -> None:
         "Snaps", f"{row['snaps']:,.0f}", f"{row['snap_share']:.0%} of the defence's plays")
     ui.stat_tiles([tile(s, row, ref, group) for s in stats[:5]] + [snaps])
     specialists.awards_note(pid)
+    ui.ranks_note(pid, row["player_name"])
     ui.note(standing(row, ref, group, listed) + specialists.offence_link(pid))
 
     log, names, who = all_games("defence"), defence.GROUP_NAMES[group], defence.FINDER_WHO[group]

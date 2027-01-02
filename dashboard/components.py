@@ -129,6 +129,11 @@ def graphic(source: str, **params) -> str:
     return link("studio", src=source, **params)
 
 
+def ranks_note(pid: str, name: str) -> None:
+    """The way from a player's page to everything they stand out in."""
+    note(f"[Where {name} ranks]({link('ranks', player=pid)}): every stat checked for a top 10 place.")
+
+
 def _make(url: str) -> str:
     return f'<a class="gw-make" href="{escape(url)}" target="_self">Make graphic</a>'
 

@@ -93,12 +93,15 @@ def put(i: int, key: str, op: str, value: float) -> None:
 
 def read() -> Query:
     w = WHO[state.sf_who]
-    return within(Query(
+    x = within(Query(
         who=w.key, level=state.sf_level, first=state.sf_from, last=state.sf_to, season_type=state.sf_type,
         filters=tuple((state[f"sf_stat{i}"], state[f"sf_op{i}"], float(state[f"sf_n{i}"])) for i in state.sf_filters),
         sort="" if state.sf_sort == w.sort else state.sf_sort, descending=state.sf_dir, team=state.sf_team, opponent=state.sf_opp,
         # a named player's question can't move to another table: they aren't in it
         player=q.player if w.table == q.subject.table else ""))
+    # a minimum that came with the link belongs to that stat and those seasons
+    same = (x.level, x.first, x.last, x.season_type, x.sort_stat) == (q.level, q.first, q.last, q.season_type, q.sort_stat)
+    return replace(x, least=q.least) if same else x
 
 
 def changed_who() -> None:

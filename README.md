@@ -30,7 +30,7 @@ account is closed; see [Two databases](#two-databases).
   every push.
 - **Regression models** (ridge and logistic, scikit-learn) project players, award races and games.
   Each is published beside a simpler rule, including where the rule wins.
-- **Streamlit** serves 22 pages from published files, with no database login on the public host.
+- **Streamlit** serves 23 pages from published files, with no database login on the public host.
 - **An optional AI reader for Search** is in the code and switched off: the live site answers by fixed rules alone. With a Gemini
   key it would turn questions the rules can't read into a search, never into a number
   ([how it works](docs/engineering.md#the-ai-reader)).

@@ -34,6 +34,7 @@ import finder
 import metrics
 import rosters
 import seasonhub as hub
+import standout
 
 MAX_LEN = 160
 
@@ -443,7 +444,7 @@ class Answer:
                                     # career | team_rank | team_season | passing_map | split | usage |
                                     # similar | games | award | finder | specialists (a ranking) |
                                     # specialist (one season) | specialist_seasons | season |
-                                    # draft | rostered (no stats, only rosters) | ambiguous |
+                                    # draft | ranks (where one player stands out) | rostered (no stats, only rosters) | ambiguous |
                                     # unknown_name | unsupported
     interpretation: list[str] = field(default_factory=list)
     headline: str = ""
@@ -496,6 +497,8 @@ class Loaders:
     upcoming_games: Callable[[], pd.DataFrame] | None = None
     draft_picks: Callable[[], pd.DataFrame] | None = None
     game_estimates: Callable[[], pd.DataFrame] | None = None
+    # a standout.Ask answered: what was found, and its sentence
+    ranks: Callable[[standout.Ask], tuple[standout.Found, str]] | None = None
     roster_players: Callable[[], pd.DataFrame] | None = None
     roster_seasons: Callable[[], pd.DataFrame] | None = None
     # a finder.Query answered over every player-game, or None without that data
@@ -1132,7 +1135,7 @@ def _parse(question: str, ctx: Context) -> Answer:
                             "'no more than 5 interceptions', 'without an interception', 'fewer than 10 sacks'.")
     out = [w for w in sorted(OUT_OF_SCOPE, key=len, reverse=True) if re.search(rf"\b{re.escape(w)}\b", text)]
 
-    answer = _whole_question(text, out, ctx)
+    answer = _ranks_question(text, ctx) or _whole_question(text, out, ctx)
     if answer:
         return answer
     season, err, dated = _find_season(text, ctx, notes)
@@ -1243,6 +1246,84 @@ def _parse(question: str, ctx: Context) -> Answer:
     if leftover:
         return _unknown_name(" ".join(leftover), ctx, notes)
     return _unsupported("I couldn't tell what to look up.", notes)
+
+
+# "what does X lead the league in", "stats where X is top 10", "where does X rank", "X weaknesses"
+RANKS = re.compile(r"\b(?:what|which)\b.*\b(?:lead|leads|led|best at|worst at|good at|bad at|rank|ranks|ranked|top \d+)\b|\bstats? (?:where|in which|that)\b|"
+                   r"\bwhere (?:does|do|did|has|have)\b.*\brank(?:s|ed)?\b|\b(?:weakness|weaknesses|strengths?)\b")
+RANKS_FILLER = {"lead", "leads", "led", "best", "worst", "good", "bad", "rank", "ranks", "ranked", "where", "which", "stats", "stat", "category", "categories", "area",
+                "areas", "among", "amongst", "compared", "strength", "strengths", "weakness", "weaknesses", "over", "top", "his", "her", "their", "players", "player",
+                "than", "that", "games", "biggest", "main", "so", "far"}
+
+
+def _ranks_question(text: str, ctx: Context) -> Answer | None:
+    """Where one player stands out, over every stat. None when it isn't that: a stat named, or not exactly one player."""
+    if not ctx.loaders.ranks or not RANKS.search(text) or VS.search(f" {text} ") or _take(text, {**STATS, **SPECIALIST_STATS, **FINDER_ONLY, **FINDER_RETURNS, **UNITS}, ctx)[0]:
+        return None
+    notes: list[str] = []
+    weak = bool(re.search(r"\b(?:worst|bad|weakness|weaknesses)\b", text))
+    top, work = "1" if re.search(r"\b(?:lead|leads|led)\b", text) else "10", text
+    if m := re.search(r"\b(?:top|bottom) (\d+) ?(%|percent)?", work):
+        top, work = m[1] + "p" * bool(m[2]), f"{work[:m.start()]} {work[m.end():]}"
+    if top not in standout.STANDINGS:
+        return _unsupported("Standings are checked at the lead, the top 3, 5 and 10, and the top 10% and 25%. Ask for one of those.")
+    league = bool(re.search(r"\b(?:the )?(?:league|nfl)\b", work))
+    last = re.search(r"\blast (\d\d?) games\b", work)
+    work = re.sub(r"\blast \d\d? games\b|\b(?:the )?(?:league|nfl)\b", " ", work)
+    playoffs, work = _take(work, PLAYOFFS, ctx)
+    ever = re.search(r"\bcareers?\b", work) or EVER.search(work)
+    work = EVER.sub(" ", re.sub(r"\bcareers?\b", " ", work))
+    span, err, work = _find_span(" ".join(work.split()), ctx, notes)
+    if not (span or err):
+        season, err, work = _find_season(work, ctx, notes)
+        span = (season, season) if season else None
+    for names in (ctx.everyone, ctx.rostered):  # a lineman is answered too, with why there is nothing to rank
+        words, rest = _take(work, {**POSITIONS, **SPECIALISTS}, names)
+        found, unused = _player_mentions(rest, names)
+        if len(found) == 1 and found[0][1]:
+            break
+    else:
+        return None
+    if err:
+        return _unsupported(err, notes)
+    if unused := [w for w in unused if w not in RANKS_FILLER]:
+        return _unsupported(f"I couldn't use {_names_text([repr(w) for w in unused])}, so I won't guess. Where They Rank takes a player, a standing, a group, and a "
+                            "season, a span of them, the last few games or the playoffs.")
+    if last and (span or ever):
+        return _unsupported("The last few games or a span of seasons: ask for one of them.")
+    word, ids = found[0]
+    if names is ctx.everyone:
+        ids = _narrow(ids, ctx, span[0] if span and span[0] == span[1] else None, None, notes, word)
+        if len(ids) > 1:
+            return _ambiguous(word, ids, ctx, notes)
+    elif len(ids) > 1:
+        return None
+    pid = next(iter(ids))
+    if not (span or last or ever):
+        played = names is ctx.everyone and ctx.rows([pid])["season"].max()
+        gone = played is not False and played < ctx.current_season
+        ever = gone or bool(playoffs)
+        notes.append("no season given: " + (f"every season since 1999{', as they have not played this season' if gone else ''}" if ever else f"using {ctx.current_season}"))
+    when = dict(when="last", games=min(max(int(last[1]), standout.LAST[0]), standout.LAST[1])) if last else dict(when="ever") if ever else \
+        dict(when="season" if span and span[0] == span[1] else "range", first=span[0], last=span[1]) if span else {}
+    if last and when["games"] != int(last[1]):
+        notes.append(f"between {standout.LAST[0]} and {standout.LAST[1]} games can be asked for")
+    ask = standout.Ask(pid, top, "all" if league and top == "1" and not weak else "position", season_type="POST" if playoffs else "REG", weak=weak, **when)
+    result, head = ctx.loaders.ranks(ask)
+    asked = {defence.FINDER_WHO.get(g) or g for g in ({**POSITIONS, **SPECIALISTS}[w] for w in words)}
+    if asked and result.groups and not asked & {k for k, w in finder.WHO.items() if finder._lower_label(w) in result.groups}:
+        return _unsupported(f"{result.name} is ranked among {' and '.join(result.groups)}, so there is no place among {words[0]} to give.", notes)
+    lines = result.lines or result.closest
+    if result.lines:
+        names = [standout.lower(x.name) for x in lines]
+        head = f"{head.removesuffix('.')}: {_names_text([*names[:5], f'{len(names) - 5} more'] if len(names) > 6 else names)}."
+    elif lines:
+        head += f" The closest: {standout.lower(lines[0].name)}, {lines[0].place}."
+    table = pd.DataFrame([{"stat": x.name, "value": finder.value_text(x.stat, x.value), "place": x.place} for x in lines])
+    return Answer("ranks", interpretation=[f"Where {result.name} ranks · {standout.standing_text(ask)} · {' and '.join(result.groups) or 'position'} · "
+                                           f"{standout.when_text(ask, ctx.current_season)}", *notes],
+                  headline=head, table=table, columns=[("stat", "Stat", ""), ("value", "Figure", ""), ("place", "Rank", "")],
+                  links={"player": pid, "ranks": ask.params()}, graphic=False)
 
 
 def _bare_yards(text: str, ctx: Context, notes: list[str]) -> str:

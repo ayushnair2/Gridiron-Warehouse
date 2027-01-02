@@ -27,7 +27,7 @@ pages = {
     "Stats": [_page("finder", "Stat Finder", "stat-finder"), _page("records", "Records", "records")],
     "Players": [_page("player", "Player", "player"), _page("defenders", "Defenders", "defenders"),
                 _page("kickers", "Kickers", "kickers"), _page("punters", "Punters", "punters"),
-                _page("returners", "Returners", "returners"), _page("compare", "Compare", "compare"),
+                _page("returners", "Returners", "returners"), _page("ranks", "Where They Rank", "ranks"), _page("compare", "Compare", "compare"),
                 _page("explorer", "Explorer", "explorer"), _page("qb", "QB Efficiency", "qb-efficiency"),
                 _page("roster", "All Players", "roster")],
     "Teams": [_page("teams", "Teams", "teams"), _page("season", "Season", "season"),

@@ -201,6 +201,7 @@ class Query:
     team: str = ""
     opponent: str = ""
     player: str = ""                      # one player_id, for a player's own games or seasons
+    least: int = 0                        # volume a rate is held to, when not the level's own (see floor)
 
     # --- URL ---------------------------------------------------------------------------
     def params(self) -> dict[str, str]:
@@ -218,6 +219,8 @@ class Query:
             d["sort"] = self.sort
         if not self.descending:
             d["dir"] = "asc"
+        if self.least:
+            d["min"] = str(self.least)
         for name in ("team", "opponent", "player"):
             if getattr(self, name):
                 d[{"opponent": "opp"}.get(name, name)] = getattr(self, name)
@@ -261,7 +264,8 @@ def parse(params, teams=()) -> Query:
         season_type=get("type") if get("type") in TYPES else "REG",
         filters=tuple(filters), sort=get("sort") if get("sort") in stats else "",
         descending=get("dir") != "asc", team=code("team"), opponent=code("opp"),
-        player=get("player") if re.fullmatch(r"00-\d{7}", get("player"), re.ASCII) else "")
+        player=get("player") if re.fullmatch(r"00-\d{7}", get("player"), re.ASCII) else "",
+        least=int(get("min")) if re.fullmatch(r"\d{1,5}", get("min"), re.ASCII) else 0)
 
 
 # --- running it ---------------------------------------------------------------------------
@@ -315,6 +319,8 @@ def recorded(stat: Stat, season: int) -> bool:
 def floor(stat: Stat, q: Query) -> int:
     """Least volume for a rate. A playoff run is a few games, so it needs a quarter (a season) or a
     tenth (a career) of the regular-season volume."""
+    if q.least:
+        return q.least
     least = stat.floor[q.level]
     if q.season_type != "POST":
         return least
@@ -338,6 +344,36 @@ def _then(teams: pd.Series, seasons: pd.Series, codes: dict[tuple[str, int], str
     pairs = pd.DataFrame({"t": teams, "y": seasons}).drop_duplicates()
     old = {(t, y): "/".join(codes.get((c, int(y)), c) for c in t.split("/")) for t, y in zip(pairs["t"], pairs["y"])}
     return pd.Series([old[k] for k in zip(teams, seasons)], index=teams.index, dtype="object")
+
+
+def with_inputs(games: pd.DataFrame, stats: list[Stat], id_cols: list[str]) -> pd.DataFrame:
+    """These games with only the id columns and what the stats are added up from, derived columns worked out."""
+    inputs = _needs(stats)
+    return pd.DataFrame({**{c: games[c] for c in id_cols},
+                         **{c: _DERIVED[c][-1](games) if c in _DERIVED else games[c] for c in inputs}})
+
+
+def add_up(d: pd.DataFrame, stats: list[Stat], keys: list[str]) -> pd.DataFrame:
+    """with_inputs() rows summed by key, with the games counted."""
+    peaks = {s.column for s in stats if s.peak}
+    by = d.groupby(keys, sort=False, observed=True)
+    # min_count: a total over games that all lack the stat is "not recorded", not 0
+    out = by[[c for c in _needs(stats) if c not in peaks]].sum(min_count=1)
+    if peaks:
+        out[list(peaks)] = by[list(peaks)].max()
+    out["games"] = by.size()
+    return out
+
+
+def printed(values: pd.Series, stat: Stat) -> pd.Series:
+    """The values as they are printed. Not .round(): 12.35 is stored a little low, so it prints as 12.3 and rounds to 12.4."""
+    fmt = f".{_places(stat.fmt)}f"
+    return pd.Series([float(format(v, fmt)) for v in values.astype("float64")], index=values.index, dtype="float64")
+
+
+def places_of(values: pd.Series, stat: Stat, descending: bool) -> pd.Series:
+    """Ranks on the printed value: two players both shown as 4.52 are tied to the reader."""
+    return printed(values, stat).rank(method="min", ascending=not descending)
 
 
 def run(q: Query, games: pd.DataFrame, limit: int | None = None, codes: dict[tuple[str, int], str] | None = None) -> Result:
@@ -367,32 +403,18 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None, codes: dict[tup
     for s in decisive:
         for a, b in s.gaps:
             keep &= ~games["season"].between(a, b)
-    inputs = _needs(stats)
     id_cols = [c for c in ("player_id", "player_name", "position", "season", "week", "season_type", "game_id",
                            "team", "opponent", "venue") if c in games]
     # only the columns this question needs are copied: the defenders' table has 300,000 rows
-    used = [c for i in inputs for c in (_DERIVED[i][:-1] if i in _DERIVED else (i,))]
-    d = games[list(dict.fromkeys([*id_cols, *used]))][keep]
-
-    values = {}
-    for c in inputs:
-        if c in _DERIVED:
-            values[c] = _DERIVED[c][-1](d)
-        else:
-            values[c] = d[c]
-    d = pd.DataFrame({**{c: d[c] for c in id_cols}, **values})
+    used = [c for i in _needs(stats) for c in (_DERIVED[i][:-1] if i in _DERIVED else (i,))]
+    d = with_inputs(games[list(dict.fromkeys([*id_cols, *used]))][keep], stats, id_cols)
     if q.level == "game":
         out = d
         out["games"] = 1
     else:
         keys = ["player_id", "season"] if q.level == "season" else ["player_id"]
-        peaks = {s.column for s in stats if s.peak}
+        out = add_up(d, stats, keys)
         by = d.groupby(keys, sort=False, observed=True)
-        # min_count: a total over games that all lack the stat is "not recorded", not 0
-        out = by[[c for c in inputs if c not in peaks]].sum(min_count=1)
-        if peaks:
-            out[list(peaks)] = by[list(peaks)].max()
-        out["games"] = by.size()
         played = d["season"].astype("int32") * 100 + d["week"]
         if not played.is_monotonic_increasing:  # the export is in this order already
             d = d.loc[played.sort_values(kind="stable").index]
@@ -441,9 +463,7 @@ def run(q: Query, games: pd.DataFrame, limit: int | None = None, codes: dict[tup
         out = out.assign(player_name=names.set_categories(sorted(names.categories)))
     out = out.sort_values([sort.key, "season" if "season" in out else "last_season", "player_name"],
                           ascending=[not q.descending, False, True], kind="stable")
-    # rank on the printed value: two players both shown as 4.52 are tied to the reader
-    out.insert(0, "rank", out[sort.key].astype("float64").round(_places(sort.fmt)).rank(
-        method="min", ascending=not q.descending).astype(int))
+    out.insert(0, "rank", places_of(out[sort.key], sort, q.descending).astype(int))
     total = len(out)
     if limit is not None:
         out = out.head(limit)

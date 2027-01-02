@@ -30,7 +30,7 @@ needs no password and costs nothing to host.
 Snowflake, a cloud database, until December 2026. [Section 4](#4-the-move-from-snowflake-to-duckdb) says why it
 moved and how that was checked.
 
-**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 22 pages. A full run takes about seven minutes
+**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 23 pages. A full run takes about seven minutes
 on GitHub's free machine, publishing included.
 
 ## 2. Follow one number from nflverse to a page
@@ -170,6 +170,14 @@ no source here has one.
 **How did search learn 5,000 names without changing old answers?** More names mean more shared names: with them all in one list,
 "Josh Allen" could mean a centre. So the roster names are a second list, asked only when the first finds nobody. Old and new code were
 run on 3,471 questions over the same data, and every old answer stayed. That test caught a real mistake in the first version.
+
+**How does Where They Rank avoid flattering a player?** Checking 15 stats and showing only the good ones is how you make anybody
+look special. So the page limits what it may say. It groups stats that move together, skips ones that only measure use, and
+always shows how many players were ranked and the minimum. Two rules are worth knowing. A total's rank counts anyone with as much,
+even in fewer games, so nobody better is left out. And a tie only counts if it fits the standing. `standout.py` has all of it.
+
+**Why does it share the Stat Finder's code?** Two versions of one stat would disagree sooner or later. So `finder.py` adds games up in one
+function, and both use it. When a row links to the Stat Finder, the rank there is the same, and a test checks that.
 
 ## 4. The move from Snowflake to DuckDB
 

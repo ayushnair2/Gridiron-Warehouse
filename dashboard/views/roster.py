@@ -68,6 +68,8 @@ def profile(r) -> None:
     if page:
         ui.note(f"[Recorded stats]({page}?player={r.player_id}) are on the {STATS[page]} page.")
 
+        ui.ranks_note(r.player_id, r.player_name)
+
     ui.section("Season by season", "snaps in regular-season games · – = " + rosters.MISSING)
     mine["team"] = teams_then(mine["teams"], mine["season"])
     mine["snaps"] = mine[["offense_snaps", "defense_snaps", "special_teams_snaps"]].sum(axis=1, min_count=1)
