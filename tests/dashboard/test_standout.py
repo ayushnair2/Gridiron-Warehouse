@@ -105,6 +105,23 @@ def test_last_games_are_each_players_own_and_need_a_game_this_season():
     assert ask(rows, pid=50, when="last", games=5).status and ask(rows, pid=51, when="last", games=5).status
 
 
+def test_last_games_say_their_dates_and_how_many_are_this_seasons():
+    rows = field(weeks=6) + [game(1, w, season=2025, receiving_yards=1) for w in range(1, 11)]
+    found = ask(rows, when="last", games=8)
+    assert (found.began, found.ended, found.this_season) == ("2025-11-05", "2026-10-15", 6)
+    text = so.last_games_text(8, found.began, found.ended, found.this_season, LATEST)
+    assert text == "5 November 2025 to 15 October 2026, 6 of the 8 in the 2026 season"
+    assert so.last_games_text(3, "2026-10-01", "2026-10-15", 3, LATEST).endswith("all in the 2026 season")
+    assert not ask(rows).began  # a season needs no such note
+
+
+def test_a_game_missing_from_the_schedule_leaves_the_dates_out():
+    rows = field(weeks=6)
+    d, plan = pd.DataFrame(rows), schedule(rows).iloc[1:]
+    found = so.find(so.Ask("00-0000001", when="last", games=6), ["offence"], lambda t, w: so.totals(t, d, w, plan), LATEST, "P")
+    assert found.lines and not found.began
+
+
 def test_dates_cut_by_the_day_and_the_minimum_shrinks_with_the_window():
     found = ask(field(), when="dates", start="2026-09-10", end="2026-09-24")
     x = line(found, "receiving_yards")

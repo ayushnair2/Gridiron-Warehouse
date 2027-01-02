@@ -171,6 +171,13 @@ def question(found: Found) -> str:
     return f"{top}{compared} · {games}, {standout.when_text(Ask(**{**a.__dict__, 'season_type': 'REG'}), latest())}"
 
 
+def games_text(found: Found) -> str:
+    """Which games the player's last N are, or nothing for another window."""
+    if not found.began:
+        return ""
+    return f"{found.name}'s last {found.ask.games} games: {standout.last_games_text(found.ask.games, found.began, found.ended, found.this_season, latest())}"
+
+
 def try_text(x: Ask, a: Ask) -> str:
     """What changes in another question: "top 25%", or "since 1999"."""
     if x.versus != a.versus:
@@ -206,7 +213,7 @@ def fine_print(found: Found) -> list[str]:
         out.append(f"A standing has to leave out at least half the players ranked, so a top 10 needs {2 * 10} of them. Percentiles need {standout.PERCENT_FROM}.")
     out.append("**Tied** players share the better place. A tie too wide for the standing, such as 30 players level in 8th, doesn't count.")
     if a.when == "last":
-        out.append(f"**Last {a.games} games** are each player's own last {a.games} games with a recorded stat, so they don't cover the same dates. Only players with one in "
+        out.append(f"**Last {a.games} games** are each player's own last {a.games} games with a recorded stat, so they don't cover the same dates and can reach into earlier seasons. Only players with one in "
                    f"{latest()} are compared, and {found.short:,} of them with fewer than {a.games} such games are left out.")
         out.append("A rate also needs the season's minimum volume, scaled to that many games.")
     else:

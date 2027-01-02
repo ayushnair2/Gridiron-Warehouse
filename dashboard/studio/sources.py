@@ -264,7 +264,10 @@ def _ranks(a: dict, w, t: str) -> Built:
     name = d.at[ask.player, "player_name"]
     notes = [EPA_NOTE] if "epa" in s.key else []
     if ask.when == "last":
-        notes.append(f"Each player's own last {ask.games} games, for players with a game in {latest}.")
+        mine = d.loc[ask.player]
+        if mine["began"]:
+            notes.append(f"{name}'s games: {standout.last_games_text(ask.games, mine['began'], mine['ended'], int(mine['this_season']), latest)}.")
+        notes.append(f"Each player's own last {ask.games} games, for players with one in {latest}.")
     scope = (f"{line.group.label[0].upper()}{line.group.label[1:]} · {finder.TYPES[ask.season_type]} {when.partition(' in the playoffs')[0].partition(', playoffs')[0]}"
              f" · minimum {su.least_text(line)}" + (", or as many as " + name if line.unit == "games" and up and ask.when != "last" else ""))
     c = Content(title, f"{name} is {line.place}", scope, _updated(w), tuple(notes), s.label, **ranked, file=_file(name, s.label))

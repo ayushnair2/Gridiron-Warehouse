@@ -1127,7 +1127,7 @@ jobs and can't be cancelled; it is harmless.)
 - **Rollback copy** of the release before this one: ~/Desktop/gridiron-backup/release-2027-01-02/snapshot.
 - **Next step:** none agreed.
 
-## Where They Rank, 2027-01-02 (feature/next, not merged)
+## Where They Rank, merged to main 2027-01-02
 
 - **New page** (`/ranks`): pick a player and every suitable stat is checked for a lead, a top 3, 5 or 10, or a top 10% or 25%, over this season, any
   seasons, two dates, the last N games or since 1999. Weaknesses too. Linked from every player page; Search reads "what does X lead the league in".
@@ -1140,4 +1140,10 @@ jobs and can't be cancelled; it is harmless.)
 - **Load and memory:** first view 1.4 s on a server just started with its files on disk, then 0.4 s. Peak 501 MB over 58 pages in a 600 MB
   container, 477 MB before over 47.
 - **Left alone:** metrics.rank_in and seasonhub round the same old way; no wrong rank was looked for there.
-- **Next step:** none agreed. A merge changes shared dashboard modules, so reboot straight after the push.
+- **Merged** as `e4aee5b`, pushed 19:32 UTC with CI green, and rebooted at 19:33.
+- **Live check:** all 23 pages load. At 360, 390 and 1440 px: Puka Nacua's last 10 games, Brandon Aubrey's "nothing fits" and a suggested link from it,
+  Penei Sewell, the link from a player page, and the Search question. All right, and all fit the screen.
+- **Two faults seen live, fixed on feature/next only:** "last 10 games" didn't say it reached into the season before, so the page, the graphic and Search now
+  give the dates and how many are this season's (Nacua: 18 December 2025 to 8 November 2026, 7 of the 10 in 2026). And a list link too wide
+  for its column dropped below its ">"; it now wraps beside it.
+- **Next step:** merge those two fixes when wanted. They change shared dashboard modules, so reboot straight after the push.

@@ -103,9 +103,18 @@ def window(a: Ask, latest: int) -> Window:
     return Window(*span, a.games if a.when == "last" else 0, a.start, a.end, a.season_type)
 
 
+def day(text: str) -> str:
+    return f"{dt.date.fromisoformat(text):%-d %B %Y}"
+
+
+def last_games_text(games: int, began: str, ended: str, this_season: int, latest: int) -> str:
+    """ "14 December 2025 to 26 December 2026, 7 of the 10 in the 2026 season": a last ten can reach into earlier seasons."""
+    part = f"all in the {latest} season" if this_season == games else f"{this_season or 'none'} of the {games} in the {latest} season"
+    return f"{day(began)} to {day(ended)}, {part}"
+
+
 def when_text(a: Ask, latest: int) -> str:
     """ "over the last 10 games", "in 2024", "since 1999 in the playoffs"."""
-    day = lambda t: f"{dt.date.fromisoformat(t):%-d %B %Y}"  # noqa: E731
     text = {"now": f"in {latest}", "season": f"in {a.first}", "last": f"over the last {a.games} games", "ever": f"since {finder.FIRST_SEASON}",
             "range": f"from {a.first} to {a.last}" if a.first != a.last else f"in {a.first}",
             "dates": "" if not a.start else f"on {day(a.start)}" if a.start == a.end else f"from {day(a.start)} to {day(a.end)}"}[a.when]
@@ -237,6 +246,12 @@ def totals(table: str, games: pd.DataFrame, w: Window, schedule: pd.DataFrame) -
     by = d.groupby("player_id", sort=False, observed=True)
     out["player_name"], out["team"] = by["player_name"].last().astype(object), by["team"].last().astype(object)
     out["first_season"], out["last_season"] = by["season"].min(), by["season"].max()
+    if w.games:  # each player's own games, so each has dates of their own
+        days = games["game_id"].astype(object).map(dict(zip(schedule["game_id"], schedule["gameday"].astype(str).str[:10])))
+        known = days.notna().groupby(games["player_id"], observed=True).all()
+        by_player = days.fillna("").groupby(games["player_id"], observed=True)
+        out["began"], out["ended"] = by_player.min().where(known, ""), by_player.max().where(known, "")
+        out["this_season"] = (games["season"] == latest).groupby(games["player_id"], observed=True).sum()
     for s in stats:
         v = s.value(out).astype("float64")
         for a, b in s.gaps:  # only "last N" lets one player's games reach further back than another's
@@ -406,6 +421,9 @@ class Found:
     groups: list[str] = field(default_factory=list)      # who was compared with, in words
     games: int = 0               # the player's, in the window
     least_games: int = 0
+    began: str = ""              # the days of the first and last of the player's last N games
+    ended: str = ""
+    this_season: int = 0         # how many of those are in the season now being played
     short: int = 0               # players with fewer than N games
     position: str = ""
 
@@ -431,6 +449,9 @@ def find(a: Ask, tables: list[str], load: Callable[[str, Window], Totals], lates
         if table in SPECIAL and out.groups and mine["games"] < t.regular:
             continue  # a quarterback's one punt doesn't make a punter
         out.games, out.short = max(out.games, int(mine["games"])), max(out.short, t.short)
+        if w.games and mine["began"]:
+            out.began, out.ended = min(out.began or "9", str(mine["began"])), max(out.ended, str(mine["ended"]))
+            out.this_season = max(out.this_season, int(mine["this_season"]))
         out.least_games = max(out.least_games, t.regular)
         out.groups.append(group.label)
         seasons = range(int(mine["first_season"]), int(mine["last_season"]) + 1) if w.games else t.seasons

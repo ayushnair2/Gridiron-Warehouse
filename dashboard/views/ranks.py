@@ -124,7 +124,7 @@ found = su.find(a)
 lines = found.lines or found.closest
 with top:
     ui.page("Where They Rank", LEAD)
-    facts = [f"{found.checked} stats checked"] * bool(found.checked) + [f"a recorded stat in {su.count_text(found.games, 'games')}"] * bool(found.games)
+    facts = [f"{found.checked} stats checked"] * bool(found.checked) + [su.games_text(found) or f"a recorded stat in {su.count_text(found.games, 'games')}"] * bool(found.games)
     st.markdown(f'<div class="gw-kicker">{escape(su.question(found))}</div><div class="gw-answer">{escape(su.headline(found))}</div>'
                 + (f'<div class="gw-kicker">{escape(" · ".join(facts))}</div>' if facts else ""), unsafe_allow_html=True)
 

@@ -1326,6 +1326,8 @@ def _ranks_question(text: str, ctx: Context) -> Answer | None:
     result, head = ctx.loaders.ranks(ask)
     if result.both_ways:
         notes.append(f"{result.name} plays defence too: add 'among all players' to check those stats")
+    if result.began:
+        notes.append(f"these games: {standout.last_games_text(ask.games, result.began, result.ended, result.this_season, ctx.current_season)}")
     asked = {defence.FINDER_WHO.get(g) or g for g in ({**POSITIONS, **SPECIALISTS}[w] for w in words)}
     if asked and result.groups and not asked & {k for k, w in finder.WHO.items() if finder._lower_label(w) in result.groups}:
         return _unsupported(f"{result.name} is ranked among {' and '.join(result.groups)}, so there is no place among {words[0]} to give.", notes)

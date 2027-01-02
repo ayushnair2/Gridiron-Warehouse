@@ -353,10 +353,10 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
 .gw-legend i.pct {{ width: 16px; height: 14px; box-sizing: border-box; border: 1px solid {AXIS}; vertical-align: -2px; }}
 .gw-answer {{ font-size: {FS['xxl']}px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; margin: 0 0 16px; max-width: 70ch; }}
 .gw-options {{ margin: 0 0 12px; padding: 0; list-style: none; }}
-.gw-options li {{ margin: 0; padding: 0; }}
+.gw-options li {{ margin: 0; padding: 0 0 0 2ch; position: relative; }}
 .gw-options a {{ display: inline-block; padding: 4px 0; }}
 .st-key-search_q input {{ font-size: {FS['lg']}px !important; font-weight: 700; }}
-.gw-options li::before {{ content: "> "; color: var(--text-2); }}
+.gw-options li::before {{ content: ">"; color: var(--text-2); position: absolute; left: 0; top: 4px; }}  /* out of the way of a link that wraps */
 
 .gw-foot {{ border-top: 1px solid var(--border); margin-top: 24px; padding: 12px var(--pad); font-size: {FS['xs']}px; color: var(--text-2);
   line-height: 1.8; }}
@@ -410,6 +410,7 @@ table.gw-table {{ border-collapse: collapse; width: 100%; margin: 0; border: 0; 
     flex-basis: 100% !important; width: 100% !important; }}
   .gw-answer {{ font-size: {FS['xl']}px; }}
   .gw-options a {{ padding: 9px 0; }}
+  .gw-options li::before {{ top: 9px; }}
   /* the chart tooltip is wider than the room beside the pointer: pin it on screen */
   #vg-tooltip-element {{ left: 16px !important; right: auto !important; max-width: calc(100vw - 32px) !important; }}
   .gw-section {{ flex-wrap: wrap; gap: 0 14px; }}
