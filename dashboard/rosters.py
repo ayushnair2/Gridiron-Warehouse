@@ -55,6 +55,18 @@ def draft_text(r) -> str:
                                  "" if pd.isna(r.draft_pick) else f"pick {r.draft_pick:.0f}") if t)
 
 
+def position(r) -> str:
+    return POSITIONS.get(r.position, "position " + MISSING)
+
+
+def season_text(s, season: int) -> str:
+    """ "In 2024: 17 games and 1,104 snaps", or that nothing says."""
+    if pd.isna(s["games"]):
+        return f"On a roster in {season}; games and snaps are recorded from {SNAPS_FROM} on"
+    snaps = s[["offense_snaps", "defense_snaps", "special_teams_snaps"]].sum()
+    return f"In {season}: {s['games']:.0f} game{'' if s['games'] == 1 else 's'} and {snaps:,.0f} snaps"
+
+
 def height_text(inches) -> str:
     return "–" if pd.isna(inches) else f"{int(inches) // 12} ft {int(inches) % 12} in"
 

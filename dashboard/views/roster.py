@@ -41,7 +41,7 @@ def profile(r) -> None:
     mine = mine[mine["player_id"] == r.player_id].sort_values("season", ascending=False).set_index("season", drop=False)
     latest, info = mine.iloc[0], teams_in(int(r.last_season))
     played_for = list(dict.fromkeys(t for ts, y in zip(mine["teams"][::-1], mine.index[::-1]) for t in team_then(ts, y).split("/")))
-    position = rosters.POSITIONS.get(r.position, "position " + rosters.MISSING)
+    position = rosters.position(r)
     ui.player_header(r.player_name, pd.to_numeric(latest["jersey_number"]), r.last_team,
                      info.loc[r.last_team] if r.last_team in info.index else None,
                      f"{position.capitalize()} · on a roster {rosters.years(r.first_season, r.last_season)}"

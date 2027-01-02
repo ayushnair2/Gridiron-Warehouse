@@ -58,7 +58,7 @@ EXAMPLES = {
 }
 KIND = {"player_season": "player", "player_seasons": "player", "career": "player", "team_rank": "teams", "team_season": "teams",
         "passing_map": "throws", "usage": "throws", "split": "situations", "award": "season", "specialists": "defence",
-        "specialist": "defence", "specialist_seasons": "defence"}
+        "rostered": "player", "specialist": "defence", "specialist_seasons": "defence"}
 
 top = st.container()  # shorter once a question is asked, so the answer sits higher
 games = team_games()
@@ -167,6 +167,10 @@ if a.read_by_ai and a.query:
 if a.links.get("award") in awardnotes.DEFENCE_NAMES and (beaten := awardnotes.sack_note(warehouse.latest_snapshot("AWARD_BACKTEST"), a.links["award"])):
     ui.note(beaten)
 
+if (pid := a.links.get("player")) in ctx.blockers and a.kind != "rostered":
+    st.markdown(f'<div class="gw-note">{escape(ctx.name(pid))} is a {ctx.blockers[pid]}, and blocking has no stats. '
+                + anchor(ui.link("roster", player=pid), "Games, snaps, teams and draft") + "</div>", unsafe_allow_html=True)
+
 if drawable(a):
     # the Studio reads questions by the rules alone, so an AI reading goes there as the search it became
     ui.graphic_link(ui.graphic("finder", **a.query.params()) if a.read_by_ai else ui.graphic("search", q=q))
@@ -190,7 +194,9 @@ if a.kind in ("ambiguous", "unknown_name"):
             return anchor(page, label)
         return f'{ask(again[pid], label)} <span class="gw-dim">· or {anchor(page, "player page")}</span>'
     ui.section("Pick one", "position, team and season")
-    listing([option(pid, label) for pid, label in a.options])
+    word = a.links.get("word", "")
+    listing([*(option(pid, label) for pid, label in a.options),
+             *[anchor(ui.link("roster", name=word), f"Everyone called {word}, blockers and backups included")] * (word in ctx.rostered.full or word in ctx.rostered.last)])
     ui.note("A name asks your question again for that player." if again
             else "A name opens that player's page. Or ask again with the full name.")
     st.stop()
@@ -208,6 +214,8 @@ def returns() -> list[str]:
 
 def page_links() -> list[str]:
     """The full pages behind this answer."""
+    if a.kind == "rostered":
+        return [anchor(ui.link("roster", player=a.links["player"]), "Every season, with games and snaps")]
     out = []
     side = a.links.get("side")
     if a.kind == "finder":
@@ -274,10 +282,20 @@ def page_links() -> list[str]:
     return out
 
 
+def rostered() -> list[str]:
+    """The player's own roster page, and others with the name who have no stats, so no question finds them."""
+    pid = a.links.get("player")
+    name = ctx.name(pid) if pid and a.kind != "rostered" else ""
+    if not name or ctx.load("roster_players") is None:
+        return []
+    return [anchor(ui.link("roster", player=pid), "Teams, games, snaps and draft"),
+            *[anchor(ui.link("roster", name=name), f"Others called {name}")] * (search._name_key(name) in ctx.rostered.full)]
+
+
 def where_next(beside: bool = False) -> None:
     """The matching pages, then more of the same kind: stacked in a side pane, or side by side."""
     pages_box, asks_box = [st.container()] * 2 if beside else st.columns(2)
-    if pages := page_links():
+    if pages := page_links() + rostered():
         with pages_box:
             ui.section("See more")
             listing(pages)

@@ -32,6 +32,7 @@ import pandas as pd
 import defence
 import finder
 import metrics
+import rosters
 import seasonhub as hub
 
 MAX_LEN = 160
@@ -440,7 +441,8 @@ class Answer:
                                     # career | team_rank | team_season | passing_map | split | usage |
                                     # similar | games | award | finder | specialists (a ranking) |
                                     # specialist (one season) | specialist_seasons | season |
-                                    # draft | ambiguous | unknown_name | unsupported
+                                    # draft | rostered (no stats, only rosters) | ambiguous |
+                                    # unknown_name | unsupported
     interpretation: list[str] = field(default_factory=list)
     headline: str = ""
     table: pd.DataFrame | None = None
@@ -492,6 +494,8 @@ class Loaders:
     upcoming_games: Callable[[], pd.DataFrame] | None = None
     draft_picks: Callable[[], pd.DataFrame] | None = None
     game_estimates: Callable[[], pd.DataFrame] | None = None
+    roster_players: Callable[[], pd.DataFrame] | None = None
+    roster_seasons: Callable[[], pd.DataFrame] | None = None
     # a finder.Query answered over every player-game, or None without that data
     find: Callable[[finder.Query], finder.Result | None] | None = None
     team_then: Callable[[str, int], str] = lambda codes, season: codes  # the codes of that season
@@ -631,6 +635,28 @@ class Context(Names):
             if pid not in self.roles and _name_key(name) not in out.full:
                 out.add(pid, name, by_last=False)
         return out
+
+    @cached_property
+    def rostered(self) -> Names:
+        """Everyone else ever on a roster: blockers, long snappers, backups. Apart from `everyone`, and asked only when a
+        question finds nobody there, so a name that had one answer keeps it."""
+        out, full, last = Names(), *({p for ids in names.values() for p in ids} for names in (self.everyone.full, self.everyone.last))
+        d = self.load("roster_players")
+        for pid, name in [] if d is None else zip(d["player_id"], d["player_name"].astype(object)):
+            if isinstance(name, str) and pid not in last:  # a blocker with one tackle is in `everyone` by full name only
+                one = Names()
+                one.add(pid, name)
+                for mine, theirs in ((out.last, one.last), *([(out.full, one.full)] if pid not in full else [])):
+                    for key in theirs:
+                        mine.setdefault(key, set()).add(pid)
+        return out
+
+    @cached_property
+    def blockers(self) -> dict[str, str]:
+        """player_id -> position, of the linemen and long snappers, whose own page is the roster one."""
+        d = self.load("roster_players")
+        d = d[d["group"].isin(["OL", "LS"])] if d is not None else pd.DataFrame(columns=["player_id", "position"])
+        return dict(zip(d["player_id"].astype(object), (rosters.position(r) for r in d.itertuples())))
 
     def rows(self, ids) -> pd.DataFrame:
         """The seasons of these players, each on the side they played it."""
@@ -858,12 +884,19 @@ def _nicknames(question: str, ctx: Context) -> tuple[str, list[str]]:
 
 
 def parse(question: str, ctx: Context) -> Answer:
+    # a name only the rosters have, before its letters are corrected into a word Search knows
+    bare = " ".join(w for w in _words(question or "")[:MAX_LEN].split() if w not in SUFFIXES)
+    if len(bare.split()) > 1 and bare in ctx.rostered.full and bare not in ctx.everyone.full:
+        return _rostered(question, _unsupported(""), ctx)
     spelt = nicks = []
     if question and len(question) <= MAX_LEN:
         question, spelt = _respelt(question, ctx)
         question, nicks = _nicknames(question, ctx)
     scored = _safeties(question, ctx)
     a = _parse(scored or question, ctx)
+    if not a.final and len(question) <= MAX_LEN and (
+            a.kind in ("unknown_name", "unsupported", "ambiguous") or any(x.startswith("not used: ") for x in a.interpretation)):
+        a = _rostered(question, a, ctx) or a
     a.interpretation += spelt + nicks
     if a.kind == "unknown_name" and re.match(r"(?:who|most|best|lowest|worst)\b", _words(question)) and not _like_a_name(a.links["word"], ctx):
         return _unsupported(f"I couldn't read '{a.links['word']}': it isn't a stat, team or player Search knows.", spelt + nicks)
@@ -906,6 +939,41 @@ def ask_again(question: str, a: Answer, ctx: Context) -> None:
                 key = f"{key} {GROUP_WORDS.get(mine, mine.lower())}"
             if key != word and re.search(rf"\b{re.escape(word)}\b", text):
                 a.followups[pid] = re.sub(rf"\b{re.escape(word)}\b", key, text, count=1)
+
+
+ROSTER_WORDS = {"snaps", "snap", "starts", "started", "drafted", "draft", "college", "position", "bio", "profile", "career", "played", "team", "teams",
+                "offensive", "line", "lineman", "linemen", "ol", "tackle", "guard", "center", "centre", "long", "snapper", "ls", "player"}
+
+
+def _rostered(question: str, a: Answer, ctx: Context) -> Answer | None:
+    """Someone with no stats here, found on the rosters: by full name, or by a last name that is the whole question."""
+    text = _words(question)
+    found, rest = _player_mentions(text, ctx.rostered)
+    if len(found) != 1 or not found[0][1]:
+        return None
+    word, ids = found[0]
+    if word not in ctx.rostered.full and (a.kind == "ambiguous" or len(text.split()) > len(word.split())):
+        return None
+    if word in ctx.everyone.full:
+        return None  # somebody with stats has the name, and the question was read as about them
+    d = ctx.load("roster_players")
+    d = d[d["player_id"].isin(ids)].sort_values("last_season", ascending=False)
+    if len(d) > 1:
+        label = lambda r: f"{r.player_name} · {rosters.position(r)} · {ctx.loaders.team_then(r.last_team, int(r.last_season))} {r.last_season}"  # noqa: E731
+        return Answer("ambiguous", interpretation=[f"Roster lookup · '{word}' · more than one player fits"],
+                      headline=f"'{word}' matches {len(d)} players with no stats here. Which one?",
+                      options=[(r.player_id, label(r)) for r in d.head(MAX_OPTIONS).itertuples()], pages={p: "roster" for p in d["player_id"]})
+    r, year = next(d.itertuples()), re.search(r"\b(?:19|20)\d\d\b", text)
+    s = ctx.load("roster_seasons")
+    s = s[s["player_id"] == r.player_id].set_index("season")
+    season = int(year[0]) if year else int(r.last_season)
+    notes = [f"Player · {r.player_name} · on a roster {rosters.years(r.first_season, r.last_season)}", "from the rosters: this page has no stats for a question like this"]
+    by = ctx.teams["team_name"].get(r.draft_team, "") if r.draft_status == "Drafted" else ""
+    head = f"{r.player_name}, {rosters.position(r)}: " + (
+        "draft not recorded" if rosters.draft_text(r) == rosters.MISSING else "undrafted" if not by else f"drafted in {rosters.draft_text(r)}, by the {by}") + "."
+    head += f" {rosters.season_text(s.loc[season], season)}{_so_far(season, ctx) if season == ctx.current_season else ''}." if season in s.index else f" On no roster in {season}."
+    _note_unused([w for w in rest if w not in ROSTER_WORDS | FINDER_FILLER], notes)
+    return Answer("rostered", interpretation=notes, headline=head, links={"player": r.player_id}, graphic=False)
 
 
 def _offer_levels(question: str, a: Answer) -> None:
