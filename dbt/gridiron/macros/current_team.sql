@@ -3,6 +3,7 @@
 {% macro current_team(column) -%}
     case {{ column }}
         when 'ARZ' then 'ARI'
+        when 'AZ' then 'ARI'
         when 'BLT' then 'BAL'
         when 'CLV' then 'CLE'
         when 'HST' then 'HOU'

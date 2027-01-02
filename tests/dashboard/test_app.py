@@ -28,7 +28,7 @@ REPO = "https://github.com/ayushnair2/Gridiron-Warehouse"
 EXECUTED: list[str] = []  # every SQL string the fake database received in the current test
 DASHBOARD_MODULES = ["search", "warehouse", "components", "metrics", "theme", "charts", "teamstats",
                      "queries", "snapshot", "passingmap", "situations", "gamepage", "awardnotes", "finder", "finderui", "defence", "specialists",
-                     "seasonhub", "rosters", "studio", "studio.model", "studio.sources", "studio.templates", "studio.draw"]
+                     "seasonhub", "rosters", "ai", "aicheck", "studio", "studio.model", "studio.sources", "studio.templates", "studio.draw"]
 SNAP = {"SEASON": 2026, "AS_OF_WEEK": 15, "MODEL_VERSION": "test-v1",
         "RUN_TS": pd.Timestamp("2026-12-23 08:00")}
 ZERO = {c: 0.0 for c in ["DROPBACKS", "COMPLETIONS", "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS",

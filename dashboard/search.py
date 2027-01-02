@@ -885,8 +885,10 @@ def _nicknames(question: str, ctx: Context) -> tuple[str, list[str]]:
 
 def parse(question: str, ctx: Context) -> Answer:
     # a name only the rosters have, before its letters are corrected into a word Search knows
-    bare = " ".join(w for w in _words(question or "")[:MAX_LEN].split() if w not in SUFFIXES)
-    if len(bare.split()) > 1 and bare in ctx.rostered.full and bare not in ctx.everyone.full:
+    words = [w for w in _words(question or "")[:MAX_LEN].split() if w not in SUFFIXES]
+    bare = " ".join(words)
+    if 1 < len(words) < 5 and any(w.isalpha() and w not in _known_words() and w not in ctx.team_vocabulary for w in words) \
+            and bare not in ctx.everyone.full and bare in ctx.rostered.full:
         return _rostered(question, _unsupported(""), ctx)
     spelt = nicks = []
     if question and len(question) <= MAX_LEN:
@@ -961,16 +963,18 @@ def _rostered(question: str, a: Answer, ctx: Context) -> Answer | None:
     if len(d) > 1:
         label = lambda r: f"{r.player_name} · {rosters.position(r)} · {ctx.loaders.team_then(r.last_team, int(r.last_season))} {r.last_season}"  # noqa: E731
         return Answer("ambiguous", interpretation=[f"Roster lookup · '{word}' · more than one player fits"],
-                      headline=f"'{word}' matches {len(d)} players with no stats here. Which one?",
+                      headline=f"'{word}' matches {len(d)} players on the rosters. Which one?",
                       options=[(r.player_id, label(r)) for r in d.head(MAX_OPTIONS).itertuples()], pages={p: "roster" for p in d["player_id"]})
     r, year = next(d.itertuples()), re.search(r"\b(?:19|20)\d\d\b", text)
     s = ctx.load("roster_seasons")
     s = s[s["player_id"] == r.player_id].set_index("season")
     season = int(year[0]) if year else int(r.last_season)
-    notes = [f"Player · {r.player_name} · on a roster {rosters.years(r.first_season, r.last_season)}", "from the rosters: this page has no stats for a question like this"]
-    by = ctx.teams["team_name"].get(r.draft_team, "") if r.draft_status == "Drafted" else ""
+    notes = [f"Player · {r.player_name} · on a roster {rosters.years(r.first_season, r.last_season)}", "found on the rosters"]
+    by = ""
+    if r.draft_status == "Drafted" and r.draft_team in ctx.teams.index:
+        by = f", by the {_name_then(r.draft_team, int(r.draft_year)) or ctx.teams.at[r.draft_team, 'team_name']}"
     head = f"{r.player_name}, {rosters.position(r)}: " + (
-        "draft not recorded" if rosters.draft_text(r) == rosters.MISSING else "undrafted" if not by else f"drafted in {rosters.draft_text(r)}, by the {by}") + "."
+        "draft not recorded" if rosters.draft_text(r) == rosters.MISSING else "undrafted" if r.draft_status == "Undrafted" else f"drafted in {rosters.draft_text(r)}{by}") + "."
     head += f" {rosters.season_text(s.loc[season], season)}{_so_far(season, ctx) if season == ctx.current_season else ''}." if season in s.index else f" On no roster in {season}."
     _note_unused([w for w in rest if w not in ROSTER_WORDS | FINDER_FILLER], notes)
     return Answer("rostered", interpretation=notes, headline=head, links={"player": r.player_id}, graphic=False)
@@ -2913,6 +2917,12 @@ def _qty(text: str, label: str) -> str:
     return f"{text} {label}"
 
 
+def _games_or_stats(pid: str, season: int, ctx: Context) -> str:
+    """ "games", or "stats" for a blocker who played and has none."""
+    d = ctx.load("roster_seasons") if pid in ctx.blockers else None
+    return "stats" if d is not None and (d.loc[(d["player_id"] == pid) & (d["season"] == season), "games"] > 0).any() else "games"
+
+
 def _player_season(pid, season, stat, ctx, notes) -> Answer:
     d = ctx.seasons[ctx.seasons["player_id"] == pid]
     name = ctx.latest.at[pid, "player_name"]
@@ -2922,7 +2932,7 @@ def _player_season(pid, season, stat, ctx, notes) -> Answer:
     row = d[d["season"] == season]
     if row.empty:
         return Answer("player_season", interpretation=notes,
-                      headline=f"{name} has no regular-season games in {season}.",
+                      headline=f"{name} has no regular-season {_games_or_stats(pid, season, ctx)} in {season}.",
                       links={"player": pid})
     r = row.iloc[0]
     group = r["group"]
@@ -2930,6 +2940,8 @@ def _player_season(pid, season, stat, ctx, notes) -> Answer:
         col, label, fmt, _ = stat
         notes.insert(0, f"Player season · {name} · {label} · {season}")
         head = f"{name} in {season}{_so_far(season, ctx)}: {_qty(format(r[col], fmt), label)} in {_qty(str(int(r['games'])), 'games')}."
+        if col == "passer_rating" and pd.isna(r[col]):
+            head = f"{name} threw no passes in {season}{_so_far(season, ctx)}, so there is no passer rating."
     else:
         notes.insert(0, f"Player season · {name} · {season}")
         yards, tds = {"QB": (("passing_yards", "pass yards"), ("passing_tds", "pass TD")),

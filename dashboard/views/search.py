@@ -76,7 +76,7 @@ def gemini_key() -> str:
     """From the environment or Streamlit's secrets. Without one the page is the rules alone."""
     try:
         return (os.environ.get(ai.KEY) or str(st.secrets.get(ai.KEY, ""))).strip()
-    except FileNotFoundError:  # no secrets file
+    except (OSError, ValueError):  # no secrets file, or one that can't be read
         return ""
 
 
@@ -140,13 +140,15 @@ if not q.strip():
 
 a, ai_note = search.parse(q, ctx), ""
 if reader and ai.wanted(q, a):
-    # other visitors' pages needn't wait while this one waits for Google
-    warehouse.PAGES_AT_ONCE.release()
-    try:
-        with st.spinner("Reading the question…"):
-            a, ai_note = ai.answer(q, a, ctx, reader, st.session_state)
-    finally:
-        warehouse.PAGES_AT_ONCE.acquire()
+    def read():
+        # other visitors' pages needn't wait while this one waits for Google
+        warehouse.PAGES_AT_ONCE.release()
+        try:
+            with st.spinner("Reading the question…"):
+                return reader.read(q, ctx, st.session_state)
+        finally:
+            warehouse.PAGES_AT_ONCE.acquire()
+    a, ai_note = ai.answer(q, a, ctx, read)
 
 # how the question was read, always shown, then the answer
 if a.interpretation:

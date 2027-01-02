@@ -30,7 +30,7 @@ needs no password and costs nothing to host.
 Snowflake, a cloud database, until December 2026. [Section 4](#4-the-move-from-snowflake-to-duckdb) says why it
 moved and how that was checked.
 
-**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 21 pages. A full run takes about seven minutes
+**Size:** 1.32 million plays, 2.47 million raw rows, 28 seasons, 22 pages. A full run takes about seven minutes
 on GitHub's free machine, publishing included.
 
 ## 2. Follow one number from nflverse to a page
@@ -148,6 +148,16 @@ can't tell those from a right one, so "Read as" shows them and the Stat Finder l
 
 **What happens when Google is slow, down or over its limit?** The visitor gets the rules' answer and one sentence. There is a
 six-second limit, one try, 10 questions a visit, 200 a day for the whole site, and an answered question is remembered for everybody.
+
+**Why did a third of the players have no page?** Every table was built from stats, and a lineman has none. Of 16,605 people on a
+roster since 1999, 5,282 had no page, 1,588 of them linemen. So two tables start from the rosters instead:
+`fct_roster_season` (a player's season: teams, status, games, snaps) and `dim_roster_player` (who they are and where they
+were drafted). Snap counts start in 2012, so earlier games are null and the page says "not recorded". Nobody gets a grade, because
+no source here has one.
+
+**How did search learn 5,000 names without changing old answers?** More names mean more shared names: with them all in one list,
+"Josh Allen" could mean a centre. So the roster names are a second list, asked only when the first finds nobody. Old and new code were
+run on 3,471 questions over the same data, and every old answer stayed. That test caught a real mistake in the first version.
 
 ## 4. The move from Snowflake to DuckDB
 
@@ -408,7 +418,7 @@ Say these before the interviewer finds them.
     one of them. An inner join would drop almost everyone.
 17. **Why are your staging models views and your marts tables?** Views cost nothing to store and are always current. Marts are read many
     times, so they are computed once.
-18. **What do your 139 dbt tests check?** Unique keys, no nulls, valid links between tables, ranges, and 18 custom ones that
+18. **What do your 153 dbt tests check?** Unique keys, no nulls, valid links between tables, ranges, and 19 custom ones that
     compare totals with official stats, final scores or each other.
 19. **How do you average a rate over a season?** Never by averaging the games' rates. Divide the season's total by the season's
     total, or a two-throw game counts as much as a fifty-throw one.
@@ -452,6 +462,16 @@ Say these before the interviewer finds them.
 30. **How do you publish new data without breaking a visitor's page?** Files are named by their content, uploaded first, and the list
     that points to them is switched last. The app checks every file against its hash and keeps the old set if one
     doesn't match.
+
+**Search and AI**
+
+- **Where does the AI sit, and what can it get wrong?** It reads a question the rules can't and fills in a search form. Plain code checks
+  the form against the question, and `finder.py` does the arithmetic. It can pick the wrong stat or level, which the page
+  shows; it can't invent a number.
+- **How do you test something that calls a model?** Two ways. CI feeds in made-up replies, right ones and wrong ones, to test the
+  checks. A script run by hand with a key asks the real model the questions the rules can't read and counts right, refused and wrong.
+- **What about prompt injection?** Assume it works. The model's text is never shown and its form holds only listed choices, so the best an
+  attacker can get is an ordinary search.
 
 **The move to DuckDB**
 

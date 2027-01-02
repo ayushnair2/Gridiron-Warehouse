@@ -1,9 +1,11 @@
 """The AI reader with made-up replies: no test here, or in CI, ever calls Google.
 
 ai_questions.json holds 210 questions written without sight of the parser, each with the reading a fan would agree with.
-Here every expected reading is fed in as the model's reply, and then bent in every way that would answer something else.
+Every expected search (144 of them) is fed in as the model's reply, and then bent in ways that would answer something else.
 How often the real model gets them right is measured by hand, with a key: see ai_live.py."""
 
+import contextlib
+import io
 import json
 import sys
 import urllib.error
@@ -16,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "dashboard"))
 
 import ai  # noqa: E402
+import aicheck  # noqa: E402
 import finder  # noqa: E402
 import metrics  # noqa: E402
 import search  # noqa: E402
@@ -72,7 +75,7 @@ def bent(f: dict):
     yield "an end nobody named", {"last": 2020 if f["last"] == 9999 else 9999 if f["last"] < 2026 else 2024}
     yield "other games", {"season_type": "POST" if f["season_type"] == "REG" else "REG"}
     yield "another team", {"team": "KC" if f["team"] != "KC" else "NE"}
-    yield "a count nobody asked for", {"limit": 17}
+    yield "the other end", {"descending": not f["descending"]}
     yield "a player nobody typed", {"player": "Jerry Rice"}
     if f["team"] or f["opponent"]:
         yield "the team left out", {"team": "", "opponent": ""}
@@ -98,9 +101,46 @@ def test_a_reading_of_another_question_is_refused(question, want):
     ("most passing yards in a playoff game", {"level": "season", "season_type": "POST"}),
     ("how many yards did Peyton Manning throw for all told", {}),
     ("best passing days since 2019-20", {"first": 2019, "last": 2019}),
+    # found by a reviewer trying to break an earlier version
+    *((f"who has piled up the most passing yardage {x}", {}) for x in (
+        "at home", "in the fourth quarter", "in overtime", "on monday nights", "in losses", "in december", "in the first half",
+        "against a winning team", "as a backup", "on the road", "after halftime", "for one team")),
+    ("which active quarterback has piled up the most passing yards", {}), ("average passing yards per game", {}),
+    ("which rookie quarterback piled up the most passing yards in a season", {"level": "season"}),
+    ("how much passing yardage has manning piled up", {}), ("who piled up more passing yardage, brady or manning", {"player": "brady"}),
+    ("which tight end piled up the most receiving yards in a season", {"who": "ANY", "level": "season", "sort": "receiving_yards"}),
+    ("who has the most rushing yardage", {}), ("quarterbacks with exactly 300 yards in a game", {"level": "game", "filters": [["passing_yards", "gte", 300]]}),
+    ("qb games with 300 passing yards and 100 rushing yards", {"level": "game", "filters": [["passing_yards", "gte", 100], ["rushing_yards", "gte", 300]]}),
+    ("worst passer rating anybody ever put up in a season", {"level": "season", "sort": "passer_rating"}),
+    ("which cowboys back piled up the most rushing yards against the eagles", {"who": "RB", "sort": "rushing_yards", "team": "PHI", "opponent": "DAL"}),
+    ("most yards on the ground for the giants", {"who": "ANY", "sort": "rushing_yards", "opponent": "NYG"}),
+    ("qb games with 3 interceptions", {"level": "game", "sort": "interceptions", "filters": [["interceptions", "gte", 2]]}),
+    ("most passing yardage in a game", {"level": "game", "filters": [["interceptions", "gte", 1]]}),
+    ("qb games with 300 passing yards", {"level": "game", "sort": "carries", "filters": [["passing_yards", "gte", 300]]}),
+    ("which starting quarterback piled up the most passing yardage in 2019", {"first": 2019}),
+    ("games where a quarterback piled up < 100 passing yards", {"level": "game", "filters": [["passing_yards", "gte", 101]]}),
 ])
 def test_a_part_of_the_question_left_out_is_noticed(question, change):
     assert read(form(change), question) is None
+
+
+@pytest.mark.parametrize("question, want", [
+    ("most yards from scrimmage in 2019", {"who": "ANY", "sort": "scrimmage_yards", "level": "season", "first": 2019, "last": 2019}),
+    ("49ers running back who racked up the most rushing yardage in a season", {"who": "RB", "sort": "rushing_yards", "level": "season", "team": "SF"}),
+    ("which seahawk piled up the most rushing yards", {"who": "ANY", "sort": "rushing_yards", "team": "SEA"}),
+    ("most passing yards since last season", {"first": 2025}),
+    ("games where a quarterback piled up < 100 passing yards", {"level": "game", "filters": [["passing_yards", "lte", 99]]}),
+    ("corners with at least five picks in one year", {"who": "DB", "level": "season", "sort": "interceptions", "filters": [["interceptions", "gte", 5]]}),
+    ("peyton manning's biggest day throwing touchdowns", {"level": "game", "sort": "passing_tds", "player": "peyton manning"}),
+    ("backs who averaged more than five yards a carry with 200 carries in a season",
+     {"who": "RB", "level": "season", "sort": "yards_per_carry", "filters": [["yards_per_carry", "gte", 5], ["carries", "gte", 200]]}),
+])
+def test_ordinary_wordings_are_not_refused(question, want):
+    assert read(form(want), question)
+
+
+def test_opposite_questions_are_not_taken_for_one():
+    assert len({aicheck.plain(f"quarterbacks with {x} 100 yards") for x in ("<", ">", ">=", "<=", "")}) == 5
 
 
 @pytest.mark.parametrize("question, missing", [("most passing yards since 1985", "before_1999"), ("most passing yards in 2031", "future"),
@@ -216,9 +256,27 @@ def test_too_many_requests_pauses_everybody():
 
 
 @pytest.mark.parametrize("zone, ok", [("America/New_York", True), ("Asia/Kolkata", True), ("Europe/London", False), ("Europe/Paris", False),
-                                      ("Atlantic/Reykjavik", False), ("Asia/Nicosia", False), (None, False), ("UTC", False)])
+                                      ("Atlantic/Reykjavik", False), ("Asia/Nicosia", False), ("Africa/Ceuta", False), (None, False), ("UTC", False),
+                                      ("Etc/GMT", False), ("GMT", False)])
 def test_only_where_googles_terms_allow_the_free_service(zone, ok):
     assert ai.allowed(zone) is ok
+
+
+def test_the_key_never_follows_a_redirect():
+    assert ai._Stay().redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example") is None
+
+
+def test_a_slow_trickle_is_cut_off(monkeypatch):
+    class Trickle(io.BytesIO):
+        def read1(self, n):
+            clock[0] += 3
+            return b"x"
+    clock = [0.0]
+    monkeypatch.setattr(ai.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *h: type("O", (), {"open": lambda self, req, timeout: Trickle()})())
+    with pytest.raises(TimeoutError):
+        ai._post({}, "k")
+    assert clock[0] <= ai.TIMEOUT + 3
 
 
 # --- deciding, and answering --------------------------------------------------------------
@@ -231,13 +289,13 @@ def test_the_model_is_asked_only_when_the_rules_refuse_or_drop_words(question, w
 
 
 def answered(question, f, ctx=CTX):
-    return ai.answer(question, search.parse(question, ctx), ctx, Google(reply(f)).reader(), {})
+    return ai.answer(question, search.parse(question, ctx), ctx, lambda: Google(reply(f)).reader().read(question, ctx, {}))
 
 
 @pytest.mark.parametrize("x", [x for x in QUESTIONS if "missing" in x["expect"]], ids=lambda x: x["q"])
 def test_what_cannot_be_answered_keeps_the_rules_answer_and_says_why(x):
     first = search.parse(x["q"], CTX)
-    a, said = ai.answer(x["q"], first, CTX, Google(reply({**BLANK, "result": x["expect"]["missing"]})).reader(), {})
+    a, said = ai.answer(x["q"], first, CTX, lambda: ai.check({**BLANK, "result": x["expect"]["missing"]}, x["q"], CTX))
     assert a is first and said == f"The AI reader says why this can't be answered: {ai.MISSING[x['expect']['missing']]}."
 
 
@@ -267,6 +325,17 @@ def test_words_the_model_left_out_are_not_passed_over():
 
 # --- on the page --------------------------------------------------------------------------
 
+class Opener:
+    """What urllib would use to reach Google, answering from a Google above."""
+
+    def __init__(self, google):
+        self.google = google
+
+    def open(self, req, timeout):
+        assert req.full_url == ai.URL and timeout == ai.TIMEOUT
+        return contextlib.closing(io.BytesIO(json.dumps(self.google(json.loads(req.data), req.get_header("X-goog-api-key"))).encode()))
+
+
 def _captions(at) -> list[str]:
     return [c.value for c in at.caption]
 
@@ -279,7 +348,7 @@ def ask_page(run_app, monkeypatch):  # noqa: F811
         monkeypatch.delenv(ai.KEY, raising=False)
         if key:
             monkeypatch.setenv(ai.KEY, key)
-        monkeypatch.setattr(ai.Reader, "__init__", lambda self, k, _init=ai.Reader.__init__: _init(self, k, post=google or Google(GOOD)))
+        monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: Opener(google or Google(GOOD)))
         monkeypatch.setattr(type(st.context), "timezone", property(lambda self: zone))
         return run_app("views/search.py", params={"q": question} if question else {})
     return ask

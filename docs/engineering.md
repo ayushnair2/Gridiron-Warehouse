@@ -140,17 +140,17 @@ workflow warns.
 
 ## Tests
 
-### dbt: 139 tests, on every pipeline run
+### dbt: 153 tests, on every pipeline run
 
 | Category | Count | What it covers |
 |---|---|---|
-| Grain uniqueness | 27 | the composite key of every mart whose grain is more than one column, such as `(player_id, game_id)` and `(game_id, play_number)`, of six staging views, and `(season, award, player_id)` in the award seed |
-| `unique` | 5 | `dim_player.player_id`, `dim_team.team`, `dim_game.game_id`, `teams.team`, `stg_players.gsis_id` |
-| `not_null` | 39 | fact and dim keys; the award seed's season, award, player and source URLs; team colours |
-| `relationships` | 26 | players, teams and games in the facts, dims and seeds resolve to their dims; every `dim_team` code has a row in `teams` |
-| `accepted_values` | 9 | season and game types, the seed's award names, injury statuses, and the roles, depths, directions and situations of the zone and split marts |
-| Value ranges | 15 | rates, shares and win probabilities in 0–1; seed seasons in 1999–2025; passing zones from 2006 only; similarity ranks 1 to 10 |
-| Singular | 18 | see below |
+| Grain uniqueness | 28 | the composite key of every mart whose grain is more than one column, such as `(player_id, game_id)` and `(game_id, play_number)`, of six staging views, and `(season, award, player_id)` in the award seed |
+| `unique` | 6 | `dim_player.player_id`, `dim_roster_player.player_id`, `dim_team.team`, `dim_game.game_id`, `teams.team`, `stg_players.gsis_id` |
+| `not_null` | 43 | fact and dim keys; the award seed's season, award, player and source URLs; team colours |
+| `relationships` | 30 | players, teams and games in the facts, dims and seeds resolve to their dims; every `dim_team` code has a row in `teams` |
+| `accepted_values` | 11 | season and game types, roster position groups and draft status, the seed's award names, injury statuses, and the roles, depths, directions and situations of the zone and split marts |
+| Value ranges | 16 | rates, shares and win probabilities in 0–1; seed seasons in 1999–2025; passing zones from 2006 only; similarity ranks 1 to 10 |
+| Singular | 19 | see below |
 
 The singular tests check that:
 - season passing yards and TDs, rushing yards and TDs, receptions and receiving TDs equal
@@ -177,6 +177,7 @@ The singular tests check that:
   were punts, and a punt returned for a touchdown is charged to a punter in the same game, with one
   named exception
 - punting and return stats add up to something in every season, so a gap can't pass as zero
+- roster games and snaps are null before 2012 and recorded after
 - league-wide wins equal losses, divisions match the schedule's flag, and every finished
   season has one champion
 
@@ -218,7 +219,7 @@ needed:
   and ambiguous names (including the real 2023 and 2025 Allens), former team names,
   out-of-scope questions and injection attempts. Page tests check that answers are
   escaped and that no executed SQL contains the user's text.
-- **Dashboard:** Streamlit's AppTest renders all twenty-one pages against a fake database
+- **Dashboard:** Streamlit's AppTest renders all twenty-two pages against a fake database
   (the only one it can reach). Cases: no predictions yet, any other database error
   surfacing instead of reading as "no data", an empty explorer result, a player with one
   game, a traded player, two players with the same name, an unknown id in the URL, a
@@ -406,6 +407,11 @@ second, illegal pass and play-by-play credits that receiver with the quarterback
 and win probability is less reliable in 1999–2000. From 2018, 9–14% of incompletions
 name no receiver, which lifts catch rates a little.
 [coverage.md](coverage.md) has the detail.
+
+**Blocking isn't measured.** No dataset loaded here grades a lineman or counts starts. All Players shows what there is: teams,
+draft, games and snaps from 2012. "Undrafted" is said only when a roster from 2002 or later leaves the drafting club empty; for
+813 players, mostly from 1999–2001, the draft is "not recorded". From 2016 a roster names one team a season, so earlier teams
+come from snap counts, and a team a player never took the field for is missing.
 
 **Jersey numbers come from the season roster, which can disagree with the games.** 226 of
 16,093 offensive player-seasons show no number, nearly all because the roster's final team isn't

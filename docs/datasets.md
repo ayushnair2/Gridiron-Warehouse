@@ -9,10 +9,10 @@ documentation; current-season files have grown since. Sizes are parquet, all sea
 |---|---|---|---|---|---|
 | `pbp` play-by-play | 1999 | 1,318,610 | 372 | 551 MB | Offence, EPA, win probability, situations, passing maps |
 | `stats_player` weekly | 1999 | 491,133 | 150 | 21 MB | **Defensive, kicking, punting and return stats since 1999**; also the check on offence |
-| `rosters` | 1920 (1999 loaded) | 69,589 loaded | 36 | 18 MB | Position, team and number each season |
+| `rosters` | 1920 (1999 loaded) | 69,589 loaded | 36 | 18 MB | Position, team, number and status each season; who was on a team at all |
 | `schedules` | 1999 | 7,548 | 46 | 0.5 MB | Results, standings, playoffs, upcoming games |
-| `players` | all time | 26,514 | 39 | 3.6 MB | Ids across sources, rookie seasons |
-| `snap_counts` (`snap_counts_new_*`) | 2012 | 369,361 | 18 | 8.4 MB | Defenders' snaps. The plain `snap_counts_2012` file is empty and the plain files have no nflverse ids; the `_new` files in the same release have both |
+| `players` | all time | 26,514 | 39 | 3.6 MB | Ids across sources, rookie seasons, draft round |
+| `snap_counts` (`snap_counts_new_*`) | 2012 | 369,361 | 18 | 8.4 MB | Snaps on offence, defence and special teams; games for players no stat counts. The plain `snap_counts_2012` file is empty and the plain files have no nflverse ids; the `_new` files in the same release have both |
 | `pfr_advstats` weekly defence | 2018 | 68,682 | 29 | 1.4 MB | Pressures, coverage targets and yards allowed, missed tackles; an independent check on sacks, interceptions and tackles |
 | `injuries` | 2009 | 95,923 | 17 | 2.1 MB | Who is out, on the matchup preview |
 | `draft_picks` | 1980 | 12,927 | 36 | 0.7 MB | Draft classes; career totals that check the defensive stats |

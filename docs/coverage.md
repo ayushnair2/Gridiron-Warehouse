@@ -29,7 +29,9 @@ Other things that differ in old seasons:
 - **Season length.** 17 weeks to 2020, 18 since; playoff rounds come from the schedule.
 - **Rosters.** 1999-2001 rosters have no rookie year or week. Rookie year comes from
   nflverse's players table; for the 50-54 players a season on two rosters in those years,
-  position and jersey number come from the first team alphabetically.
+  position and jersey number come from the team they finished with, which the status codes show.
+- **Who was on a team.** Rosters name about 2,000 players a season to 2015 and 3,000 since 2016, when they start to
+  include everyone on a practice squad or released.
 - **Unnamed targets.** From 2018, 9-14% of incompletions name no receiver (3-5% in
   2009-2017; throwaways and spikes are part of both), which lifts catch rates a little.
 
