@@ -37,19 +37,19 @@ MEANS = {w: pattern for words, pattern in {
     "pass passes passing passed threw throw throws thrown throwing": _THROW, "air": rf"{_THROW}|{_CATCH}",
     "rush rushed rushes rushing ran run runs running ground carry carries carried": _RUN,
     "receiving caught catch catches catching reception receptions grab grabs grabbed hauled snagged": _CATCH,
-    "target targets targeted": r"target", "scrimmage": r"scrimmage", "yard yards yardage yds": r"yards|avg|long",
+    "target targets targeted": r"target", "scrimmage": r"scrimmage", "yard yards yardage yds": r"yards|avg|long", "totaltds": r"total_tds|return_tds",
     "td tds touchdown touchdowns": r"tds", "score scores scored scoring": r"tds|points", "house": r"tds",
     "pick picks picked interception interceptions int ints intercepted": r"interc",
     "sack sacks": r":sacks", "sacked": r"offence:sacks", "taken took take": r"offence:sacks|return", "complete completed completion completions": r"compl",
     "attempt attempts attempted tries tried": r"att|carries", "percent percentage pct rate accuracy accurate": r"pct|rating",
     "average averages averaged averaging avg per": r"avg|per_|pct", "rating ratings": r"rating", "epa expected": r"epa",
     "play plays": r"per_play", "efficient efficiency": r"per_|pct|rating",
-    "tackle tackles tackled stops": r"tackle", "loss losses tfl tfls backfield": r"for_loss", "solo": r"solo", "missed": r"missed",
+    "tackle tackles tackled stops": r"tackle", "forloss tfl tfls": r"for_loss", "solo": r"solo", "missed": r"missed",
     "qbhits": r"qb_hits", "pressure pressures": r"pressures", "snap snaps": r"snaps", "forced": r"forced|fair", "fumble fumbles": r"fumble",
     "recovery recoveries recovered": r"recover", "defended deflected deflections breakups breakup broken batted swatted": r"passes_defended",
     "allowed allow gave": r"allowed|per_target", "safety safeties": r"safeties", "point points": r"points", "extra pat pats": r"pat|points",
     "field goal goals fg fgs": r"fg_", "fg50": r"_50", "kick kicks kicked kicking": r"kicking:|kickoff",
-    "make made makes": r"", "long longest": r"long", "winning winners winner": r"winning",
+    "make made makes": r"fg_|pat|rec|tackle|interc|sacks", "long longest": r"long", "gamewinning": r"winning",
     "punt punts punted punting": r"punt", "net": r"net", "inside20": r"inside_20", "touchback touchbacks": r"touchback", "fair": r"fair",
     "blocked": r"blocked", "kickoff kickoffs": r"kickoff", "return returns returned returning": r"return|defence:interception_yards|defensive_tds",
 }.items() for w in words.split()}
@@ -57,21 +57,21 @@ MEANS = {w: pattern for words, pattern in {
 PHRASES = [(r"(?:qb|quarterback) hits?", "qbhits"), (r"(?:qb|quarterback|passer|passing) ratings?", "rating"), (r"(?:through|in) the air", "air"),
            (r"on the ground", "ground"), (r"(?:from|yards from) (?:the line of )?scrimmage", "scrimmage"), (r"to the house", "house"), (r"(?:a|per) pop", "per"), (r"yards an? (?=(?:carry|catch|target|attempt|rush|reception)\b)", "yards per"),
            (r"(?:inside|within) (?:the )?20(?: yard line)?", "inside20"), (r"pick (?:6|six)(?:es)?", "pick tds"), (r"picked off", "picked"),
-           (r"for (?:a )?loss(?:es)?", "loss"), (r"(?:end zone|endzone)", "tds"), (r"gave up|given up", "allowed"), (r"points added", "expected"),
-           (r"game (?:winning|winners?)", "winning"), (r"broke(?:n)? up", "broken"), (r"hauls? in", "hauled")]
+           (r"for (?:a )?loss(?:es)?", "forloss"), (r"extra points?", "pat"), (r"total (?:tds?|touchdowns?)", "totaltds"), (r"(?:end zone|endzone)", "tds"), (r"gave up|given up", "allowed"), (r"points added", "expected"),
+           (r"game (?:winning|winners?)", "gamewinning"), (r"broke(?:n)? up", "broken"), (r"hauls? in", "hauled")]
 
 NEUTRAL = frozenset((" ".join(search.FILLER | search.SMALL_TALK) + """
     nfl football stat stats player players guy guys man men anybody anyone somebody someone people which whose whoever that those these there
     ever all time alltime history whole entire overall total totals combined together altogether single just only even
     i im we us my our if so as up with within through thru out off into where when but w than much how's vs times time ones each other another went go goes gone going get gets getting got gotten been being be
     put puts posted post had having has hit hits rack racked racks racking pile piled piles piling tally tallied compile compiled amass amassed
-    record recorded records register registered notch notched reach reached manage managed log logged produce produced deliver delivered collect
+    record recorded records register registered notch notched manage managed log logged produce produced deliver delivered collect
     collected nailed booted drilled converted connected gain gained rolled rolling come came finish finished end ended hold holds holder own owns number numbers amount
     list rank ranked ranking rankings name names tell pull look looking wondering curious pls plz hey ok yo
-    day days outing outings performance performances showing showings effort efforts line stretch campaign campaigns
+    ball balls day days outing outings performance performances showing showings effort efforts stretch campaign campaigns
     while also same both any some lots ton tons big bigger biggest huge monster crazy insane great good well really very
     leading leader leaders league leagues passer passers""").split())
-NEUTRAL -= {"more", "over", "per", "min", "max", "last", "current", "worst", "fewest", "lowest", "least", "throw", "now", "right"} | set(MEANS)
+NEUTRAL -= {"than", "other", "another", "each", "every", "more", "over", "per", "min", "max", "last", "current", "worst", "fewest", "lowest", "least", "throw", "now", "right"} | set(MEANS)
 DIRECTION = [(r"(?:fewest|lowest|(?<!at )least|smallest|bottom|shortest)", "low"), (r"worst", "worst"), (r"(?:best|top|finest)", "best"),
              (r"(?:most|highest|biggest|greatest|largest|more)", "high")]
 
@@ -184,6 +184,8 @@ def _season_type(w: Words) -> str:
     if w.take(BOTH):
         return "ALL"
     w.take(r"in the regular season|regular season")
+    if re.search(rf"\b(?:make|makes|made|making|reach|reached|reaching|miss|missed|missing)(?: it)?(?: to)? {PLAYOFFS}\b", w.text):
+        raise Unusable("the playoffs are not the games asked about")
     return "POST" if w.take(rf"(?:in |during )?{PLAYOFFS}") else "REG"
 
 
@@ -196,7 +198,9 @@ def _teams(w: Words, ctx: search.Context) -> tuple[str, str]:
         names |= ({city: code} if city not in SHARED_CITIES else {}) | ({one: code} if one not in {"brown", "bill"} else {})
     names = {n: c for n, c in {**names, **SLANG}.items() if n and c in ctx.teams.index}
     against = w.take(rf"(?:against|versus|vs|v|facing|faced|beating) (?:the )?(?P<t>{_any(names)})")
-    own = w.take(rf"(?:(?:for|on|with|as) )?(?:the |a )?(?P<t>{_any(names)})")
+    if re.search(rf"\b(?:on|at|in|over) (?:the )?(?:{_any(names)})\b", w.text):
+        raise Unusable("for a team or against it")  # "sacks on the cowboys"
+    own = w.take(rf"(?:(?:for|with|as) )?(?:the |a )?(?P<t>{_any(names)})")
     teams, opponents = {names[m["t"]] for m in own}, {names[m["t"]] for m in against}
     if len(teams) > 1 or len(opponents) > 1:
         raise Unusable("more than one team")
@@ -208,7 +212,8 @@ def _seasons(w: Words, now: int) -> set[tuple[int, int]]:
     start, year = finder.FIRST_SEASON, r"((?:19|20)\d\d)(?! (?:or more )?(?:\w+ )?(?:yards?|yds|yarders?)\b)"
     decade = lambda m: int(m[1]) if len(m[1]) == 4 else (1900 if m[1] == "90" else 2000) + int(m[1])  # noqa: E731
     kinds = [
-        (rf"(?:from |between )?{year} (?:to|through|thru|until|and) {year}", lambda m: {tuple(sorted((int(m[1]), int(m[2]))))}),
+        (rf"(?:from )?{year} (?:to|through|thru|until) {year}|between {year} and {year}",
+         lambda m: {tuple(sorted(int(y) for y in m.groups() if y))}),
         (rf"(?:since|from|starting(?: in)?|beyond) (?:the )?{year}(?: on| onwards?)?|{year} (?:on|onwards?)", lambda m: {(int(m[1] or m[2]), now)}),
         (rf"after {year}", lambda m: {(int(m[1]) + 1, now), (int(m[1]), now)}),
         (rf"(?:before|until|till|through|thru|prior to|up to) {year}", lambda m: {(start, int(m[1]) - 1), (start, int(m[1]))}),
@@ -288,9 +293,12 @@ def _pair(limits: list[Limit], filters: list[tuple[str, str, float]], near: list
 
 
 def _levels(w: Words) -> set[str]:
-    """The levels the question's words allow: "in a game" and "300 yard games" say games, and so on."""
+    """The levels the question's words allow: "in a game" and "300 yard games" say games, and so on. None if the answer would
+    be a count of games or an average."""
+    if re.search(rf"\b(?:most|more) (?:(?:\d+(?:p\d+)?|or|more|plus|{_any(MEANS)}) )*(?:games|seasons|years)\b", w.text):
+        return set()  # "the most 300 yard games"
     w.take(r"career (?:high|best|long|day)s?")  # one game or one season
-    if w.take(r"(?<!in )(?<!during )(?<!in 1 )(?:a|each|every|per) (?:game|contest|season|year)"):
+    if w.take(r"(?<!in )(?<!during )(?<!for )(?<!over )(?<!in 1 )(?:a|each|every|per) (?:game|contest|season|year)"):
         return set()  # an average
     found = {k for k, p in search.LEVELS.items() if re.search(p, w.text)}
     nouns = {"game": r"games?|matchups?|contests?|week", "season": r"seasons?|years?", "career": r"careers?"}
@@ -317,7 +325,7 @@ def check(form: dict, question: str, ctx: search.Context) -> Reading:
     for pattern, word in PHRASES:
         w.take(pattern, word)
     if {"fg_made_50", "fg_pct_50"} & set(used):
-        w.take(r"(?:from )?50 (?:or more )?(?:yards?|yarders?)?(?: field goals?| fgs?| kicks?)?", "fg50")
+        w.take(r"(?:from )?50 (?:or more |plus )?(?:yards?|yarders?)?(?: field goals?| fgs?| kicks?)?", "fg50")
     if _teams(w, ctx) != (form["team"], form["opponent"]):
         raise Unusable("not the teams asked")
     top = w.take(r"(?:top|best|first|leading) (\d\d?)(?! (?:or|plus))|(\d\d?)(?= (?:best|most|highest|lowest|leading|biggest)\b)", "best")
@@ -338,6 +346,8 @@ def check(form: dict, question: str, ctx: search.Context) -> Reading:
     if level not in levels:
         raise Unusable("not the games, seasons or careers asked")
     limits = _limits(w)
+    if m := re.search(rf"\bto (?:the |a )?(?:{_any(POSITIONS)})\b", w.text):  # "passes to tight ends"
+        return Reading(left_out=(m[0],))
     named = w.take(_any(POSITIONS)) if not player else []
     if player:
         w.take(_any(p for p in POSITIONS if p not in MEANS))
@@ -358,13 +368,20 @@ def check(form: dict, question: str, ctx: search.Context) -> Reading:
     near = [_about(tokens, tokens.index(f"#{i}")) for i in range(len(limits))]
     if not _pair(limits, filters, near, who.table):
         raise Unusable("not the limits stated")
-    fits = lambda t, k: bool(re.search(MEANS[t], f"{who.table}:{k}"))  # noqa: E731
+    limited = [k for k, _, _ in filters]
+
+    def fits(t, k):
+        # "yards" are a field goal's length only beside a number: "field goals of 50 yards"
+        return bool(re.search(MEANS[t], f"{who.table}:{k}")) and not (k.endswith("_long") and t != "yard" and t.startswith("y") and k not in limited)
+    for part, word in (("_tds", "tds"), ("forced", "forced"), ("recover", "recover")):  # "fumbles" alone could be either kind
+        if any(part in k for k in used) and not any(word in MEANS.get(t, "") for t in tokens):
+            raise Unusable("a stat nobody named")
     stats = [t for t in tokens if t in MEANS]
     for words in near if filters else []:  # the ones beside a limit are spoken for
         for t in words:
             stats.remove(t) if t in stats else None
     stats += [IMPLIED[m[0].rstrip("s")] for m in named if m[0].rstrip("s") in IMPLIED]
-    if form["sort"] not in [k for k, _, _ in filters] and not any(fits(t, form["sort"]) for t in stats):
+    if form["sort"] not in limited and not any(fits(t, form["sort"]) for t in stats):
         raise Unusable("a stat nobody named")
     lost = [t for t in tokens if not t.startswith("#") and not (
         any(fits(t, k) for k in used) if t in MEANS else t in NEUTRAL)]

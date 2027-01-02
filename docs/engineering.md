@@ -192,7 +192,7 @@ then downstream of `stg_pbp` — were skipped, and their `last_altered` timestam
 unchanged to the millisecond. `dim_player`, which at the time depended only on
 `stg_rosters`, still built.
 
-### pytest: 1,753 tests, on every push
+### pytest: 2,305 tests, on every push
 
 They cover the modelling code, the ingest, the dashboard and the public snapshot, with no account
 needed:
@@ -240,9 +240,9 @@ needed:
   whose data was never downloaded says so instead of failing.
 - **Passer rating:** equals the published figure for two perfect games, a 0.0 game, three seasons and a career, and a season
   is rated on its totals, not on the average of its games.
-- **AI reader:** no test calls Google. 210 questions, written without sight of the parser, each have their expected reading. Each one is fed
-  in as the model's reply and has to come through unchanged, then bent (another season, team, number, player, the limit dropped) and has
-  to be refused. Also: malformed replies, prompt injection, timeouts, limits, and that the key never appears in a page, a log or an error.
+- **AI reader:** no test calls Google. 210 questions, written without sight of the parser, each have their expected reading. The
+  144 that are searches are fed in as the model's reply and have to come through unchanged (one is refused on purpose), then bent (another season,
+  team, number, player, direction) and have to be refused. So do the wrong readings a reviewer got past an earlier version. Also: malformed replies, prompt injection, timeouts, limits, and that the key never appears in a page, a log or an error.
 - **Phone width:** every page in the menu opens in Chromium at 360 and 390 px, and none may be wider than the
   screen.
 - **Design rules:** every team's jersey number clears 4.5:1 on its badge and every team's
@@ -261,9 +261,9 @@ unused, and only if a key is set.
 - **The model** is `gemini-3.5-flash-lite`, free of charge and stable in Google's price list on 1 January 2027. One setting changes it:
   the `GRIDIRON_AI_MODEL` environment variable, or the default in `ai.py`. It is called over plain HTTPS (the Interactions API with a JSON
   schema), so there is no new package. Requests are sent with `store: false`.
-- **The checks** are in `ai.check()`. A reply has to fit the schema, and its seasons, numbers, teams, player and direction have to be the
-  question's own. `ai.said()` reads those out of the question with regular expressions.
-- **The limits:** 6 seconds, one try, 10 questions a visit, 200 a day, a minute's pause for everybody after a "too many requests". The
+- **The check** is [aicheck.py](../dashboard/aicheck.py), plain code with one rule: every word of the question has to be accounted for by the
+  form, and the form may hold nothing more. A reply that breaks it is refused, and the page shows the rules' answer.
+- **The limits:** 6 seconds for the whole call, no redirects, one try, 10 questions a visit, 200 a day, a minute's pause for everybody after a "too many requests". The
   day's count is in memory, so a restart sets it to zero; Google's own limit still holds. With no card on the Google account there is nothing to bill.
 - **Who it is for.** Google's terms let the free service be offered only to adults, and not to visitors in the EEA, Switzerland or the
   UK. The browser's time zone stands in for the country: in a European one, or an unknown one, the reader stays off.

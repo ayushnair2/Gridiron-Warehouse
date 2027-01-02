@@ -131,23 +131,32 @@ parts at 2.375, divided by 6, times 100. It is one function in `metrics.py`, use
 answer, and each refusal says why. What they lack is vocabulary: "who piled up the most passing yardage" isn't in
 their word lists. A model is good at exactly that. So it does one job, turning words into a form.
 
-**How can an AI model be on a stats site without making numbers up?** It never gets the chance (`dashboard/ai.py`):
+**How can an AI model be on a stats site without making numbers up?** It never gets the chance (`dashboard/ai.py` asks, `dashboard/aicheck.py` checks):
 
 1. It gets the question and a form: position, stat, seasons, limits, team. Each field is a choice from a closed list, except a
    player's name and the numbers.
-2. Its form is checked against the question in plain code. Every number, season, team and name it used must be in the
-   question, and every number, season and team in the question must be used. "In 2015" can't come back as "since 2015".
+2. Plain code holds the form to the question with one rule: **every word has to be accounted for.** It takes the
+   question apart one kind of phrase at a time (player, playoffs, team, seasons, numbers, position) and compares each with the form.
+   Every word left over must name a stat the form uses, or be on a list of words that change nothing ("who", "piled up").
+   "At home" and "rookie" are on no list, so a form that lost them is refused and the page names the word.
 3. What passes becomes a `finder.Query`, the same object a Stat Finder link makes, and `finder.py` works out the answer.
 4. Nothing the model wrote is shown. Even "this needs salary data" is a choice from a list, and the sentence is ours.
 
 So the worst a wrong reply can do is ask a different valid question, and the page shows what was asked. That is also the
 defence against *prompt injection*, where a question tells the model to misbehave: there is no field for misbehaviour to come out of.
 
-**What can't those checks catch?** A wrong choice of stat, or of season against career when the question doesn't say. Code
-can't tell those from a right one, so "Read as" shows them and the Stat Finder link corrects them.
+**What is the price of that rule?** It refuses questions the model understood, when they use a word nobody listed. That is the
+right way round: a refusal costs the visitor a rewording, a wrong answer costs them the truth.
+
+**What can't it catch?** A choice the question leaves open: career or best season, all touchdowns or only rushing ones. Code can't say
+which was meant, so "Read as" shows the choice and the Stat Finder link changes it.
+
+**How was it tested?** The first version looked for particular mistakes, and passed my own tests. Then a reviewer that hadn't
+written it got wrong answers through it with 30 questions, such as "most passing yardage at home". That is why it was rewritten around one rule, and
+those questions are tests now.
 
 **What happens when Google is slow, down or over its limit?** The visitor gets the rules' answer and one sentence. There is a
-six-second limit, one try, 10 questions a visit, 200 a day for the whole site, and an answered question is remembered for everybody.
+six-second limit, one try, 10 questions a visit, 200 a day for the whole site, and a question already read is remembered for everybody.
 
 **Why did a third of the players have no page?** Every table was built from stats, and a lineman has none. Of 16,605 people on a
 roster since 1999, 5,282 had no page, 1,588 of them linemen. So two tables start from the rosters instead:

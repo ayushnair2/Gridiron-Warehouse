@@ -2018,7 +2018,7 @@ def _limits(q: finder.Query) -> list[str]:
 
 
 def _title(q: finder.Query) -> str:
-    return re.sub(r"\bpoints\b", "kicking points", finder.title(q))
+    return re.sub(r"(?<!kicking )\bpoints\b", "kicking points", finder.title(q))
 
 
 def _during(q: finder.Query, r: finder.Result) -> str:
@@ -2940,8 +2940,8 @@ def _player_season(pid, season, stat, ctx, notes) -> Answer:
         col, label, fmt, _ = stat
         notes.insert(0, f"Player season · {name} · {label} · {season}")
         head = f"{name} in {season}{_so_far(season, ctx)}: {_qty(format(r[col], fmt), label)} in {_qty(str(int(r['games'])), 'games')}."
-        if col == "passer_rating" and pd.isna(r[col]):
-            head = f"{name} threw no passes in {season}{_so_far(season, ctx)}, so there is no passer rating."
+        if pd.isna(r[col]):
+            head = f"{name} has no {label} in {season}{_so_far(season, ctx)}: there is nothing to work it out from."
     else:
         notes.insert(0, f"Player season · {name} · {season}")
         yards, tds = {"QB": (("passing_yards", "pass yards"), ("passing_tds", "pass TD")),

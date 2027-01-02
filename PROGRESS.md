@@ -1092,3 +1092,28 @@ jobs and can't be cancelled; it is harmless.)
   "records and the champion".
 - **Rollback:** the release from before the run is in ~/Desktop/gridiron-backup/release-2027-01-01/snapshot; steps in docs/rollback.md.
 - **Next step:** none agreed.
+
+## AI search, passer rating and every player, 2027-01-02 (feature/next, not merged)
+
+- **Passer rating:** the NFL formula on totals, for games, seasons and careers, in Search, Stat Finder, Records, Studio, QB Efficiency, player
+  pages and the glossary. nflverse's official passing lines and ours agree in all but 2 of 18,279 passer-games. Of the 35 perfect games
+  Wikipedia's table gave since 1999, 34 are in ours (one dated a day apart) and the other had 14 attempts, under the 15-attempt minimum.
+- **AI reader** (dashboard/ai.py, aicheck.py): off until a Gemini key is set. Only questions the rules refuse, or read with words left over,
+  go to it; every word has to be accounted for before its reading is used. **Not yet tried with the real model**: there was no key. Run
+  tests/dashboard/ai_live.py with one before trusting it.
+- **Reviewed twice** by an agent that hadn't written it. Round one got about 30 kinds of wrong answer past the first version, which was
+  then rewritten around one rule. Round two found seven narrower ones, fixed. On 29 fresh questions that need it, 21 correct
+  readings got through before those fixes and 24 after; the rest are refused. Those 24 aren't a clean score: the fixes were made from them.
+- **Every player:** 16,605 people rostered since 1999; 5,282 had no page and 5,373 couldn't be found by name. Now all have a page, and typing the
+  name reaches 16,595. Two new marts, 14 new dbt tests, an All Players page, sacks and interceptions on Home.
+- **Old answers:** 3,471 questions on the same data, old code against new: the same answers. Three wordings changed: "lowest" instead of
+  "fewest" for a rate, a player's own best no longer called the league's, and "no stats" instead of "no games" for a blocker who played.
+- **A mart changed:** for players on two rosters in 1999–2001, dim_player_season now uses the team they finished with. It moved a jersey
+  number on 69 rows and a position on two.
+- **Tests:** 2,305 pass, and 193 of 193 dbt steps (34 models, 153 tests). 40 pages checked at 360, 390 and 1440 px on real data.
+- **Size:** snapshot 43.5 to 44.8 MB, the same 1.8 MB at startup. Peak in a 600 MB container: 478 MB over 52 pages, 474 MB before over 45.
+- **Known and left alone:** "who led the league in rushing in 2012" finds a defender called T.J. Rushing. It did before, and old answers were to stay.
+- **Terms to decide on:** Google's free tier may not be offered to people in the EEA, Switzerland or the UK (the page keeps it off there, by
+  time zone), nor on a site likely to be used by under-18s.
+- **Next step:** Ayush decides on the terms, adds a key and runs the live test, then approves the merge. The new pages need one weekly
+  run after it; until then they say the rosters aren't loaded.
